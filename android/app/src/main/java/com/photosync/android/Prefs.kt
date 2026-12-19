@@ -1,6 +1,7 @@
 package com.photosync.android
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.File
 
 /** All app settings plus the local "already synced" cache. */
@@ -49,6 +50,31 @@ class Prefs(context: Context) {
     var lastResult: String?
         get() = sp.getString("lastResult", null)
         set(v) = sp.edit().putString("lastResult", v).apply()
+
+    /** The options that are backed up to the Mac. */
+    fun settingsJson(): JSONObject = JSONObject()
+        .put("includeVideos", includeVideos)
+        .put("cameraOnly", cameraOnly)
+        .put("wifiOnly", wifiOnly)
+        .put("autoSync", autoSync)
+        .put("cutoffMs", cutoffMs)
+
+    fun applySettings(j: JSONObject) {
+        if (j.has("includeVideos")) includeVideos = j.getBoolean("includeVideos")
+        if (j.has("cameraOnly")) cameraOnly = j.getBoolean("cameraOnly")
+        if (j.has("wifiOnly")) wifiOnly = j.getBoolean("wifiOnly")
+        if (j.has("autoSync")) autoSync = j.getBoolean("autoSync")
+        if (j.has("cutoffMs")) cutoffMs = j.getLong("cutoffMs")
+    }
+
+    /** Sends the current options to the Mac in the background (best effort). */
+    fun backUpToMac() {
+        val host = host ?: return
+        val token = token ?: return
+        val settings = settingsJson()
+        val port = port
+        Thread { runCatching { MacClient(host, port, token).saveSettings(settings) } }.start()
+    }
 
     fun forgetMac() {
         sp.edit().remove("macName").remove("serviceName").remove("host").remove("token").apply()

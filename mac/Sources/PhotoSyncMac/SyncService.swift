@@ -13,6 +13,7 @@ final class SyncService: @unchecked Sendable {
         case paired(device: String)
         case pairingChanged
         case received(device: String, file: String)
+        case restored(device: String)
     }
 
     static let preferredPort: UInt16 = 8765
@@ -44,10 +45,11 @@ final class SyncService: @unchecked Sendable {
     private func gate(_ method: String, _ path: String, _ headers: [String: String]) -> HTTPResponse? {
         let allowed: [String: Set<String>] = [
             "/ping": ["GET"], "/pair": ["POST"], "/check": ["POST"], "/upload": ["PUT", "POST"],
+            "/settings": ["POST"], "/restore": ["POST"],
         ]
         guard let methods = allowed[path] else { return .error("Not found", status: 404) }
         guard methods.contains(method) else { return .error("Method not allowed", status: 405) }
-        if path == "/check" || path == "/upload" {
+        if path != "/ping" && path != "/pair" {
             guard store.device(forToken: headers[Self.tokenHeader]) != nil else {
                 return .error("This phone isn't paired with this Mac", status: 401)
             }
@@ -61,6 +63,8 @@ final class SyncService: @unchecked Sendable {
         case "/pair": return pair(r)
         case "/check": return check(r)
         case "/upload": return upload(r)
+        case "/settings": return saveSettings(r)
+        case "/restore": return restore(r)
         default: return .error("Not found", status: 404)
         }
     }
@@ -79,7 +83,45 @@ final class SyncService: @unchecked Sendable {
             return .error("Wrong pairing code", status: 403)
         }
         onEvent?(.paired(device: device.name))
-        return .json(["token": device.token, "name": macName])
+        // Earlier installs this phone could restore from, newest first.
+        let previous = store.allDevices()
+            .filter { $0.id != device.id }
+            .sorted { $0.pairedAt > $1.pairedAt }
+            .map { d -> [String: Any] in
+                ["id": d.id, "name": d.name,
+                 "pairedAt": Int(d.pairedAt.timeIntervalSince1970 * 1000),
+                 "hasSettings": d.settings != nil]
+            }
+        return .json(["token": device.token, "name": macName, "previous": previous])
+    }
+
+    private func saveSettings(_ r: HTTPRequest) -> HTTPResponse {
+        guard let device = store.device(forToken: r.header(Self.tokenHeader)) else {
+            return .error("Not paired", status: 401)
+        }
+        guard r.body.count < 16 * 1024,
+              (try? JSONSerialization.jsonObject(with: r.body)) is [String: Any],
+              let json = String(data: r.body, encoding: .utf8) else {
+            return .error("Bad request", status: 400)
+        }
+        store.saveSettings(json, deviceId: device.id)
+        return .json(["ok": true])
+    }
+
+    private func restore(_ r: HTTPRequest) -> HTTPResponse {
+        guard let device = store.device(forToken: r.header(Self.tokenHeader)) else {
+            return .error("Not paired", status: 401)
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any],
+              let fromId = json["fromDeviceId"] as? String,
+              let adopted = store.adopt(oldDeviceId: fromId, into: device) else {
+            return .error("That phone record doesn't exist on this Mac", status: 404)
+        }
+        let settings = adopted.settings
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [String: Any]()
+        onEvent?(.restored(device: adopted.name))
+        return .json(["name": macName, "settings": settings])
     }
 
     private func check(_ r: HTTPRequest) -> HTTPResponse {

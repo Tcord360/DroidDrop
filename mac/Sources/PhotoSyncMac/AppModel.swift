@@ -135,6 +135,9 @@ final class AppModel: ObservableObject {
             refresh()
         case .pairingChanged:
             refresh()
+        case let .restored(device):
+            log("\(device) restored its settings and history")
+            refresh()
         case let .received(device, file):
             log("Received \(file) from \(device)")
             refresh()

@@ -1,7 +1,9 @@
 package com.photosync.android
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -65,6 +67,51 @@ object Updater {
             c.disconnect()
         }
         return out
+    }
+
+    /**
+     * Android only installs an update over the current app if both are signed with
+     * the same key. Cloud builds without the signing secret use a new key each time.
+     */
+    @Suppress("DEPRECATION")
+    fun sameSigner(context: Context, apk: File): Boolean {
+        val pm = context.packageManager
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val flag = PackageManager.GET_SIGNING_CERTIFICATES
+                val new = pm.getPackageArchiveInfo(apk.path, flag)?.signingInfo?.apkContentsSigners ?: return false
+                val mine = pm.getPackageInfo(context.packageName, flag).signingInfo?.apkContentsSigners ?: return false
+                new.map { it.toCharsString() }.toSet() == mine.map { it.toCharsString() }.toSet()
+            } else {
+                val flag = PackageManager.GET_SIGNATURES
+                val new = pm.getPackageArchiveInfo(apk.path, flag)?.signatures ?: return false
+                val mine = pm.getPackageInfo(context.packageName, flag).signatures ?: return false
+                new.map { it.toCharsString() }.toSet() == mine.map { it.toCharsString() }.toSet()
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Copies the APK to the Downloads folder so it survives uninstalling this app. */
+    fun saveToDownloads(context: Context, apk: File): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val values = ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "PhotoSync-android.apk")
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+        }
+        val uri = context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return false
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)!!.use { out -> apk.inputStream().use { it.copyTo(out) } }
+        }.isSuccess
+    }
+
+    fun openReleasePage(context: Context) {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Tcord360/photosync/releases/tag/latest"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     /** True if Android lets this app install updates (a one-time switch in Settings). */

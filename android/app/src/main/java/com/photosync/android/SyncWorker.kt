@@ -88,6 +88,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     private suspend fun runSync(): String {
         progress("Looking for your Mac…")
         val client = connect()
+        runCatching { client.saveSettings(prefs.settingsJson()) }
 
         progress("Scanning photo library…")
         val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs)

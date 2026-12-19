@@ -66,12 +66,27 @@ class MacClient(private val host: String, private val port: Int, private val tok
         }
     }
 
-    data class PairResult(val token: String, val macName: String)
+    data class PreviousPhone(val id: String, val name: String, val pairedAtMs: Long, val hasSettings: Boolean)
+    data class PairResult(val token: String, val macName: String, val previous: List<PreviousPhone>)
 
     fun pair(code: String, deviceName: String): PairResult {
         val j = postJson("/pair", JSONObject().put("code", code).put("deviceName", deviceName))
-        return PairResult(j.getString("token"), j.optString("name", host))
+        val arr = j.optJSONArray("previous") ?: JSONArray()
+        val previous = (0 until arr.length()).map {
+            val p = arr.getJSONObject(it)
+            PreviousPhone(p.getString("id"), p.optString("name"), p.optLong("pairedAt"), p.optBoolean("hasSettings"))
+        }
+        return PairResult(j.getString("token"), j.optString("name", host), previous)
     }
+
+    /** Stores this phone's options on the Mac, so a reinstall can get them back. */
+    fun saveSettings(settings: JSONObject) {
+        postJson("/settings", settings)
+    }
+
+    /** Takes over an earlier install's settings and sync history. Returns its settings. */
+    fun restore(fromDeviceId: String): JSONObject =
+        postJson("/restore", JSONObject().put("fromDeviceId", fromDeviceId)).optJSONObject("settings") ?: JSONObject()
 
     /** Sends a batch of keys; returns the ones the Mac doesn't have yet. */
     fun missing(keys: List<String>): Set<String> {

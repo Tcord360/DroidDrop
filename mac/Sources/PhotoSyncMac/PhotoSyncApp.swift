@@ -81,6 +81,11 @@ struct MenuView: View {
                     Image(systemName: "smartphone").foregroundStyle(.secondary)
                     Text(device.name).lineLimit(1)
                     Spacer()
+                    if device.settings != nil {
+                        Image(systemName: "checkmark.seal")
+                            .foregroundStyle(.secondary)
+                            .help("This phone's settings are saved on this Mac. After reinstalling the app, choose Restore when pairing.")
+                    }
                     Button { model.removeDevice(device) } label: {
                         Image(systemName: "xmark.circle.fill")
                     }

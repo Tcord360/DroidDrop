@@ -37,6 +37,8 @@ struct PairedDevice: Codable, Identifiable, Hashable {
     var name: String
     var token: String
     var pairedAt: Date
+    /// The phone's own options (JSON), kept so a reinstalled app can get them back.
+    var settings: String?
 }
 
 /// Thread-safe, disk-backed record of paired phones and everything received.
@@ -111,6 +113,30 @@ final class Store: @unchecked Sendable {
     }
 
     func allDevices() -> [PairedDevice] { locked { devices } }
+
+    func saveSettings(_ json: String, deviceId: String) {
+        locked {
+            guard let i = devices.firstIndex(where: { $0.id == deviceId }) else { return }
+            devices[i].settings = json
+            saveDevices()
+        }
+    }
+
+    /// Hands an older phone record (its settings and its history of received photos)
+    /// to a newly paired install: the old record takes over the new token.
+    func adopt(oldDeviceId: String, into newDevice: PairedDevice) -> PairedDevice? {
+        locked { () -> PairedDevice? in
+            guard oldDeviceId != newDevice.id,
+                  let old = devices.firstIndex(where: { $0.id == oldDeviceId }) else { return nil }
+            devices[old].token = newDevice.token
+            devices[old].name = newDevice.name
+            devices[old].pairedAt = Date()
+            let adopted = devices[old]
+            devices.removeAll { $0.id == newDevice.id }
+            saveDevices()
+            return adopted
+        }
+    }
 
     func removeDevice(id: String) {
         locked { devices.removeAll { $0.id == id }; saveDevices() }

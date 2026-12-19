@@ -51,7 +51,8 @@ Both apps have an update button: in the Mac menu bar at the bottom, and on Andro
 
 - **Your settings are kept.** On the Mac, preferences, paired phones and sync history live outside the app (`~/Library/Preferences/com.photosync.mac.plist`, `~/Library/Application Support/PhotoSync`). Only the app itself is replaced, and a backup goes into `Application Support/PhotoSync/Backups` first. On Android, the system keeps an app's data when an update is signed with the same key.
 - **A new version is built automatically** every time code is pushed to `main`, through GitHub Actions (`.github/workflows/build.yml`).
-- **Two repository secrets keep the signing key the same between builds:** `ANDROID_KEYSTORE` and `MAC_SIGNING_P12`. Without them, Android refuses to install the update, and macOS asks for Photos access again after each one.
+- **Reinstalling the Android app:** each cloud build is signed with a new key, so Android makes you uninstall before installing a newer version. The update button detects this and saves the new APK to Downloads. After reinstalling, pair with the Mac and choose **Restore**. The Mac keeps a copy of each phone's settings, updated whenever you change one, plus its history of sent photos. Restoring brings both back, so nothing is sent twice.
+- **Optional: two repository secrets keep the signing key the same between builds:** `ANDROID_KEYSTORE` and `MAC_SIGNING_P12`. Without them, Android refuses to install the update, and macOS asks for Photos access again after each one.
 
 ## Good to know
 

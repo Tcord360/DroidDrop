@@ -198,20 +198,32 @@ private fun UpdateCard() {
     }
 
     fun update() {
-        if (!Updater.canInstall(context)) {
-            status = "Allow PhotoSync to install updates, then come back and tap Update again."
-            Updater.openInstallPermissionSettings(context)
-            return
-        }
         busy = true; progress = 0f; status = "Downloading…"
         scope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching { Updater.download(context) { p -> progress = p } }
             }
             busy = false
-            r.onSuccess {
-                status = "Confirm the update in the window that opens. Your pairing and settings are kept."
-                Updater.install(context, it)
+            r.onSuccess { apk ->
+                when {
+                    Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
+                        status = "Allow PhotoSync to install updates, then come back and tap Update again."
+                        Updater.openInstallPermissionSettings(context)
+                    }
+                    Updater.sameSigner(context, apk) -> {
+                        status = "Confirm the update in the window that opens. Your pairing and settings are kept."
+                        Updater.install(context, apk)
+                    }
+                    Updater.saveToDownloads(context, apk) -> {
+                        status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
+                            "1. Uninstall PhotoSync.\n2. Open PhotoSync-android.apk from Downloads.\n" +
+                            "3. Pair with your Mac and choose Restore: your settings and history come back."
+                    }
+                    else -> {
+                        status = "Uninstall PhotoSync, install the new version from the page that opens, then pair and choose Restore."
+                        Updater.openReleasePage(context)
+                    }
+                }
             }.onFailure { status = "Download failed: ${it.message}" }
         }
     }
@@ -298,6 +310,75 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var includeExisting by remember { mutableStateOf(true) }
+    // After pairing: earlier installs on this Mac that we can restore from.
+    var previous by remember { mutableStateOf<List<MacClient.PreviousPhone>?>(null) }
+    // Saved only once the user has chosen, so the app doesn't count as paired halfway.
+    var pending by remember { mutableStateOf<Pair<String, MacClient.PairResult>?>(null) }
+
+    fun commitPairing() {
+        val (name, pr) = pending ?: return
+        prefs.host = mac.host
+        prefs.port = mac.port
+        prefs.serviceName = mac.serviceName.ifBlank { name }
+        prefs.macName = pr.macName
+        prefs.token = pr.token
+        prefs.clearSyncedCache()
+    }
+
+    fun startFresh() {
+        commitPairing()
+        prefs.cutoffMs = if (includeExisting) 0L else System.currentTimeMillis()
+        prefs.backUpToMac()
+        onPaired()
+    }
+
+    fun restoreFrom(p: MacClient.PreviousPhone) {
+        busy = true; error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { MacClient(mac.host, mac.port, pending!!.second.token).restore(p.id) }
+            }
+            busy = false
+            result.onSuccess { settings ->
+                commitPairing()
+                if (settings.length() > 0) prefs.applySettings(settings)
+                else prefs.cutoffMs = if (includeExisting) 0L else System.currentTimeMillis()
+                prefs.backUpToMac()
+                onPaired()
+            }.onFailure { error = it.message ?: "Restore failed" }
+        }
+    }
+
+    val choices = previous
+    if (choices != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Restore from the Mac?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This Mac remembers these phones. Restoring brings back the settings and the list of photos already sent, so nothing is sent twice.")
+                    choices.forEach { p ->
+                        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                            .format(java.util.Date(p.pairedAtMs))
+                        OutlinedButton(onClick = { restoreFrom(p) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(p.name)
+                                Text(
+                                    "Paired $date · " + if (p.hasSettings) "settings and history" else "history only",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { startFresh() }, enabled = !busy) { Text("Start fresh") }
+            },
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -332,14 +413,8 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
                     }
                     busy = false
                     result.onSuccess { (name, pr) ->
-                        prefs.host = mac.host
-                        prefs.port = mac.port
-                        prefs.serviceName = mac.serviceName.ifBlank { name }
-                        prefs.macName = pr.macName
-                        prefs.token = pr.token
-                        prefs.cutoffMs = if (includeExisting) 0L else System.currentTimeMillis()
-                        prefs.clearSyncedCache()
-                        onPaired()
+                        pending = name to pr
+                        if (pr.previous.isNotEmpty()) previous = pr.previous else startFresh()
                     }.onFailure { error = it.message ?: "Couldn't reach the Mac" }
                 }
             }) { Text(if (busy) "Pairing…" else "Pair") }
@@ -381,13 +456,13 @@ private fun OptionsCard(prefs: Prefs) {
 
     Card {
         Column(Modifier.padding(vertical = 8.dp)) {
-            OptionRow("Include videos", null, videos) { videos = it; prefs.includeVideos = it }
+            OptionRow("Include videos", null, videos) { videos = it; prefs.includeVideos = it; prefs.backUpToMac() }
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
-                camera = it; prefs.cameraOnly = it
+                camera = it; prefs.cameraOnly = it; prefs.backUpToMac()
             }
-            OptionRow("Only on Wi-Fi", null, wifi) { wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context) }
+            OptionRow("Only on Wi-Fi", null, wifi) { wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context); prefs.backUpToMac() }
             OptionRow("Sync automatically", "Checks for new photos about every 30 minutes", auto) {
-                auto = it; prefs.autoSync = it; SyncWorker.schedule(context)
+                auto = it; prefs.autoSync = it; SyncWorker.schedule(context); prefs.backUpToMac()
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             TextButton(onClick = { recheck = true }, modifier = Modifier.padding(horizontal = 8.dp)) {

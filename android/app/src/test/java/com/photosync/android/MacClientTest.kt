@@ -27,5 +27,17 @@ class MacClientTest {
         assertEquals(setOf(keys[0]), c.missing(keys))
 
         assertThrows(UnauthorizedException::class.java) { MacClient("127.0.0.1", 8765, "bad").missing(keys) }
+
+        // Back up settings, "reinstall", pair again and restore.
+        c.saveSettings(org.json.JSONObject().put("wifiOnly", false).put("cutoffMs", 42L))
+        val pr2 = anon.pair("123456", "Pixel 9 Pro")
+        assertEquals(1, pr2.previous.size)
+        assertTrue(pr2.previous[0].hasSettings)
+        val c2 = MacClient("127.0.0.1", 8765, pr2.token)
+        val restored = c2.restore(pr2.previous[0].id)
+        assertEquals(42L, restored.getLong("cutoffMs"))
+        assertFalse(restored.getBoolean("wifiOnly"))
+        // History came along: the video uploaded before the reinstall isn't requested again.
+        assertEquals(setOf(keys[0]), c2.missing(keys))
     }
 }
