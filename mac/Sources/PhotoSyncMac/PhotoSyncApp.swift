@@ -34,7 +34,8 @@ struct MenuView: View {
             footer
         }
         .padding(16)
-        .frame(width: 360)
+        .frame(width: 380)
+        .onAppear { model.refresh() }
     }
 
     // MARK: Sections
@@ -104,6 +105,9 @@ struct MenuView: View {
                 stat("In Photos", model.counts.imported)
                 stat("Waiting", model.counts.pending)
                 stat("Failed", model.counts.failed, warn: model.counts.failed > 0)
+                stat("On Mac", model.onMacCount,
+                     detail: ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file))
+                    .help("Received files still in the inbox folder on this Mac, and the space they use")
             }
             HStack(spacing: 8) {
                 if model.isImporting {
@@ -118,10 +122,13 @@ struct MenuView: View {
         }
     }
 
-    private func stat(_ title: String, _ value: Int, warn: Bool = false) -> some View {
+    private func stat(_ title: String, _ value: Int, warn: Bool = false, detail: String? = nil) -> some View {
         VStack(spacing: 2) {
             Text("\(value)").font(.title3.monospacedDigit()).foregroundStyle(warn ? Color.red : Color.primary)
             Text(title).font(.caption2).foregroundStyle(.secondary)
+            if let detail {
+                Text(detail).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            }
         }
         .frame(maxWidth: .infinity)
     }

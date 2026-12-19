@@ -47,6 +47,10 @@ final class AppModel: ObservableObject {
     @Published var isImporting = false
     @Published var photosDenied = false
     @Published var update: UpdateState = .idle
+    @Published var onMacCount = 0
+    @Published var onMacBytes: Int64 = 0
+    private var diskScanRunning = false
+    private var diskScanAgain = false
 
     // Settings
     @Published var importToPhotos: Bool {
@@ -150,6 +154,36 @@ final class AppModel: ObservableObject {
         devices = store.allDevices()
         counts = store.counts()
         addresses = NetInfo.localIPv4Addresses()
+        refreshDiskUsage()
+    }
+
+    /// Counts received files that are really still in the inbox, off the main thread.
+    func refreshDiskUsage() {
+        if diskScanRunning { diskScanAgain = true; return }
+        diskScanRunning = true
+        let store = self.store
+        Task.detached(priority: .utility) {
+            var count = 0
+            var bytes: Int64 = 0
+            var missing: [String] = []
+            for file in store.inboxFiles() {
+                if let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber {
+                    count += 1
+                    bytes += size.int64Value
+                } else {
+                    missing.append(file.key)
+                }
+            }
+            store.markRemoved(missing)
+            let finalCount = count, finalBytes = bytes, changed = !missing.isEmpty
+            await MainActor.run {
+                self.onMacCount = finalCount
+                self.onMacBytes = finalBytes
+                if changed { self.counts = store.counts() }
+                self.diskScanRunning = false
+                if self.diskScanAgain { self.diskScanAgain = false; self.refreshDiskUsage() }
+            }
+        }
     }
 
     func log(_ message: String) {

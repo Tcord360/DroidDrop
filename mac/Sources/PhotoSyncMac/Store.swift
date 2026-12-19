@@ -179,6 +179,20 @@ final class Store: @unchecked Sendable {
         }
     }
 
+    /// Keys and paths of files that should still be in the inbox.
+    func inboxFiles() -> [(key: String, path: String)] {
+        locked { entries.filter { !$0.value.fileRemoved }.map { (key: $0.key, path: $0.value.filePath) } }
+    }
+
+    /// Records files that are gone from the inbox (e.g. deleted in Finder).
+    func markRemoved(_ keys: [String]) {
+        guard !keys.isEmpty else { return }
+        locked {
+            for k in keys { entries[k]?.fileRemoved = true }
+            saveEntries()
+        }
+    }
+
     func counts() -> Counts {
         locked { () -> Counts in
             var c = Counts()
