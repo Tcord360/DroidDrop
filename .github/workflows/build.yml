@@ -11,6 +11,9 @@ permissions:
 jobs:
   mac:
     runs-on: macos-15
+    env:
+      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +26,7 @@ jobs:
       #   MACOS_CERT_P12 (base64 Developer ID Application .p12), MACOS_CERT_PASSWORD,
       #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (app-specific password)
       - name: Sign with Developer ID
-        if: ${{ env.MACOS_CERT_P12 != '' }}
+        if: env.HAS_CERT == 'true'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -45,7 +48,7 @@ jobs:
           hdiutil create -volname PhotoSync -srcfolder dmg -ov -format UDZO PhotoSync-mac.dmg
 
       - name: Notarize
-        if: ${{ env.APPLE_ID != '' }}
+        if: env.HAS_CERT == 'true' && env.HAS_NOTARY == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
