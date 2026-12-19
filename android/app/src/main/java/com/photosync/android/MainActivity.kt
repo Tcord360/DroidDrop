@@ -433,6 +433,11 @@ private fun PairedCard(prefs: Prefs, onForget: () -> Unit) {
                 Text(prefs.macName ?: "Mac", style = MaterialTheme.typography.titleMedium)
                 Text("${prefs.host}:${prefs.port}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (prefs.macWakeIntervalMinutes > 0) {
+                    Text("Wakes every ${prefs.macWakeIntervalMinutes} min while asleep to receive photos",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             TextButton(onClick = { confirm = true }) { Text("Unpair") }
         }

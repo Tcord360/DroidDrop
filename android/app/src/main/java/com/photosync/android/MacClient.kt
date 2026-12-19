@@ -54,17 +54,27 @@ class MacClient(private val host: String, private val port: Int, private val tok
         }
     }
 
-    /** Returns the Mac's display name, or throws if it isn't a PhotoSync Mac. */
-    fun ping(): String {
+    /** What /ping tells us: the Mac's name, and its wake timetable when it sleeps. */
+    data class PingInfo(val name: String, val wakeIntervalMinutes: Int, val wakeWindowSeconds: Int)
+
+    fun pingInfo(): PingInfo {
         val c = open("/ping", "GET")
         try {
             val j = readJson(c)
             if (j.optString("app") != "PhotoSync") throw IOException("Not a PhotoSync Mac")
-            return j.optString("name", host)
+            val sleep = j.optJSONObject("sleepSync")
+            return PingInfo(
+                j.optString("name", host),
+                sleep?.optInt("intervalMinutes", 0) ?: 0,
+                sleep?.optInt("windowSeconds", 0) ?: 0,
+            )
         } finally {
             c.disconnect()
         }
     }
+
+    /** Returns the Mac's display name, or throws if it isn't a PhotoSync Mac. */
+    fun ping(): String = pingInfo().name
 
     data class PreviousPhone(val id: String, val name: String, val pairedAtMs: Long, val hasSettings: Boolean)
     data class PairResult(val token: String, val macName: String, val previous: List<PreviousPhone>)

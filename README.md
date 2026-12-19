@@ -45,6 +45,18 @@ Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to
 
 Options: include videos, camera photos only (skips screenshots/WhatsApp/downloads), only on Wi-Fi, and automatic sync about every 30 minutes.
 
+## Receiving while the Mac sleeps
+
+Turn on **Receive while asleep or lid closed** in the Mac menu and choose a timetable (every 15 minutes to 4 hours). The first time, macOS asks for your password: that installs a small helper (`/Library/LaunchDaemons/com.photosync.sleephelper.plist`, source in `mac/helper/`), because a sleeping Mac runs no apps.
+
+- The Mac wakes on the timetable, counted on the clock (for example every hour on the hour).
+- With the lid closed, it stays awake only while the phone is sending or Photos is importing, at least 90 seconds and at most the limit you chose, then goes straight back to sleep.
+- The phone knows the same timetable and syncs 40 seconds after each wake.
+- It skips wake-ups below 20% battery (unless charging), and backs off as soon as anyone uses the Mac. "Can't sleep" mode is always undone, even if the helper crashes or the Mac restarts.
+- Log: `/Library/Logs/PhotoSync-sleephelper.log`. Turn the toggle off, then **Remove sleep helper** to uninstall it.
+
+Rough cost: about 2–5 minutes awake per wake-up, so roughly 0.5–1% battery per hour with hourly wake-ups.
+
 ## Updates
 
 Both apps have an update button: in the Mac menu bar at the bottom, and on Android at the bottom of the screen. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/photosync/releases/tag/latest).

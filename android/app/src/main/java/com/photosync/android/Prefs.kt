@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("cutoffMs", 0L)
         set(v) = sp.edit().putLong("cutoffMs", v).apply()
 
+    /** The Mac's wake timetable while asleep (0 = it doesn't wake by itself). */
+    var macWakeIntervalMinutes: Int
+        get() = sp.getInt("macWakeInterval", 0)
+        set(v) = sp.edit().putInt("macWakeInterval", v).apply()
+
     // ---- Status ----
     var lastResult: String?
         get() = sp.getString("lastResult", null)

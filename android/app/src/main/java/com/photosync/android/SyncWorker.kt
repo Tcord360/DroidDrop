@@ -36,9 +36,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
 
-        fun syncNow(context: Context) {
+        fun syncNow(context: Context, expedited: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(constraints(Prefs(context)))
+                .apply { if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
         }
@@ -47,6 +48,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         fun schedule(context: Context) {
             val prefs = Prefs(context)
             val wm = WorkManager.getInstance(context)
+            WakeWindowScheduler.schedule(context)
             if (!prefs.autoSync || !prefs.isPaired) {
                 wm.cancelUniqueWork(PERIODIC)
                 return
@@ -70,12 +72,14 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         try {
             val summary = runSync()
             prefs.lastResult = summary
+            WakeWindowScheduler.schedule(applicationContext)
             Result.success()
         } catch (e: UnauthorizedException) {
             prefs.lastResult = e.message
             Result.failure()
         } catch (e: Exception) {
             prefs.lastResult = "Last sync failed: ${e.message ?: e.javaClass.simpleName}"
+            WakeWindowScheduler.schedule(applicationContext)
             // Periodic work just tries again next time; a manual sync gives up.
             Result.failure()
         }
@@ -142,15 +146,23 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     private suspend fun connect(): MacClient {
         val token = prefs.token ?: throw UnauthorizedException()
         val saved = MacClient(prefs.host!!, prefs.port, token)
-        if (runCatching { saved.ping() }.isSuccess) return saved
+        runCatching { saved.pingInfo() }.getOrNull()?.let {
+            prefs.macWakeIntervalMinutes = it.wakeIntervalMinutes
+            return saved
+        }
 
         val name = prefs.serviceName
         val found = Discovery(applicationContext).discover().firstOrNull { name == null || it.serviceName == name }
             ?: throw IOException("Mac not found on this network. Is the PhotoSync Mac app running?")
         prefs.host = found.host
         prefs.port = found.port
-        return MacClient(found.host, found.port, token).also { it.ping() }
+        return MacClient(found.host, found.port, token).also {
+            prefs.macWakeIntervalMinutes = it.pingInfo().wakeIntervalMinutes
+        }
     }
+
+    // Needed for expedited work on Android 11 and older.
+    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(0, 0)
 
     private fun upload(client: MacClient, item: MediaItem, canReadLocation: Boolean) {
         val resolver = applicationContext.contentResolver
@@ -166,6 +178,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private suspend fun goForeground(done: Int, total: Int) {
+        // Android may refuse when the app is in the background; the sync still continues.
+        runCatching { setForeground(foregroundInfo(done, total)) }
+    }
+
+    private fun foregroundInfo(done: Int, total: Int): ForegroundInfo {
         val nm = applicationContext.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Photo sync", NotificationManager.IMPORTANCE_LOW))
@@ -178,11 +195,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             .setOngoing(true)
             .setSilent(true)
             .build()
-        val info = if (Build.VERSION.SDK_INT >= 29) {
+        return if (Build.VERSION.SDK_INT >= 29) {
             ForegroundInfo(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else ForegroundInfo(NOTIF_ID, n)
-        // Android may refuse when the app is in the background; the sync still continues.
-        runCatching { setForeground(info) }
     }
 
     private fun timeNow(): String =
