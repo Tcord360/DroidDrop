@@ -26,6 +26,7 @@ android {
         create("stable") {
             val ks = System.getenv("ANDROID_KEYSTORE_PATH")
             storeFile = if (ks != null) file(ks) else file(System.getProperty("user.home") + "/.android/debug.keystore")
+            if (!storeFile!!.exists()) storeFile = null
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
@@ -35,7 +36,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("stable")
+            val stable = signingConfigs.getByName("stable")
+            signingConfig = if (stable.storeFile != null) stable else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
