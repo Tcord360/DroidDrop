@@ -45,6 +45,14 @@ Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to
 
 Options: include videos, camera photos only (skips screenshots/WhatsApp/downloads), only on Wi-Fi, and automatic sync about every 30 minutes.
 
+## Updates
+
+Both apps have an update button: in the Mac menu bar at the bottom, and on Android at the bottom of the screen. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/photosync/releases/tag/latest).
+
+- **Your settings are kept.** On the Mac, preferences, paired phones and sync history live outside the app (`~/Library/Preferences/com.photosync.mac.plist`, `~/Library/Application Support/PhotoSync`). Only the app itself is replaced, and a backup goes into `Application Support/PhotoSync/Backups` first. On Android, the system keeps an app's data when an update is signed with the same key.
+- **A new version is built automatically** every time code is pushed to `main`, through GitHub Actions (`.github/workflows/build.yml`).
+- **Two repository secrets keep the signing key the same between builds:** `ANDROID_KEYSTORE` and `MAC_SIGNING_P12`. Without them, Android refuses to install the update, and macOS asks for Photos access again after each one.
+
 ## Good to know
 
 - **Nothing is sent twice.** The Mac remembers every photo it has received, per phone, even after you delete it from the inbox or from Photos.

@@ -171,6 +171,61 @@ private fun App() {
             // ---- Options ----
             key(refresh) { OptionsCard(prefs) }
         }
+
+        UpdateCard()
+    }
+}
+
+@Composable
+private fun UpdateCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var latest by remember { mutableStateOf<Updater.Release?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+
+    fun check() {
+        busy = true; status = "Checking…"; latest = null
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }
+            busy = false
+            r.onSuccess {
+                if (it.build > Updater.currentBuild) { latest = it; status = "Version 1.0.${it.build} is available" }
+                else status = "You have the latest version"
+            }.onFailure { status = "Couldn't check: ${it.message}" }
+        }
+    }
+
+    fun update() {
+        if (!Updater.canInstall(context)) {
+            status = "Allow PhotoSync to install updates, then come back and tap Update again."
+            Updater.openInstallPermissionSettings(context)
+            return
+        }
+        busy = true; progress = 0f; status = "Downloading…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching { Updater.download(context) { p -> progress = p } }
+            }
+            busy = false
+            r.onSuccess {
+                status = "Confirm the update in the window that opens. Your pairing and settings are kept."
+                Updater.install(context, it)
+            }.onFailure { status = "Download failed: ${it.message}" }
+        }
+    }
+
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("App version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (busy && progress > 0f) LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { check() }, enabled = !busy) { Text("Check for updates") }
+                latest?.let { Button(onClick = { update() }, enabled = !busy) { Text("Update") } }
+            }
+        }
     }
 }
 

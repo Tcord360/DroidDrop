@@ -12,15 +12,30 @@ android {
         applicationId = "com.photosync.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // The cloud build sets BUILD_NUMBER; the update button compares it.
+        val build = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
+        versionCode = build
+        versionName = "1.0.$build"
+        buildConfigField("String", "UPDATE_BASE", "\"https://github.com/Tcord360/photosync/releases/download/latest\"")
+    }
+
+    signingConfigs {
+        // Every build must be signed with the SAME key, or Android refuses the update
+        // (and only uninstalling would help, which wipes settings). The cloud build
+        // writes the key from the ANDROID_KEYSTORE secret to the path below.
+        create("stable") {
+            val ks = System.getenv("ANDROID_KEYSTORE_PATH")
+            storeFile = if (ks != null) file(ks) else file(System.getProperty("user.home") + "/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK installs without extra setup.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("stable")
         }
     }
     compileOptions {
@@ -28,7 +43,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {

@@ -3,6 +3,8 @@
 # (install with: xcode-select --install). Run from this folder: ./build_app.sh
 set -euo pipefail
 cd "$(dirname "$0")"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"          # set by the cloud build; the update button compares it
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"        # "-" = ad-hoc; the cloud build passes a stable certificate
 
 echo "Building…"
 swift build -c release
@@ -13,7 +15,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PhotoSync"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -23,8 +25,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.photosync.mac</string>
     <key>CFBundleExecutable</key><string>PhotoSync</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0.${BUILD_NUMBER}</string>
+    <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -40,8 +42,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-# Ad-hoc signature so macOS remembers the Photos permission between launches.
-codesign --force --deep --sign - "$APP"
+# A stable signature lets macOS remember the Photos permission across updates.
+codesign --force --deep --sign "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$APP"
 echo
 echo "Done: $(pwd)/$APP"
 echo "Drag it into /Applications and open it. It lives in the menu bar (camera icon)."

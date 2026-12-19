@@ -8,18 +8,40 @@ on:
 permissions:
   contents: write
 
+env:
+  # Build numbers only ever go up; both apps' update buttons compare them.
+  RUN: ${{ github.run_number }}
+
 jobs:
   mac:
     runs-on: macos-15
     env:
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
+      HAS_SELF_SIGN: ${{ secrets.MAC_SIGNING_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
 
+      # A stable certificate keeps macOS's Photos permission valid across updates.
+      - name: Load signing certificate
+        if: env.HAS_SELF_SIGN == 'true' && env.HAS_CERT != 'true'
+        env:
+          MAC_SIGNING_P12: ${{ secrets.MAC_SIGNING_P12 }}
+        run: |
+          echo "$MAC_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          KC="$RUNNER_TEMP/sign.keychain-db"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings "$KC"
+          security unlock-keychain -p ci "$KC"
+          security import "$RUNNER_TEMP/sign.p12" -k "$KC" -P photosync -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          echo "SIGN_IDENTITY=PhotoSync Self-Signed" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
+
       - name: Build PhotoSync.app
         working-directory: mac
-        run: ./build_app.sh
+        run: BUILD_NUMBER=$((100 + RUN)) ./build_app.sh
 
       # Optional: with an Apple Developer account, add these repository secrets and the
       # app is signed + notarized, so it opens with no security warning at all:
@@ -72,7 +94,16 @@ jobs:
       - uses: android-actions/setup-android@v3
       - name: Build APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
+          export BUILD_NUMBER=$((100 + RUN))
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/photosync.keystore"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/photosync.keystore"
+          else
+            echo "::warning::ANDROID_KEYSTORE secret missing: this APK can't update an existing install"
+          fi
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../PhotoSync-android.apk
@@ -92,7 +123,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          BUILD=$((100 + RUN))
+          printf '{"build": %d, "commit": "%s"}\n' "$BUILD" "${GITHUB_SHA::7}" > version.json
           gh release delete latest --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest PhotoSync-mac.dmg PhotoSync-android.apk --repo "$REPO" \
-            --title "PhotoSync (latest build)" \
+          gh release create latest PhotoSync-mac.dmg PhotoSync-android.apk version.json --repo "$REPO" \
+            --title "PhotoSync 1.0.$BUILD" \
             --notes "Built from ${GITHUB_SHA::7}. Mac: open the .dmg and drag PhotoSync to Applications. Android: open the .apk on your phone."

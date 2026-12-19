@@ -24,6 +24,13 @@ enum CleanupMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum UpdateState: Equatable {
+    case idle, checking, upToDate
+    case available(build: Int)
+    case working(String)
+    case failed(String)
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     let store: Store
@@ -39,6 +46,7 @@ final class AppModel: ObservableObject {
     @Published var activity: [String] = []
     @Published var isImporting = false
     @Published var photosDenied = false
+    @Published var update: UpdateState = .idle
 
     // Settings
     @Published var importToPhotos: Bool {
@@ -86,6 +94,32 @@ final class AppModel: ObservableObject {
         service.start()
         refresh()
         startImports() // anything left over from last time
+        Task { await checkForUpdates(silent: true) }
+    }
+
+    // MARK: Updates
+
+    func checkForUpdates(silent: Bool = false) async {
+        if !silent { update = .checking }
+        do {
+            let latest = try await Updater.fetchLatest()
+            update = latest.build > Updater.currentBuild ? .available(build: latest.build) : (silent ? .idle : .upToDate)
+        } catch {
+            update = silent ? .idle : .failed(error.localizedDescription)
+        }
+    }
+
+    func installUpdate(build: Int) async {
+        do {
+            update = .working("Backing up settings…")
+            try Updater.backUpSettings()
+            update = .working("Downloading version 1.0.\(build)…")
+            let script = try await Updater.prepareInstall(expectedBuild: build)
+            update = .working("Restarting…")
+            try Updater.launchAndQuit(script)
+        } catch {
+            update = .failed(error.localizedDescription)
+        }
     }
 
     // MARK: Events from the network side

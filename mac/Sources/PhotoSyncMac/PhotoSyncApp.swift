@@ -30,6 +30,7 @@ struct MenuView: View {
             settings
             if !model.activity.isEmpty { activity }
             Divider()
+            updates
             footer
         }
         .padding(16)
@@ -171,6 +172,34 @@ struct MenuView: View {
                 Text(line).font(.caption.monospacedDigit()).lineLimit(1).truncationMode(.tail)
             }
         }
+    }
+
+    private var updates: some View {
+        HStack(spacing: 8) {
+            Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            switch model.update {
+            case .idle:
+                Button("Check for Updates") { Task { await model.checkForUpdates() } }
+            case .checking:
+                ProgressView().controlSize(.small)
+                Text("Checking…").font(.caption)
+            case .upToDate:
+                Text("Up to date").font(.caption).foregroundStyle(.secondary)
+                Button("Check Again") { Task { await model.checkForUpdates() } }
+            case let .available(build):
+                Button("Update to 1.0.\(build)") { Task { await model.installUpdate(build: build) } }
+                    .buttonStyle(.borderedProminent)
+                    .help("Downloads the new version and restarts. Settings, paired phones and photos are kept.")
+            case let .working(message):
+                ProgressView().controlSize(.small)
+                Text(message).font(.caption).lineLimit(1)
+            case let .failed(message):
+                Text(message).font(.caption).foregroundStyle(.red).lineLimit(2)
+                Button("Retry") { Task { await model.checkForUpdates() } }
+            }
+        }
+        .controlSize(.small)
     }
 
     private var footer: some View {
