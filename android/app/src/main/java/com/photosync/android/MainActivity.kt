@@ -126,6 +126,7 @@ private fun App() {
 
         key(refresh) {
             if (prefs.isPaired) PairedCard(prefs, onForget = {
+                WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.NOW)
                 prefs.forgetMac(); SyncWorker.schedule(context); refresh++
             }) else PairingCard(prefs, onPaired = {
                 SyncWorker.schedule(context); refresh++
