@@ -203,6 +203,7 @@ private final class HTTPConnection {
             body.append(chunk)
         }
         remaining -= chunk.count
+        ActivityStamp.touch() // a long video upload keeps the Mac awake
         if remaining == 0 { finish() }
     }
 

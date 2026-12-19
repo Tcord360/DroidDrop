@@ -69,6 +69,23 @@ final class AppModel: ObservableObject {
         didSet { setLaunchAtLogin(launchAtLogin) }
     }
 
+    // Receive while asleep
+    @Published var sleepSyncEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(sleepSyncEnabled, forKey: "sleepSync")
+            if sleepSyncEnabled && (!SleepHelper.isInstalled || SleepHelper.needsUpdate) { installSleepHelper() }
+            applySleepSettings()
+        }
+    }
+    @Published var sleepIntervalMinutes: Int {
+        didSet { UserDefaults.standard.set(sleepIntervalMinutes, forKey: "sleepInterval"); applySleepSettings() }
+    }
+    @Published var sleepWindowSeconds: Int {
+        didSet { UserDefaults.standard.set(sleepWindowSeconds, forKey: "sleepWindow"); applySleepSettings() }
+    }
+    @Published var helperInstalled = SleepHelper.isInstalled
+    @Published var sleepMessage: String?
+
     private var importTask: Task<Void, Never>?
     private var cachedAlbum: PHAssetCollection?
 
@@ -81,6 +98,9 @@ final class AppModel: ObservableObject {
             "albumName": "From Android",
             "cleanup": CleanupMode.keep.rawValue,
             "inbox": defaultInbox.path,
+            "sleepSync": false,
+            "sleepInterval": 60,
+            "sleepWindow": 240,
         ])
         let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
         importToPhotos = d.bool(forKey: "importToPhotos")
@@ -88,6 +108,9 @@ final class AppModel: ObservableObject {
         cleanup = CleanupMode(rawValue: d.string(forKey: "cleanup") ?? "") ?? .keep
         inboxURL = inbox
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        sleepSyncEnabled = d.bool(forKey: "sleepSync")
+        sleepIntervalMinutes = d.integer(forKey: "sleepInterval")
+        sleepWindowSeconds = d.integer(forKey: "sleepWindow")
         store = Store(inboxURL: inbox)
 
         let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
@@ -95,10 +118,47 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.handle(event) }
         }
         self.service = service
+        applySleepSettings()
+        if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }
         service.start()
         refresh()
         startImports() // anything left over from last time
         Task { await checkForUpdates(silent: true) }
+    }
+
+    // MARK: Receive while asleep
+
+    private func applySleepSettings() {
+        let on = sleepSyncEnabled && SleepHelper.isInstalled
+        SleepHelper.writeConfig(enabled: on, intervalMinutes: sleepIntervalMinutes,
+                                windowSeconds: sleepWindowSeconds, minBattery: 20)
+        store.sleepSchedule = on ? (sleepIntervalMinutes, sleepWindowSeconds) : nil
+    }
+
+    private func installSleepHelper() {
+        do {
+            try SleepHelper.install()
+            helperInstalled = true
+            sleepMessage = nil
+            log("Sleep helper installed")
+        } catch {
+            helperInstalled = SleepHelper.isInstalled
+            sleepMessage = error.localizedDescription
+            if !helperInstalled { sleepSyncEnabled = false }
+        }
+        applySleepSettings()
+    }
+
+    func removeSleepHelper() {
+        do {
+            try SleepHelper.uninstall()
+            helperInstalled = false
+            sleepSyncEnabled = false
+            sleepMessage = nil
+            log("Sleep helper removed")
+        } catch {
+            sleepMessage = error.localizedDescription
+        }
     }
 
     // MARK: Updates
@@ -237,6 +297,7 @@ final class AppModel: ObservableObject {
             if keys.isEmpty { break }
             for key in keys {
                 guard importToPhotos else { break }
+                ActivityStamp.touch() // keeps a lid-closed Mac awake until importing is done
                 if await importOne(key, album: name.isEmpty ? nil : cachedAlbum) { added += 1 }
                 counts = store.counts()
             }

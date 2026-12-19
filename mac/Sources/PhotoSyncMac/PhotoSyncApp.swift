@@ -171,9 +171,41 @@ struct MenuView: View {
 
             Toggle("Open at login", isOn: $model.launchAtLogin)
 
+            sleepSection
+
             Text("For uploads to iCloud, turn on iCloud Photos in Photos › Settings › iCloud. Choose “Optimize Mac Storage” there too, or Photos keeps a full copy of every photo on this Mac.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var sleepSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Receive while asleep or lid closed", isOn: $model.sleepSyncEnabled)
+            Group {
+                Picker("Wake every", selection: $model.sleepIntervalMinutes) {
+                    Text("15 minutes").tag(15)
+                    Text("30 minutes").tag(30)
+                    Text("hour").tag(60)
+                    Text("2 hours").tag(120)
+                    Text("4 hours").tag(240)
+                }
+                Picker("Stay awake up to", selection: $model.sleepWindowSeconds) {
+                    Text("2 minutes").tag(120)
+                    Text("4 minutes").tag(240)
+                    Text("8 minutes").tag(480)
+                }
+                Text("The Mac wakes on this timetable and goes back to sleep as soon as the phone is done, usually within two minutes. It skips wake-ups when the battery is under 20% (unless it's charging) and never interferes while you're using it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(!model.sleepSyncEnabled)
+            if let message = model.sleepMessage {
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
+            if model.helperInstalled && !model.sleepSyncEnabled {
+                Button("Remove sleep helper…") { model.removeSleepHelper() }.controlSize(.small)
+            }
         }
     }
 

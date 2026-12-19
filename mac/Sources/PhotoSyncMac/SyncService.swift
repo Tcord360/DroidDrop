@@ -58,8 +58,14 @@ final class SyncService: @unchecked Sendable {
     }
 
     private func handle(_ r: HTTPRequest) -> HTTPResponse {
+        ActivityStamp.touch()
         switch r.path {
-        case "/ping": return .json(["app": "PhotoSync", "name": macName, "version": 1])
+        case "/ping":
+            var info: [String: Any] = ["app": "PhotoSync", "name": macName, "version": 1]
+            if let s = store.sleepSchedule {
+                info["sleepSync"] = ["intervalMinutes": s.intervalMinutes, "windowSeconds": s.windowSeconds]
+            }
+            return .json(info)
         case "/pair": return pair(r)
         case "/check": return check(r)
         case "/upload": return upload(r)

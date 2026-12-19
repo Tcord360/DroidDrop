@@ -60,6 +60,7 @@ final class Store: @unchecked Sendable {
     private var _pairingCode = Store.newCode()
     private var failedPairAttempts = 0
     private var _inboxURL: URL
+    private var _sleepSchedule: (intervalMinutes: Int, windowSeconds: Int)?
 
     private let entriesURL = Store.supportDir.appendingPathComponent("received.json")
     private let devicesURL = Store.supportDir.appendingPathComponent("devices.json")
@@ -83,6 +84,12 @@ final class Store: @unchecked Sendable {
     var inboxURL: URL {
         get { locked { _inboxURL } }
         set { locked { _inboxURL = newValue } }
+    }
+
+    /// Wake timetable while asleep, shared with phones so they sync at the right moments.
+    var sleepSchedule: (intervalMinutes: Int, windowSeconds: Int)? {
+        get { locked { _sleepSchedule } }
+        set { locked { _sleepSchedule = newValue } }
     }
 
     // MARK: Pairing
