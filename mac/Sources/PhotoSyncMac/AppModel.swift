@@ -1,0 +1,271 @@
+import AppKit
+import Photos
+import ServiceManagement
+import SwiftUI
+
+enum CleanupMode: String, CaseIterable, Identifiable {
+    case keep, trash, delete
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .keep: return "Keep the file"
+        case .trash: return "Move file to Trash"
+        case .delete: return "Delete file"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .keep: return "Received files stay in the inbox folder after they're added to Photos."
+        case .trash: return "Once a photo is safely in Photos, its inbox copy goes to the Trash."
+        case .delete: return "Once a photo is safely in Photos, its inbox copy is deleted straight away."
+        }
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    let store: Store
+    private var service: SyncService?
+
+    // Live state
+    @Published var serverStatus = "Starting…"
+    @Published var port: UInt16?
+    @Published var addresses: [String] = []
+    @Published var pairingCode = ""
+    @Published var devices: [PairedDevice] = []
+    @Published var counts = Store.Counts()
+    @Published var activity: [String] = []
+    @Published var isImporting = false
+    @Published var photosDenied = false
+
+    // Settings
+    @Published var importToPhotos: Bool {
+        didSet { UserDefaults.standard.set(importToPhotos, forKey: "importToPhotos"); if importToPhotos { startImports() } }
+    }
+    @Published var albumName: String {
+        didSet { UserDefaults.standard.set(albumName, forKey: "albumName"); cachedAlbum = nil }
+    }
+    @Published var cleanup: CleanupMode {
+        didSet { UserDefaults.standard.set(cleanup.rawValue, forKey: "cleanup") }
+    }
+    @Published var inboxURL: URL {
+        didSet { UserDefaults.standard.set(inboxURL.path, forKey: "inbox"); store.inboxURL = inboxURL }
+    }
+    @Published var launchAtLogin: Bool {
+        didSet { setLaunchAtLogin(launchAtLogin) }
+    }
+
+    private var importTask: Task<Void, Never>?
+    private var cachedAlbum: PHAssetCollection?
+
+    init() {
+        let d = UserDefaults.standard
+        let defaultInbox = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PhotoSync Inbox", isDirectory: true)
+        d.register(defaults: [
+            "importToPhotos": true,
+            "albumName": "From Android",
+            "cleanup": CleanupMode.keep.rawValue,
+            "inbox": defaultInbox.path,
+        ])
+        let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
+        importToPhotos = d.bool(forKey: "importToPhotos")
+        albumName = d.string(forKey: "albumName") ?? ""
+        cleanup = CleanupMode(rawValue: d.string(forKey: "cleanup") ?? "") ?? .keep
+        inboxURL = inbox
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        store = Store(inboxURL: inbox)
+
+        let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
+        service.onEvent = { [weak self] event in
+            Task { @MainActor in self?.handle(event) }
+        }
+        self.service = service
+        service.start()
+        refresh()
+        startImports() // anything left over from last time
+    }
+
+    // MARK: Events from the network side
+
+    private func handle(_ event: SyncService.Event) {
+        switch event {
+        case let .server(status, port):
+            serverStatus = status
+            self.port = port
+            addresses = NetInfo.localIPv4Addresses()
+        case let .paired(device):
+            log("Paired with \(device)")
+            refresh()
+        case .pairingChanged:
+            refresh()
+        case let .received(device, file):
+            log("Received \(file) from \(device)")
+            refresh()
+            startImports()
+        }
+    }
+
+    func refresh() {
+        pairingCode = store.pairingCode
+        devices = store.allDevices()
+        counts = store.counts()
+        addresses = NetInfo.localIPv4Addresses()
+    }
+
+    func log(_ message: String) {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+        activity.insert("\(time)  \(message)", at: 0)
+        if activity.count > 50 { activity.removeLast(activity.count - 50) }
+    }
+
+    // MARK: Adding to Photos
+
+    private var accessLevel: PHAccessLevel {
+        albumName.trimmingCharacters(in: .whitespaces).isEmpty ? .addOnly : .readWrite
+    }
+
+    func startImports() {
+        guard importToPhotos, importTask == nil else { return }
+        importTask = Task { [weak self] in
+            guard let self else { return }
+            let finishedNormally = await self.runImports()
+            self.importTask = nil
+            // Files that arrived during the last moments of the run.
+            if finishedNormally, !self.store.keys(where: { $0.state == .received }).isEmpty {
+                self.startImports()
+            }
+        }
+    }
+
+    /// Returns false if it stopped early (no Photos access, or importing switched off).
+    private func runImports() async -> Bool {
+        let level = accessLevel
+        let granted = await PhotosImporter.requestAccess(level)
+        photosDenied = !granted
+        guard granted else {
+            log("PhotoSync isn't allowed to add to Photos. Allow it in System Settings › Privacy & Security › Photos.")
+            return false
+        }
+
+        isImporting = true
+        defer { isImporting = false; refresh() }
+
+        let name = albumName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty && cachedAlbum == nil {
+            do { cachedAlbum = try await PhotosImporter.album(named: name) } catch {
+                log("Couldn't create album “\(name)”: \(error.localizedDescription)")
+            }
+        }
+
+        var added = 0
+        while importToPhotos {
+            let keys = store.keys(where: { $0.state == .received })
+            if keys.isEmpty { break }
+            for key in keys {
+                guard importToPhotos else { break }
+                if await importOne(key, album: name.isEmpty ? nil : cachedAlbum) { added += 1 }
+                counts = store.counts()
+            }
+        }
+        if added > 0 { log("Added \(added) item\(added == 1 ? "" : "s") to Photos") }
+        return importToPhotos
+    }
+
+    private func importOne(_ key: String, album: PHAssetCollection?) async -> Bool {
+        guard let entry = store.entry(key) else { return false }
+        let url = URL(fileURLWithPath: entry.filePath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            store.update(key) { $0.state = .failed; $0.error = "File is missing from the inbox" }
+            return false
+        }
+        do {
+            let id = try await PhotosImporter.importFile(
+                url, isVideo: entry.isVideo, originalName: entry.originalName,
+                date: entry.needsExplicitDate ? entry.dateTaken : nil, album: album
+            )
+            store.update(key) { $0.state = .imported; $0.assetId = id; $0.error = nil }
+            removeInboxCopy(key: key, url: url)
+            return true
+        } catch {
+            store.update(key) { $0.state = .failed; $0.error = error.localizedDescription }
+            log("Photos couldn't add \(entry.originalName): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Only ever called for files that Photos has already accepted.
+    private func removeInboxCopy(key: String, url: URL) {
+        switch cleanup {
+        case .keep: return
+        case .trash: try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        case .delete: try? FileManager.default.removeItem(at: url)
+        }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            store.update(key) { $0.fileRemoved = true }
+        }
+    }
+
+    /// Applies the current clean-up setting to files that were added to Photos earlier.
+    func cleanUpNow() {
+        guard cleanup != .keep else { return }
+        let keys = store.keys(where: { $0.state == .imported && !$0.fileRemoved })
+        for key in keys {
+            guard let e = store.entry(key) else { continue }
+            let url = URL(fileURLWithPath: e.filePath)
+            if FileManager.default.fileExists(atPath: url.path) {
+                removeInboxCopy(key: key, url: url)
+            } else {
+                store.update(key) { $0.fileRemoved = true }
+            }
+        }
+        log("\(cleanup == .trash ? "Moved" : "Deleted") \(keys.count) inbox file\(keys.count == 1 ? "" : "s") already in Photos")
+        refresh()
+    }
+
+    func retryFailed() {
+        store.updateAll(where: { $0.state == .failed }) { $0.state = .received; $0.error = nil }
+        refresh()
+        startImports()
+    }
+
+    // MARK: Actions
+
+    func removeDevice(_ device: PairedDevice) {
+        store.removeDevice(id: device.id)
+        log("Unpaired \(device.name)")
+        refresh()
+    }
+
+    func openInbox() {
+        try? FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(inboxURL)
+    }
+
+    func chooseInbox() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use This Folder"
+        panel.directoryURL = inboxURL.deletingLastPathComponent()
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url { inboxURL = url }
+    }
+
+    func openPhotosPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            log("Couldn't change Open at Login: \(error.localizedDescription)")
+        }
+    }
+}

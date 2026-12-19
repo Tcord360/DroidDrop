@@ -1,0 +1,368 @@
+package com.photosync.android
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = if (isSystemDark()) darkColorScheme() else lightColorScheme()) {
+                Surface(Modifier.fillMaxSize()) { App() }
+            }
+        }
+    }
+
+    private fun isSystemDark(): Boolean =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+}
+
+private fun mediaPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.ACCESS_MEDIA_LOCATION,
+        Manifest.permission.POST_NOTIFICATIONS,
+    )
+    Build.VERSION.SDK_INT >= 29 -> arrayOf(
+        Manifest.permission.READ_EXTERNAL_STORAGE,
+        Manifest.permission.ACCESS_MEDIA_LOCATION,
+    )
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+@Composable
+private fun App() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+
+    fun hasFullAccess(): Boolean {
+        val p = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    }
+    fun hasPartialAccess(): Boolean = Build.VERSION.SDK_INT >= 34 && !hasFullAccess() &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+
+    var full by remember { mutableStateOf(hasFullAccess()) }
+    var partial by remember { mutableStateOf(hasPartialAccess()) }
+    var refresh by remember { mutableIntStateOf(0) } // bump to re-read prefs
+
+    // Re-check permissions & status whenever the app comes back to the front.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) { full = hasFullAccess(); partial = hasPartialAccess(); refresh++ }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        full = hasFullAccess(); partial = hasPartialAccess()
+    }
+
+    // Live progress from the background worker.
+    val wm = remember { WorkManager.getInstance(context) }
+    val nowInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.NOW).collectAsState(initial = emptyList())
+    val periodicInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.PERIODIC).collectAsState(initial = emptyList())
+    val running = (nowInfos + periodicInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
+    val queued = nowInfos.any { it.state == WorkInfo.State.ENQUEUED }
+    LaunchedEffect(running == null) { refresh++ }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("PhotoSync", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Sends your photos to your Mac, which adds them to iCloud Photos.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (!full) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (partial) "PhotoSync can only see the photos you picked. Allow all photos to sync your whole library."
+                        else "PhotoSync needs access to your photos and videos.",
+                    )
+                    Button(onClick = { permLauncher.launch(mediaPermissions()) }) { Text("Allow access to all photos") }
+                }
+            }
+        }
+
+        key(refresh) {
+            if (prefs.isPaired) PairedCard(prefs, onForget = {
+                prefs.forgetMac(); SyncWorker.schedule(context); refresh++
+            }) else PairingCard(prefs, onPaired = {
+                SyncWorker.schedule(context); refresh++
+            })
+        }
+
+        if (prefs.isPaired) {
+            // ---- Sync status ----
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (running != null) {
+                        val p = running.progress
+                        val total = p.getInt(SyncWorker.KEY_TOTAL, 0)
+                        val done = p.getInt(SyncWorker.KEY_DONE, 0)
+                        Text(p.getString(SyncWorker.KEY_STAGE) ?: "Syncing…", maxLines = 1)
+                        if (total > 0) {
+                            LinearProgressIndicator(progress = { done / total.toFloat() }, Modifier.fillMaxWidth())
+                            Text("$done of $total", style = MaterialTheme.typography.bodySmall)
+                        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else {
+                        Text(
+                            when {
+                                queued && prefs.wifiOnly -> "Waiting for Wi-Fi…"
+                                queued -> "Waiting for network…"
+                                else -> prefs.lastResult ?: "Not synced yet"
+                            }
+                        )
+                    }
+                    Button(
+                        onClick = { SyncWorker.syncNow(context) },
+                        enabled = running == null && full,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Sync now") }
+                    if (running != null) {
+                        OutlinedButton(
+                            onClick = { wm.cancelUniqueWork(SyncWorker.NOW) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Stop") }
+                    }
+                }
+            }
+
+            // ---- Options ----
+            key(refresh) { OptionsCard(prefs) }
+        }
+    }
+}
+
+@Composable
+private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var searching by remember { mutableStateOf(false) }
+    var macs by remember { mutableStateOf<List<FoundMac>>(emptyList()) }
+    var selected by remember { mutableStateOf<FoundMac?>(null) }
+    var manualIp by remember { mutableStateOf("") }
+    var showManual by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun search() {
+        searching = true; error = null
+        scope.launch {
+            macs = runCatching { Discovery(context).discover() }.getOrDefault(emptyList())
+            searching = false
+            if (macs.isEmpty()) error = "No Mac found. Make sure the PhotoSync Mac app is open and both devices are on the same Wi-Fi."
+        }
+    }
+    LaunchedEffect(Unit) { search() }
+
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Connect to your Mac", style = MaterialTheme.typography.titleMedium)
+            if (searching) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp)); Text("Searching the network…")
+                }
+            }
+            macs.forEach { mac ->
+                OutlinedButton(onClick = { selected = mac }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${mac.serviceName}  ·  ${mac.host}")
+                }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { search() }, enabled = !searching) { Text("Search again") }
+                TextButton(onClick = { showManual = !showManual }) { Text("Enter IP address") }
+            }
+            if (showManual) {
+                OutlinedTextField(
+                    value = manualIp, onValueChange = { manualIp = it.trim() },
+                    label = { Text("Mac IP (shown in the Mac app)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(onClick = {
+                    val host = manualIp.substringBefore(':')
+                    val port = manualIp.substringAfter(':', "8765").toIntOrNull() ?: 8765
+                    selected = FoundMac(serviceName = "", host = host, port = port)
+                }, enabled = manualIp.isNotBlank()) { Text("Continue") }
+            }
+        }
+    }
+
+    selected?.let { mac ->
+        PairDialog(mac, prefs, onDismiss = { selected = null }, onPaired = { selected = null; onPaired() })
+    }
+}
+
+@Composable
+private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPaired: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var includeExisting by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pair with ${mac.serviceName.ifBlank { mac.host }}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter the 6-digit code shown in the PhotoSync menu on your Mac.")
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Pairing code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = includeExisting, onCheckedChange = { includeExisting = it })
+                    Text("Also send photos already on this phone")
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = code.length == 6 && !busy, onClick = {
+                busy = true; error = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val c = MacClient(mac.host, mac.port)
+                            val name = c.ping()
+                            name to c.pair(code, "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                        }
+                    }
+                    busy = false
+                    result.onSuccess { (name, pr) ->
+                        prefs.host = mac.host
+                        prefs.port = mac.port
+                        prefs.serviceName = mac.serviceName.ifBlank { name }
+                        prefs.macName = pr.macName
+                        prefs.token = pr.token
+                        prefs.cutoffMs = if (includeExisting) 0L else System.currentTimeMillis()
+                        prefs.clearSyncedCache()
+                        onPaired()
+                    }.onFailure { error = it.message ?: "Couldn't reach the Mac" }
+                }
+            }) { Text(if (busy) "Pairing…" else "Pair") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PairedCard(prefs: Prefs, onForget: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Card {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(prefs.macName ?: "Mac", style = MaterialTheme.typography.titleMedium)
+                Text("${prefs.host}:${prefs.port}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { confirm = true }) { Text("Unpair") }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Unpair this Mac?") },
+        text = { Text("Photos already on the Mac stay there. You can pair again any time.") },
+        confirmButton = { TextButton(onClick = { confirm = false; onForget() }) { Text("Unpair") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun OptionsCard(prefs: Prefs) {
+    val context = LocalContext.current
+    var videos by remember { mutableStateOf(prefs.includeVideos) }
+    var camera by remember { mutableStateOf(prefs.cameraOnly) }
+    var wifi by remember { mutableStateOf(prefs.wifiOnly) }
+    var auto by remember { mutableStateOf(prefs.autoSync) }
+    var recheck by remember { mutableStateOf(false) }
+
+    Card {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            OptionRow("Include videos", null, videos) { videos = it; prefs.includeVideos = it }
+            OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
+                camera = it; prefs.cameraOnly = it
+            }
+            OptionRow("Only on Wi-Fi", null, wifi) { wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context) }
+            OptionRow("Sync automatically", "Checks for new photos about every 30 minutes", auto) {
+                auto = it; prefs.autoSync = it; SyncWorker.schedule(context)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            TextButton(onClick = { recheck = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text("Re-check all photos with the Mac")
+            }
+        }
+    }
+    if (recheck) AlertDialog(
+        onDismissRequest = { recheck = false },
+        title = { Text("Re-check all photos?") },
+        text = { Text("The phone forgets what it has sent and asks the Mac again. Nothing is uploaded twice: the Mac only accepts photos it doesn't already have.") },
+        confirmButton = { TextButton(onClick = {
+            recheck = false; prefs.clearSyncedCache(); SyncWorker.syncNow(context)
+        }) { Text("Re-check") } },
+        dismissButton = { TextButton(onClick = { recheck = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun OptionRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            subtitle?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}

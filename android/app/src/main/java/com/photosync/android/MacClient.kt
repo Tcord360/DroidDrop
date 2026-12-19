@@ -1,0 +1,119 @@
+package com.photosync.android
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class UnauthorizedException : IOException("The Mac no longer recognises this phone. Pair again.")
+
+/** Talks to the PhotoSync Mac app over plain HTTP on the local network. */
+class MacClient(private val host: String, private val port: Int, private val token: String? = null) {
+
+    private fun url(path: String): URL {
+        val h = if (host.contains(':')) "[$host]" else host // IPv6 literal
+        return URL("http://$h:$port$path")
+    }
+
+    private fun open(path: String, method: String, readTimeoutMs: Int = 20_000): HttpURLConnection {
+        val c = url(path).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 5_000
+        c.readTimeout = readTimeoutMs
+        c.useCaches = false
+        token?.let { c.setRequestProperty("X-PhotoSync-Token", it) }
+        return c
+    }
+
+    private fun readJson(c: HttpURLConnection): JSONObject {
+        val code = c.responseCode
+        if (code == 401) throw UnauthorizedException()
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code !in 200..299) {
+            val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()
+            throw IOException("Mac replied $code${if (!msg.isNullOrBlank()) ": $msg" else ""}")
+        }
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
+    }
+
+    private fun postJson(path: String, body: JSONObject): JSONObject {
+        val c = open(path, "POST")
+        try {
+            val bytes = body.toString().toByteArray()
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            return readJson(c)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Returns the Mac's display name, or throws if it isn't a PhotoSync Mac. */
+    fun ping(): String {
+        val c = open("/ping", "GET")
+        try {
+            val j = readJson(c)
+            if (j.optString("app") != "PhotoSync") throw IOException("Not a PhotoSync Mac")
+            return j.optString("name", host)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    data class PairResult(val token: String, val macName: String)
+
+    fun pair(code: String, deviceName: String): PairResult {
+        val j = postJson("/pair", JSONObject().put("code", code).put("deviceName", deviceName))
+        return PairResult(j.getString("token"), j.optString("name", host))
+    }
+
+    /** Sends a batch of keys; returns the ones the Mac doesn't have yet. */
+    fun missing(keys: List<String>): Set<String> {
+        val j = postJson("/check", JSONObject().put("keys", JSONArray(keys)))
+        val arr = j.getJSONArray("missing")
+        return (0 until arr.length()).map { arr.getString(it) }.toHashSet()
+    }
+
+    fun upload(
+        key: String,
+        fileName: String,
+        mime: String,
+        dateTakenMs: Long,
+        length: Long,
+        input: InputStream,
+        onBytes: (Long) -> Unit,
+    ) {
+        val c = open("/upload", "PUT", readTimeoutMs = 180_000)
+        try {
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(length)
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.setRequestProperty("X-Key", enc(key))
+            c.setRequestProperty("X-Filename", enc(fileName))
+            c.setRequestProperty("X-Mime", mime)
+            c.setRequestProperty("X-Date-Taken", dateTakenMs.toString())
+            c.outputStream.use { out ->
+                val buf = ByteArray(256 * 1024)
+                var sent = 0L
+                while (sent < length) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), length - sent).toInt())
+                    if (n < 0) throw IOException("File ended early: $fileName")
+                    out.write(buf, 0, n)
+                    sent += n
+                    onBytes(n.toLong())
+                }
+            }
+            readJson(c)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+}

@@ -1,0 +1,189 @@
+package com.photosync.android
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.content.res.AssetFileDescriptor
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.work.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Does the actual sync: find the Mac, work out what it is missing, upload it.
+ * Runs through WorkManager so it survives the app being closed.
+ */
+class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+
+    companion object {
+        const val NOW = "sync-now"
+        const val PERIODIC = "sync-periodic"
+        const val KEY_DONE = "done"
+        const val KEY_TOTAL = "total"
+        const val KEY_STAGE = "stage"
+        private const val CHANNEL = "sync"
+        private const val NOTIF_ID = 42
+
+        private fun constraints(prefs: Prefs) = Constraints.Builder()
+            .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .build()
+
+        fun syncNow(context: Context) {
+            val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(constraints(Prefs(context)))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
+        }
+
+        /** (Re)schedules or cancels the background sync to match the current settings. */
+        fun schedule(context: Context) {
+            val prefs = Prefs(context)
+            val wm = WorkManager.getInstance(context)
+            if (!prefs.autoSync || !prefs.isPaired) {
+                wm.cancelUniqueWork(PERIODIC)
+                return
+            }
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(constraints(prefs).let {
+                    Constraints.Builder()
+                        .setRequiredNetworkType(it.requiredNetworkType)
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+                })
+                .build()
+            wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+    }
+
+    private val prefs = Prefs(applicationContext)
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!prefs.isPaired) return@withContext Result.success()
+        try {
+            val summary = runSync()
+            prefs.lastResult = summary
+            Result.success()
+        } catch (e: UnauthorizedException) {
+            prefs.lastResult = e.message
+            Result.failure()
+        } catch (e: Exception) {
+            prefs.lastResult = "Last sync failed: ${e.message ?: e.javaClass.simpleName}"
+            // Periodic work just tries again next time; a manual sync gives up.
+            Result.failure()
+        }
+    }
+
+    private suspend fun progress(stage: String, done: Int = 0, total: Int = 0) {
+        setProgress(workDataOf(KEY_STAGE to stage, KEY_DONE to done, KEY_TOTAL to total))
+    }
+
+    private suspend fun runSync(): String {
+        progress("Looking for your Mac…")
+        val client = connect()
+
+        progress("Scanning photo library…")
+        val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs)
+        val synced = prefs.loadSynced()
+        val candidates = items.filter { it.key !in synced }
+        if (candidates.isEmpty()) return "Up to date · ${timeNow()}"
+
+        // Ask the Mac which of these it really needs (it may already have some).
+        progress("Comparing with Mac…")
+        val needed = ArrayList<MediaItem>()
+        val alreadyThere = ArrayList<String>()
+        candidates.chunked(500).forEach { batch ->
+            val missing = client.missing(batch.map { it.key })
+            batch.forEach { if (it.key in missing) needed += it else alreadyThere += it.key }
+        }
+        prefs.addSynced(alreadyThere)
+        if (needed.isEmpty()) return "Up to date · ${timeNow()}"
+
+        goForeground(0, needed.size)
+        val canReadLocation = ContextCompat.checkSelfPermission(
+            applicationContext, Manifest.permission.ACCESS_MEDIA_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        var sent = 0
+        var failed = 0
+        for ((i, item) in needed.withIndex()) {
+            if (isStopped) break
+            progress("Sending ${item.displayName}", i, needed.size)
+            if (i % 5 == 0) goForeground(i, needed.size)
+            try {
+                upload(client, item, canReadLocation)
+                prefs.addSynced(listOf(item.key))
+                sent++
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: IOException) {
+                failed++
+                // If the Mac went away, stop instead of failing every remaining file.
+                if (runCatching { client.ping() }.isFailure) throw IOException("Lost connection to Mac after $sent files")
+            }
+        }
+        progress("Done", needed.size, needed.size)
+        return buildString {
+            append("Sent $sent")
+            if (failed > 0) append(", $failed failed (will retry)")
+            append(" · ${timeNow()}")
+        }
+    }
+
+    /** Uses the saved address; if the Mac's IP changed, finds it again by name. */
+    private suspend fun connect(): MacClient {
+        val token = prefs.token ?: throw UnauthorizedException()
+        val saved = MacClient(prefs.host!!, prefs.port, token)
+        if (runCatching { saved.ping() }.isSuccess) return saved
+
+        val name = prefs.serviceName
+        val found = Discovery(applicationContext).discover().firstOrNull { name == null || it.serviceName == name }
+            ?: throw IOException("Mac not found on this network. Is the PhotoSync Mac app running?")
+        prefs.host = found.host
+        prefs.port = found.port
+        return MacClient(found.host, found.port, token).also { it.ping() }
+    }
+
+    private fun upload(client: MacClient, item: MediaItem, canReadLocation: Boolean) {
+        val resolver = applicationContext.contentResolver
+        // With ACCESS_MEDIA_LOCATION, ask for the untouched original so GPS data survives.
+        val uri = if (canReadLocation && Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(item.uri) else item.uri
+        val afd = resolver.openAssetFileDescriptor(uri, "r") ?: throw IOException("Can't open ${item.displayName}")
+        afd.use {
+            val length = if (it.length != AssetFileDescriptor.UNKNOWN_LENGTH) it.length else item.size
+            it.createInputStream().use { input ->
+                client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input) { }
+            }
+        }
+    }
+
+    private suspend fun goForeground(done: Int, total: Int) {
+        val nm = applicationContext.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Photo sync", NotificationManager.IMPORTANCE_LOW))
+        }
+        val n = NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(R.drawable.ic_sync)
+            .setContentTitle("Syncing photos to ${prefs.macName ?: "Mac"}")
+            .setContentText("$done of $total")
+            .setProgress(total, done, false)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        val info = if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else ForegroundInfo(NOTIF_ID, n)
+        // Android may refuse when the app is in the background; the sync still continues.
+        runCatching { setForeground(info) }
+    }
+
+    private fun timeNow(): String =
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+}

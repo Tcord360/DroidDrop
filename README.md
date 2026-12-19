@@ -1,0 +1,68 @@
+# PhotoSync — Android → Mac → iCloud Photos
+
+Two small apps:
+
+- **PhotoSync for Android** finds your Mac on your Wi-Fi and sends it any photos and videos it hasn't sent before.
+- **PhotoSync for Mac** (menu bar) receives them into an inbox folder, adds them to the Photos app, and can then remove the inbox copy. With iCloud Photos turned on, Photos uploads everything to iCloud by itself.
+
+```
+Android phone ──Wi-Fi──▶ Mac inbox folder ──▶ Photos library ──▶ iCloud Photos
+                                     └─ optional: move inbox copy to Trash / delete it
+```
+
+## 1. Mac app
+
+Needs macOS 13 Ventura or newer and Apple's free developer tools (`xcode-select --install` in Terminal if you don't have them).
+
+```bash
+cd mac
+./build_app.sh
+```
+
+Move the resulting `PhotoSync.app` to Applications and open it. A camera icon appears in the menu bar.
+
+- When asked, **allow access to Photos** and **allow incoming network connections**.
+- In the **Photos** app, open Settings › iCloud and turn on **iCloud Photos**. Choose **Optimize Mac Storage** there too, otherwise Photos keeps a full-size copy of every photo on your Mac and you won't save space.
+
+Menu bar options:
+
+| Setting | What it does |
+|---|---|
+| Add received photos to Photos | Imports each received file into the Photos library |
+| Album | Also puts them in this album (default "From Android"; leave empty for none) |
+| After adding | **Keep the file**, **Move file to Trash**, or **Delete file**. This only ever happens *after* Photos has accepted the photo |
+| Inbox | Where received files land (default `~/Pictures/PhotoSync Inbox`) |
+| Clean Up N | Applies the "After adding" setting to files that were imported earlier |
+
+## 2. Android app
+
+Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to allow installing apps from your browser or file manager). To build it yourself instead, open the `android` folder in Android Studio and press Run.
+
+1. Open PhotoSync and allow access to **all** photos and videos (and notifications, for the progress bar).
+2. Your Mac appears in the list. Tap it and enter the 6-digit code from the Mac's menu bar.
+   If it doesn't appear, tap **Enter IP address** and type the address shown in the Mac menu.
+3. Choose whether to send the photos already on the phone or only new ones.
+
+Options: include videos, camera photos only (skips screenshots/WhatsApp/downloads), only on Wi-Fi, and automatic sync about every 30 minutes.
+
+## Good to know
+
+- **Nothing is sent twice.** The Mac remembers every photo it has received, per phone, even after you delete it from the inbox or from Photos.
+- **Location data is kept.** Photos keep their GPS info, provided you allowed the app access to all photos.
+- **The app can't see when the iCloud upload finishes.** Apple doesn't let apps read iCloud upload status. Once Photos has a photo, Photos uploads it. You can check progress at the bottom of the Library view in Photos.
+- **Removing inbox copies is safe** because Photos keeps its own copy. To actually free disk space, you need **Optimize Mac Storage** (see above).
+- **Nothing is deleted from the phone.**
+- **Background syncs may be delayed.** Android may postpone them to save battery. Open the app and tap **Sync now** if you want it immediately.
+- **Use it on your home network only.** Phone and Mac talk over plain HTTP on your local network, protected by a pairing token. Fine at home, but don't use it on public Wi-Fi.
+
+## Protocol (for tinkering)
+
+| Request | Body / headers | Reply |
+|---|---|---|
+| `GET /ping` | – | `{"app":"PhotoSync","name":…}` |
+| `POST /pair` | `{"code","deviceName"}` | `{"token","name"}` |
+| `POST /check` | `{"keys":[…]}` + `X-PhotoSync-Token` | `{"missing":[…]}` |
+| `PUT /upload` | raw file + `X-PhotoSync-Token`, `X-Key`, `X-Filename`, `X-Mime`, `X-Date-Taken` | `{"ok":true}` |
+
+The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
+`android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.

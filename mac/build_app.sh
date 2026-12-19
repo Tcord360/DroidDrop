@@ -1,0 +1,47 @@
+#!/bin/bash
+# Builds PhotoSync.app from source. Needs Xcode or the Xcode Command Line Tools
+# (install with: xcode-select --install). Run from this folder: ./build_app.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+
+echo "Building…"
+swift build -c release
+BIN="$(swift build -c release --show-bin-path)/PhotoSyncMac"
+
+APP="PhotoSync.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/PhotoSync"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>PhotoSync</string>
+    <key>CFBundleDisplayName</key><string>PhotoSync</string>
+    <key>CFBundleIdentifier</key><string>com.photosync.mac</string>
+    <key>CFBundleExecutable</key><string>PhotoSync</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>PhotoSync adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>PhotoSync puts photos from your Android phone into an album in Photos.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>PhotoSync receives photos from your Android phone over your local network.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_photosync._tcp</string></array>
+</dict>
+</plist>
+PLIST
+
+# Ad-hoc signature so macOS remembers the Photos permission between launches.
+codesign --force --deep --sign - "$APP"
+echo
+echo "Done: $(pwd)/$APP"
+echo "Drag it into /Applications and open it. It lives in the menu bar (camera icon)."

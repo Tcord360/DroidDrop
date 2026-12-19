@@ -1,0 +1,188 @@
+import AppKit
+import SwiftUI
+
+@main
+struct PhotoSyncApp: App {
+    @StateObject private var model = AppModel()
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuView().environmentObject(model)
+        } label: {
+            Image(systemName: model.isImporting ? "arrow.triangle.2.circlepath.camera.fill" : "camera")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct MenuView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            Divider()
+            pairing
+            if !model.devices.isEmpty { devices }
+            stats
+            if model.photosDenied && model.importToPhotos { photosWarning }
+            Divider()
+            settings
+            if !model.activity.isEmpty { activity }
+            Divider()
+            footer
+        }
+        .padding(16)
+        .frame(width: 360)
+    }
+
+    // MARK: Sections
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "camera.fill").foregroundStyle(.tint)
+            Text("PhotoSync").font(.headline)
+            Spacer()
+            Circle()
+                .fill(model.port != nil ? Color.green : Color.orange)
+                .frame(width: 8, height: 8)
+            Text(model.port != nil ? "Ready for phones" : model.serverStatus)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private var pairing: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pairing code for the Android app").font(.caption).foregroundStyle(.secondary)
+            Text(formattedCode)
+                .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                .textSelection(.enabled)
+            if let port = model.port, !model.addresses.isEmpty {
+                Text("If the phone can't find this Mac, enter \(model.addresses.map { "\($0):\(port)" }.joined(separator: " or "))")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var formattedCode: String {
+        let c = model.pairingCode
+        guard c.count == 6 else { return c }
+        return "\(c.prefix(3)) \(c.suffix(3))"
+    }
+
+    private var devices: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Paired phones").font(.caption).foregroundStyle(.secondary)
+            ForEach(model.devices) { device in
+                HStack {
+                    Image(systemName: "smartphone").foregroundStyle(.secondary)
+                    Text(device.name).lineLimit(1)
+                    Spacer()
+                    Button { model.removeDevice(device) } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Unpair this phone")
+                }
+            }
+        }
+    }
+
+    private var stats: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
+                stat("Received", model.counts.total)
+                stat("In Photos", model.counts.imported)
+                stat("Waiting", model.counts.pending)
+                stat("Failed", model.counts.failed, warn: model.counts.failed > 0)
+            }
+            HStack(spacing: 8) {
+                if model.isImporting {
+                    ProgressView().controlSize(.small)
+                    Text("Adding to Photos…").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if model.counts.failed > 0 {
+                    Button("Retry failed") { model.retryFailed() }.controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private func stat(_ title: String, _ value: Int, warn: Bool = false) -> some View {
+        VStack(spacing: 2) {
+            Text("\(value)").font(.title3.monospacedDigit()).foregroundStyle(warn ? Color.red : Color.primary)
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var photosWarning: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("PhotoSync isn't allowed to add to Photos.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Button("Open Privacy Settings…") { model.openPhotosPrivacySettings() }.controlSize(.small)
+        }
+        .font(.callout)
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Add received photos to Photos", isOn: $model.importToPhotos)
+
+            Group {
+                HStack {
+                    Text("Album")
+                    TextField("No album", text: $model.albumName)
+                        .textFieldStyle(.roundedBorder)
+                }
+                Picker("After adding", selection: $model.cleanup) {
+                    ForEach(CleanupMode.allCases) { Text($0.label).tag($0) }
+                }
+                Text(model.cleanup.explanation)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(!model.importToPhotos)
+
+            HStack {
+                Text("Inbox")
+                Text((model.inboxURL.path as NSString).abbreviatingWithTildeInPath)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("Change…") { model.chooseInbox() }.controlSize(.small)
+            }
+
+            Toggle("Open at login", isOn: $model.launchAtLogin)
+
+            Text("For uploads to iCloud, turn on iCloud Photos in Photos › Settings › iCloud. Choose “Optimize Mac Storage” there too, or Photos keeps a full copy of every photo on this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var activity: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Recent activity").font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(model.activity.prefix(4).enumerated()), id: \.offset) { _, line in
+                Text(line).font(.caption.monospacedDigit()).lineLimit(1).truncationMode(.tail)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Open Inbox") { model.openInbox() }
+            if model.cleanup != .keep && model.counts.removable > 0 {
+                Button("Clean Up \(model.counts.removable)") { model.cleanUpNow() }
+                    .help("Apply the “After adding” setting to files already in Photos")
+            }
+            Spacer()
+            Button("Quit") { NSApplication.shared.terminate(nil) }
+        }
+        .controlSize(.small)
+    }
+}

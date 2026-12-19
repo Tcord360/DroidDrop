@@ -1,0 +1,95 @@
+name: Build apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build PhotoSync.app
+        working-directory: mac
+        run: ./build_app.sh
+
+      # Optional: with an Apple Developer account, add these repository secrets and the
+      # app is signed + notarized, so it opens with no security warning at all:
+      #   MACOS_CERT_P12 (base64 Developer ID Application .p12), MACOS_CERT_PASSWORD,
+      #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (app-specific password)
+      - name: Sign with Developer ID
+        if: ${{ env.MACOS_CERT_P12 != '' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        working-directory: mac
+        run: |
+          echo "$MACOS_CERT_P12" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          IDENTITY=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID Application" | head -1 | awk -F'"' '{print $2}')
+          codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" PhotoSync.app
+
+      - name: Make disk image
+        working-directory: mac
+        run: |
+          mkdir dmg && cp -R PhotoSync.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname PhotoSync -srcfolder dmg -ov -format UDZO PhotoSync-mac.dmg
+
+      - name: Notarize
+        if: ${{ env.APPLE_ID != '' }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        working-directory: mac
+        run: |
+          xcrun notarytool submit PhotoSync-mac.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple PhotoSync-mac.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: mac/PhotoSync-mac.dmg
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../PhotoSync-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: PhotoSync-android.apk
+
+  release:
+    needs: [mac, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest PhotoSync-mac.dmg PhotoSync-android.apk --repo "$REPO" \
+            --title "PhotoSync (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7}. Mac: open the .dmg and drag PhotoSync to Applications. Android: open the .apk on your phone."

@@ -1,0 +1,183 @@
+import Foundation
+
+enum EntryState: String, Codable {
+    case received   // file is in the inbox, not yet in Photos
+    case imported   // added to Photos
+    case failed     // Photos refused it (file stays in the inbox)
+}
+
+/// One photo or video received from a phone.
+struct Entry: Codable {
+    var filePath: String
+    var device: String
+    var originalName: String
+    var mime: String
+    var dateTaken: Date?
+    var receivedAt: Date
+    var state: EntryState
+    var assetId: String?
+    var error: String?
+    var fileRemoved: Bool
+
+    var isVideo: Bool {
+        let ext = (originalName as NSString).pathExtension.lowercased()
+        return mime.lowercased().hasPrefix("video/") || ["mp4", "mov", "m4v", "3gp", "mkv", "webm"].contains(ext)
+    }
+
+    /// Photos reads the date from EXIF for normal camera photos. For videos, screenshots
+    /// and other files without EXIF we pass the date the phone recorded.
+    var needsExplicitDate: Bool {
+        if isVideo { return true }
+        return !["image/jpeg", "image/heic", "image/heif", "image/x-adobe-dng", "image/dng"].contains(mime.lowercased())
+    }
+}
+
+struct PairedDevice: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var token: String
+    var pairedAt: Date
+}
+
+/// Thread-safe, disk-backed record of paired phones and everything received.
+final class Store: @unchecked Sendable {
+    struct Counts {
+        var total = 0, pending = 0, imported = 0, failed = 0, removable = 0
+    }
+
+    static let supportDir: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("PhotoSync", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+    private var devices: [PairedDevice] = []
+    private var _pairingCode = Store.newCode()
+    private var failedPairAttempts = 0
+    private var _inboxURL: URL
+
+    private let entriesURL = Store.supportDir.appendingPathComponent("received.json")
+    private let devicesURL = Store.supportDir.appendingPathComponent("devices.json")
+
+    init(inboxURL: URL) {
+        _inboxURL = inboxURL
+        let dec = JSONDecoder()
+        if let d = try? Data(contentsOf: entriesURL), let e = try? dec.decode([String: Entry].self, from: d) { entries = e }
+        if let d = try? Data(contentsOf: devicesURL), let v = try? dec.decode([PairedDevice].self, from: d) { devices = v }
+    }
+
+    private static func newCode() -> String { String(format: "%06d", Int.random(in: 0...999_999)) }
+
+    private func locked<T>(_ body: () throws -> T) rethrows -> T {
+        lock.lock(); defer { lock.unlock() }
+        return try body()
+    }
+
+    // MARK: Settings mirrored for the network thread
+
+    var inboxURL: URL {
+        get { locked { _inboxURL } }
+        set { locked { _inboxURL = newValue } }
+    }
+
+    // MARK: Pairing
+
+    var pairingCode: String { locked { _pairingCode } }
+
+    /// Swaps a valid pairing code for a new long-lived device token.
+    func redeemPairingCode(_ code: String, deviceName: String) -> PairedDevice? {
+        locked { () -> PairedDevice? in
+            guard code == _pairingCode else {
+                failedPairAttempts += 1
+                if failedPairAttempts >= 5 { _pairingCode = Store.newCode(); failedPairAttempts = 0 }
+                return nil
+            }
+            let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+            let device = PairedDevice(id: UUID().uuidString, name: deviceName, token: token, pairedAt: Date())
+            devices.append(device)
+            _pairingCode = Store.newCode()
+            failedPairAttempts = 0
+            saveDevices()
+            return device
+        }
+    }
+
+    func device(forToken token: String?) -> PairedDevice? {
+        guard let token, !token.isEmpty else { return nil }
+        return locked { devices.first { $0.token == token } }
+    }
+
+    func allDevices() -> [PairedDevice] { locked { devices } }
+
+    func removeDevice(id: String) {
+        locked { devices.removeAll { $0.id == id }; saveDevices() }
+    }
+
+    // MARK: Entries
+
+    func missing(_ keys: [String], deviceId: String) -> [String] {
+        locked { keys.filter { entries["\(deviceId)/\($0)"] == nil } }
+    }
+
+    func entry(_ key: String) -> Entry? { locked { entries[key] } }
+
+    func put(_ key: String, _ entry: Entry) {
+        locked { entries[key] = entry; saveEntries() }
+    }
+
+    func update(_ key: String, _ change: (inout Entry) -> Void) {
+        locked {
+            guard var e = entries[key] else { return }
+            change(&e)
+            entries[key] = e
+            saveEntries()
+        }
+    }
+
+    func updateAll(where match: (Entry) -> Bool, _ change: (inout Entry) -> Void) {
+        locked {
+            for (k, var e) in entries where match(e) { change(&e); entries[k] = e }
+            saveEntries()
+        }
+    }
+
+    /// Keys matching a condition, oldest first.
+    func keys(where match: (Entry) -> Bool) -> [String] {
+        locked {
+            entries.filter { match($0.value) }
+                .sorted { ($0.value.dateTaken ?? $0.value.receivedAt) < ($1.value.dateTaken ?? $1.value.receivedAt) }
+                .map(\.key)
+        }
+    }
+
+    func counts() -> Counts {
+        locked { () -> Counts in
+            var c = Counts()
+            for e in entries.values {
+                c.total += 1
+                switch e.state {
+                case .received: c.pending += 1
+                case .imported: c.imported += 1; if !e.fileRemoved { c.removable += 1 }
+                case .failed: c.failed += 1
+                }
+            }
+            return c
+        }
+    }
+
+    // MARK: Persistence (call with lock held)
+
+    private func saveEntries() {
+        if let d = try? JSONEncoder().encode(entries) { try? d.write(to: entriesURL, options: .atomic) }
+    }
+
+    private func saveDevices() {
+        if let d = try? JSONEncoder().encode(devices) {
+            try? d.write(to: devicesURL, options: [.atomic])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: devicesURL.path)
+        }
+    }
+}
