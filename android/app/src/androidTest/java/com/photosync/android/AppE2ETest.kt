@@ -144,4 +144,21 @@ class AppE2ETest {
         assertTrue("Stop should end the sync early (sent $sent of 40)", sent < 40)
         screenshot("07-stopped")
     }
+
+    @Test fun test4_newPhotoIsSentRightAway() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Send new photos right away").performScrollTo().performClick()
+        compose.onNodeWithText("2 seconds").performClick()
+        compose.onNodeWithText("Immediately").performClick()
+        screenshot("08-instant-on")
+        // Let any leftover sync (the 40 photos from the Stop test) finish first.
+        waitFor("earlier photos to finish", 120_000) {
+            val before = stats().getInt("uploads"); Thread.sleep(4_000); stats().getInt("uploads") == before
+        }
+        val before = stats().getInt("uploads")
+        addPhotos("C", 2) // "take" two photos; nobody taps Sync
+        waitFor("the new photos to arrive without tapping Sync", 60_000) { stats().getInt("uploads") - before >= 2 }
+        screenshot("09-instant-sent")
+    }
 }

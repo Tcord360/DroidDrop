@@ -41,6 +41,15 @@ class Prefs(context: Context) {
     var autoSync: Boolean
         get() = sp.getBoolean("autoSync", true)
         set(v) = sp.edit().putBoolean("autoSync", v).apply()
+    /** Send each new photo as soon as it's taken (when the Mac can be reached). */
+    var instantUpload: Boolean
+        get() = sp.getBoolean("instantUpload", false)
+        set(v) = sp.edit().putBoolean("instantUpload", v).apply()
+    /** Seconds to wait after the last new photo before sending (0 = immediately). */
+    var instantDelaySeconds: Int
+        get() = sp.getInt("instantDelay", 2)
+        set(v) = sp.edit().putInt("instantDelay", v).apply()
+
     /** Only media added on/after this time (epoch ms) is synced. 0 = whole library. */
     var cutoffMs: Long
         get() = sp.getLong("cutoffMs", 0L)
@@ -78,6 +87,8 @@ class Prefs(context: Context) {
         .put("wifiOnly", wifiOnly)
         .put("autoSync", autoSync)
         .put("cutoffMs", cutoffMs)
+        .put("instantUpload", instantUpload)
+        .put("instantDelay", instantDelaySeconds)
 
     fun applySettings(j: JSONObject) {
         if (j.has("includeVideos")) includeVideos = j.getBoolean("includeVideos")
@@ -85,6 +96,8 @@ class Prefs(context: Context) {
         if (j.has("wifiOnly")) wifiOnly = j.getBoolean("wifiOnly")
         if (j.has("autoSync")) autoSync = j.getBoolean("autoSync")
         if (j.has("cutoffMs")) cutoffMs = j.getLong("cutoffMs")
+        if (j.has("instantUpload")) instantUpload = j.getBoolean("instantUpload")
+        if (j.has("instantDelay")) instantDelaySeconds = j.getInt("instantDelay")
     }
 
     /** Sends the current options to the Mac in the background (best effort). */

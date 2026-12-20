@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SyncWorker.armInstant(this) // make sure the new-photo watcher is running
         setContent {
             MaterialTheme(colorScheme = if (isSystemDark()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) { App() }
@@ -482,16 +483,38 @@ private fun OptionsCard(prefs: Prefs) {
     var wifi by remember { mutableStateOf(prefs.wifiOnly) }
     var auto by remember { mutableStateOf(prefs.autoSync) }
     var recheck by remember { mutableStateOf(false) }
+    var instant by remember { mutableStateOf(prefs.instantUpload) }
+    var delay by remember { mutableIntStateOf(prefs.instantDelaySeconds) }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
-            OptionRow("Include videos", null, videos) { videos = it; prefs.includeVideos = it; prefs.backUpToMac() }
+            OptionRow("Include videos", null, videos) {
+                videos = it; prefs.includeVideos = it; prefs.backUpToMac()
+                SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE)
+            }
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
                 camera = it; prefs.cameraOnly = it; prefs.backUpToMac()
             }
-            OptionRow("Only on Wi-Fi", null, wifi) { wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context); prefs.backUpToMac() }
+            OptionRow("Only on Wi-Fi", null, wifi) {
+                wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context)
+                SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE); prefs.backUpToMac()
+            }
             OptionRow("Sync automatically", "Checks for new photos about every 30 minutes", auto) {
                 auto = it; prefs.autoSync = it; SyncWorker.schedule(context); prefs.backUpToMac()
+            }
+            OptionRow(
+                "Send new photos right away",
+                "When you take a photo it goes to the Mac within seconds. If the Mac is asleep, it goes at its next wake-up.",
+                instant,
+            ) {
+                instant = it; prefs.instantUpload = it
+                SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE); prefs.backUpToMac()
+            }
+            if (instant) {
+                DelayRow(delay) {
+                    delay = it; prefs.instantDelaySeconds = it
+                    SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE); prefs.backUpToMac()
+                }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             TextButton(onClick = { recheck = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -523,5 +546,29 @@ private fun OptionRow(title: String, subtitle: String?, checked: Boolean, onChan
             }
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun DelayRow(seconds: Int, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun label(s: Int) = if (s == 0) "Immediately" else "$s seconds"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Wait after taking a photo")
+            Text("Waiting a moment sends a burst of shots together",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            TextButton(onClick = { open = true }) { Text(label(seconds)) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                listOf(0, 1, 2, 5, 8, 10).forEach { s ->
+                    DropdownMenuItem(text = { Text(label(s)) }, onClick = { open = false; onChange(s) })
+                }
+            }
+        }
     }
 }

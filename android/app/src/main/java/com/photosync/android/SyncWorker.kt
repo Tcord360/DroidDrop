@@ -26,6 +26,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     companion object {
         const val NOW = "sync-now"
         const val PERIODIC = "sync-periodic"
+        const val INSTANT = "sync-instant"
+        const val KEY_INSTANT = "instant"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_STAGE = "stage"
@@ -49,10 +51,40 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
 
         /** (Re)schedules or cancels the background sync to match the current settings. */
+        /**
+         * Arms a one-shot sync that Android starts when a new photo or video appears.
+         * Each run re-arms it (appended, so a running sync isn't interrupted).
+         */
+        fun armInstant(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+            val prefs = Prefs(context)
+            val wm = WorkManager.getInstance(context)
+            if (!prefs.instantUpload || !prefs.isPaired) {
+                wm.cancelUniqueWork(INSTANT)
+                return
+            }
+            val delay = java.time.Duration.ofSeconds(prefs.instantDelaySeconds.toLong())
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .addContentUriTrigger(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+                .apply {
+                    if (prefs.includeVideos) addContentUriTrigger(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+                }
+                // Wait this long after the latest change, so a burst of shots goes in one go.
+                .setTriggerContentUpdateDelay(delay)
+                .setTriggerContentMaxDelay(delay.plusSeconds(10))
+                .build()
+            val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_INSTANT to true))
+                .build()
+            wm.enqueueUniqueWork(INSTANT, policy, req)
+        }
+
         fun schedule(context: Context) {
             val prefs = Prefs(context)
             val wm = WorkManager.getInstance(context)
             WakeWindowScheduler.schedule(context)
+            armInstant(context)
             if (!prefs.autoSync || !prefs.isPaired) {
                 wm.cancelUniqueWork(PERIODIC)
                 return
@@ -77,6 +109,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!prefs.isPaired) return@withContext Result.success()
+        val instant = inputData.getBoolean(KEY_INSTANT, false)
+        // Watch for the next new photo (queued after this run, so it doesn't interrupt it).
+        if (instant) armInstant(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
         if (!running.compareAndSet(false, true)) return@withContext Result.success() // another sync is on it
         try {
             val summary = runSync()
@@ -89,14 +124,17 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             throw e
         } catch (e: UnauthorizedException) {
             prefs.lastResult = e.message
-            Result.failure()
+            if (instant) Result.success() else Result.failure()
         } catch (e: Exception) {
             prefs.lastResult = "Last sync failed: ${e.message ?: e.javaClass.simpleName}"
             WakeWindowScheduler.schedule(applicationContext)
-            // Periodic work just tries again next time; a manual sync gives up.
-            Result.failure()
+            // Periodic work just tries again next time; a manual sync gives up. An instant run
+            // reports success so the photo watcher queued behind it keeps going.
+            if (instant) Result.success() else Result.failure()
         } finally {
             running.set(false)
+            // Self-heal: if the photo watcher got lost (e.g. cancelled), any later sync re-arms it.
+            if (!instant) armInstant(applicationContext)
         }
     }
 
