@@ -177,8 +177,9 @@ private fun App() {
                             onClick = {
                                 // Ends whichever sync is running (manual or automatic);
                                 // automatic syncing carries on at its next turn.
+                                // The sync notices this between files (and mid-file) and
+                                // finishes cleanly with "Stopped. Sent X of Y".
                                 prefs.stopRequestedAt = System.currentTimeMillis()
-                                wm.cancelUniqueWork(SyncWorker.NOW)
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Stop") }

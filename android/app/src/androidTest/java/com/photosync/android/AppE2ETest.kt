@@ -60,8 +60,8 @@ class AppE2ETest {
     private fun screenshot(name: String) {
         compose.waitForIdle()
         Thread.sleep(500)
-        instrumentation.uiAutomation.executeShellCommand("mkdir -p /sdcard/Download/screens").close()
-        instrumentation.uiAutomation.executeShellCommand("screencap -p /sdcard/Download/screens/$name.png").close()
+        instrumentation.uiAutomation.executeShellCommand("mkdir -p /data/local/tmp/screens").close()
+        instrumentation.uiAutomation.executeShellCommand("screencap -p /data/local/tmp/screens/$name.png").close()
         Thread.sleep(1500)
     }
 

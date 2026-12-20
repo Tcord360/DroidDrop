@@ -93,8 +93,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            cd android && chmod +x gradlew && ./gradlew connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /sdcard/Download/screens ../screens-android; exit 1)
-            adb pull /sdcard/Download/screens screens-android || true
+            cd android && chmod +x gradlew && ./gradlew connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /data/local/tmp/screens ../screens-android; exit 1)
+            adb pull /data/local/tmp/screens screens-android || true
       - name: Stand-in Mac log
         if: always()
         run: cat mock.log; ls -la /tmp/received || true

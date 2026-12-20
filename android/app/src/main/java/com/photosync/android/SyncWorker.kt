@@ -83,6 +83,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             prefs.lastResult = summary
             WakeWindowScheduler.schedule(applicationContext)
             Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Android cancelled the work (e.g. lost network or battery saver): not an error.
+            prefs.lastResult = "Sync paused; it continues later · ${timeNow()}"
+            throw e
         } catch (e: UnauthorizedException) {
             prefs.lastResult = e.message
             Result.failure()
@@ -119,6 +123,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private suspend fun syncWith(client: MacClient): String {
+        if (stopRequested()) return "Stopped · ${timeNow()}"
         progress("Scanning photo library…")
         val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs)
         val synced = prefs.loadSynced()
@@ -135,6 +140,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
         prefs.addSynced(alreadyThere)
         if (needed.isEmpty()) return "Up to date · ${timeNow()}"
+        if (stopRequested()) return "Stopped · ${timeNow()}"
 
         goForeground(0, needed.size)
         val canReadLocation = ContextCompat.checkSelfPermission(
