@@ -1,50 +1,117 @@
-# Mirrors mac/Sources/PhotoSyncMac/SyncService.swift + HTTPServer.swift wire behaviour.
-import socket, json, threading, urllib.parse, os, sys
-CODE="123456"; devices={}; ids={}; settings={}; entries={}; out=sys.argv[1]; os.makedirs(out,exist_ok=True)
-def resp(c,status,obj):
-    b=json.dumps(obj).encode()
-    c.sendall(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {len(b)}\r\nConnection: close\r\n\r\n".encode()+b); c.close()
+# Stand-in for the PhotoSync Mac app, speaking the same protocol as
+# mac/Sources/PhotoSyncMac/SyncService.swift. Used by the Android emulator tests.
+#
+#   python3 mock_mac.py <folder for received files> [--port 8765] [--delay 0.0]
+#
+# Extra test-only endpoint: GET /_test/stats -> {"uploads": n, "duplicates": n, "done": n, "devices": [...]}
+import argparse, json, os, socket, threading, time, urllib.parse
+
+ap = argparse.ArgumentParser()
+ap.add_argument("out")
+ap.add_argument("--port", type=int, default=8765)
+ap.add_argument("--code", default="123456")
+ap.add_argument("--delay", type=float, default=0.0, help="seconds to wait per upload")
+args = ap.parse_args()
+os.makedirs(args.out, exist_ok=True)
+
+lock = threading.Lock()
+devices = {}      # token -> {"id", "name", "settings"}
+entries = {}      # raw key -> (device id, file name)
+stats = {"uploads": 0, "duplicates": 0, "done": 0}
+
+
+def resp(c, status, obj):
+    b = json.dumps(obj).encode()
+    c.sendall(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {len(b)}\r\nConnection: close\r\n\r\n".encode() + b)
+    c.close()
+
+
 def handle(c):
-    buf=b""
+    try:
+        serve(c)
+    except Exception as e:  # keep the server alive whatever a test does
+        print("error", e, flush=True)
+        try: c.close()
+        except Exception: pass
+
+
+def serve(c):
+    buf = b""
     while b"\r\n\r\n" not in buf:
-        d=c.recv(65536)
+        d = c.recv(65536)
         if not d: c.close(); return
-        buf+=d
-    head,rest=buf.split(b"\r\n\r\n",1); lines=head.decode().split("\r\n")
-    m,p=lines[0].split(" ")[:2]; p=p.split("?")[0]
-    h={l.split(":",1)[0].strip().lower():l.split(":",1)[1].strip() for l in lines[1:] if ":" in l}
-    if "chunked" in h.get("transfer-encoding",""): return resp(c,411,{"error":"chunked"})
-    n=int(h.get("content-length","0")); body=rest
-    tok=h.get("x-photosync-token")
-    if p not in ("/ping","/pair") and tok not in devices: return resp(c,401,{"error":"not paired"})
-    while len(body)<n:
-        d=c.recv(1<<20)
+        buf += d
+    head, rest = buf.split(b"\r\n\r\n", 1)
+    lines = head.decode().split("\r\n")
+    m, p = lines[0].split(" ")[:2]
+    p = p.split("?")[0]
+    h = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip() for l in lines[1:] if ":" in l}
+    if "chunked" in h.get("transfer-encoding", ""):
+        return resp(c, 411, {"error": "chunked"})
+    n = int(h.get("content-length", "0"))
+    tok = h.get("x-photosync-token")
+    if p == "/_test/stats":
+        with lock:
+            return resp(c, 200, dict(stats, devices=[d["name"] for d in devices.values()], received=len(entries)))
+    if p not in ("/ping", "/pair") and tok not in devices:
+        return resp(c, 401, {"error": "This phone isn't paired with this Mac"})
+    body = rest
+    while len(body) < n:
+        d = c.recv(1 << 20)
         if not d: c.close(); return
-        body+=d
-    body=body[:n]
-    if p=="/ping": return resp(c,200,{"app":"PhotoSync","name":"Test Mac","version":1})
-    if p=="/pair":
-        j=json.loads(body)
-        if j["code"]!=CODE: return resp(c,403,{"error":"Wrong pairing code"})
-        t="tok"+str(len(ids)); dev="dev"+str(len(ids)); prev=[{"id":ids[k],"name":devices[k],"pairedAt":1,"hasSettings":ids[k] in settings} for k in devices]
-        devices[t]=j["deviceName"]; ids[t]=dev; return resp(c,200,{"token":t,"name":"Test Mac","previous":prev})
-    if p=="/settings":
-        settings[ids[tok]]=json.loads(body); return resp(c,200,{"ok":True})
-    if p=="/restore":
-        old=json.loads(body)["fromDeviceId"]; ot=[k for k in devices if ids[k]==old]
-        if not ot: return resp(c,404,{"error":"nope"})
-        ot=ot[0]; del devices[ot]; ids[tok]=old   # new token now owns old record + history
-        for (tk,k),v in list(entries.items()):
-            if tk==ot: entries[(tok,k)]=v
-        return resp(c,200,{"name":"Test Mac","settings":settings.get(old,{})})
-    if p=="/check":
-        ks=json.loads(body)["keys"]; return resp(c,200,{"missing":[k for k in ks if (tok,k) not in entries]})
-    if p=="/upload":
-        k=urllib.parse.unquote(h["x-key"]); fn=urllib.parse.unquote(h["x-filename"])
-        open(os.path.join(out,fn),"wb").write(body); entries[(tok,k)]=(fn,h.get("x-mime"),h.get("x-date-taken"))
-        print("UPLOAD",k,fn,len(body),h.get("x-mime"),h.get("x-date-taken"),flush=True)
-        return resp(c,200,{"ok":True})
-    resp(c,404,{"error":"nf"})
-s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",8765)); s.listen()
+        body += d
+    body = body[:n]
+
+    if p == "/ping":
+        return resp(c, 200, {"app": "PhotoSync", "name": "Test Mac", "version": 1})
+    if p == "/pair":
+        j = json.loads(body)
+        if j["code"] != args.code:
+            return resp(c, 403, {"error": "Wrong pairing code"})
+        with lock:
+            prev = [{"id": d["id"], "name": d["name"], "pairedAt": int(time.time() * 1000),
+                     "hasSettings": d["settings"] is not None} for d in devices.values()]
+            t = "tok%d" % (len(devices) + stats["done"] + int(time.time() * 1000))
+            devices[t] = {"id": "dev-" + t, "name": j["deviceName"], "settings": None}
+        return resp(c, 200, {"token": t, "name": "Test Mac", "previous": prev})
+    if p == "/settings":
+        with lock: devices[tok]["settings"] = json.loads(body)
+        return resp(c, 200, {"ok": True})
+    if p == "/restore":
+        old = json.loads(body)["fromDeviceId"]
+        with lock:
+            ot = [k for k, d in devices.items() if d["id"] == old and k != tok]
+            if not ot: return resp(c, 404, {"error": "nope"})
+            rec = devices.pop(ot[0])
+            devices[tok] = {"id": rec["id"], "name": devices[tok]["name"], "settings": rec["settings"]}
+        return resp(c, 200, {"name": "Test Mac", "settings": rec["settings"] or {}})
+    if p == "/check":
+        ks = json.loads(body)["keys"]
+        with lock: missing = [k for k in ks if k not in entries]   # any pairing counts, like the Mac
+        return resp(c, 200, {"missing": missing})
+    if p == "/upload":
+        k = urllib.parse.unquote(h["x-key"]); fn = urllib.parse.unquote(h["x-filename"])
+        if args.delay: time.sleep(args.delay)
+        with lock:
+            if k in entries:
+                stats["duplicates"] += 1
+                return resp(c, 200, {"ok": True, "duplicate": True})
+            entries[k] = (devices[tok]["id"], fn)
+            stats["uploads"] += 1
+        open(os.path.join(args.out, fn), "wb").write(body)
+        print("UPLOAD", k, fn, len(body), h.get("x-mime"), h.get("x-date-taken"), flush=True)
+        return resp(c, 200, {"ok": True})
+    if p == "/done":
+        with lock: stats["done"] += 1
+        return resp(c, 200, {"ok": True})
+    resp(c, 404, {"error": "not found"})
+
+
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", args.port))
+s.listen(64)
+print("mock Mac listening on", args.port, flush=True)
 while True:
-    c,_=s.accept(); threading.Thread(target=handle,args=(c,),daemon=True).start()
+    c, _ = s.accept()
+    threading.Thread(target=handle, args=(c,), daemon=True).start()

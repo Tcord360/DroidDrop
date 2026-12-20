@@ -5,6 +5,16 @@ import SwiftUI
 struct PhotoSyncApp: App {
     @StateObject private var model = AppModel()
 
+    init() {
+        // `PhotoSync --render-ui <folder>` draws the menu and settings to PNGs and quits
+        // (used by the cloud build to check the design).
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--render-ui"), i + 1 < args.count {
+            UIRenderer.run(outputDir: URL(fileURLWithPath: args[i + 1]))
+            exit(0)
+        }
+    }
+
     var body: some Scene {
         MenuBarExtra {
             MenuView().environmentObject(model)
@@ -12,63 +22,296 @@ struct PhotoSyncApp: App {
             Image(systemName: model.isImporting ? "arrow.triangle.2.circlepath.camera.fill" : "camera")
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView().environmentObject(model)
+        }
     }
 }
+
+// MARK: - Building blocks
+
+/// A softly filled rounded panel that groups related rows.
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07))
+            )
+    }
+}
+
+struct SectionLabel: View {
+    let text: String
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 10.5, weight: .semibold))
+            .tracking(0.4)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
+    }
+}
+
+/// Icon + title + optional subtitle, the standard row inside a card.
+struct CardRow<Trailing: View>: View {
+    let symbol: String
+    var tint: Color = .accentColor
+    let title: String
+    var subtitle: String?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.14)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+}
+
+extension CardRow where Trailing == EmptyView {
+    init(symbol: String, tint: Color = .accentColor, title: String, subtitle: String? = nil) {
+        self.init(symbol: symbol, tint: tint, title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+private let numberFormat: NumberFormatter = {
+    let f = NumberFormatter()
+    f.numberStyle = .decimal
+    return f
+}()
+
+func formatCount(_ n: Int) -> String { numberFormat.string(from: NSNumber(value: n)) ?? "\(n)" }
+
+func relativeTime(_ date: Date, now: Date = Date()) -> String {
+    let s = now.timeIntervalSince(date)
+    if s < 60 { return "just now" }
+    let f = RelativeDateTimeFormatter()
+    f.unitsStyle = .abbreviated
+    return f.localizedString(for: date, relativeTo: now)
+}
+
+// MARK: - Menu
 
 struct MenuView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             header
-            Divider()
-            pairing
-            if !model.devices.isEmpty { devices }
-            stats
-            if model.photosDenied && model.importToPhotos { photosWarning }
-            Divider()
-            settings
-            if !model.activity.isEmpty { activity }
-            Divider()
-            updates
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+
+            VStack(alignment: .leading, spacing: 12) {
+                statusCard
+                if model.photosDenied && model.importToPhotos { photosWarning }
+                phonesSection
+                sleepCard
+                if !model.activity.isEmpty { activitySection }
+            }
+            .padding(.horizontal, 12)
+
             footer
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .padding(.top, 4)
         }
-        .padding(16)
-        .frame(width: 380)
+        .frame(width: 340)
         .onAppear {
-            model.refresh()
+            guard !model.isPreview else { return }
+            model.refresh(scanDisk: true)
             Task { await model.loadAlbums() }
         }
     }
 
-    // MARK: Sections
+    // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "camera.fill").foregroundStyle(.tint)
-            Text("PhotoSync").font(.headline)
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.56, blue: 1.0),
+                                                  Color(red: 0.12, green: 0.38, blue: 0.92)],
+                                         startPoint: .top, endPoint: .bottom))
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 34, height: 34)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PhotoSync").font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 5) {
+                    Circle().fill(model.port != nil ? Color.green : Color.orange).frame(width: 7, height: 7)
+                    Text(headerStatus).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             Spacer()
-            Circle()
-                .fill(model.port != nil ? Color.green : Color.orange)
-                .frame(width: 8, height: 8)
-            Text(model.port != nil ? "Ready for phones" : model.serverStatus)
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            OpenSettingsButton {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Settings")
         }
     }
 
-    private var pairing: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Pairing code for the Android app").font(.caption).foregroundStyle(.secondary)
-            Text(formattedCode)
-                .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                .textSelection(.enabled)
-            if let port = model.port, !model.addresses.isEmpty {
-                Text("If the phone can't find this Mac, enter \(model.addresses.map { "\($0):\(port)" }.joined(separator: " or "))")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var headerStatus: String {
+        guard model.port != nil else { return model.serverStatus }
+        if let ip = model.addresses.first { return "Ready · \(ip)" }
+        return "Ready for phones"
+    }
+
+    // MARK: Status
+
+    private var statusCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(formatCount(model.counts.imported))
+                            .font(.system(size: 30, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(model.importToPhotos ? "photos & videos in Photos" : "photos & videos received")
+                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    statusBadge
+                }
+
+                if model.isImporting || model.counts.pending > 0 {
+                    let total = Double(model.counts.pending + model.counts.imported)
+                    ProgressView(value: total > 0 ? Double(model.counts.imported) / total : 0)
+                        .progressViewStyle(.linear)
+                        .tint(.accentColor)
+                }
+
+                Divider().opacity(0.6)
+
+                HStack(spacing: 0) {
+                    miniStat("Waiting", formatCount(model.counts.pending), symbol: "clock")
+                    miniStat("Failed", formatCount(model.counts.failed), symbol: "exclamationmark.triangle",
+                             warn: model.counts.failed > 0)
+                    miniStat("In inbox", ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file),
+                             symbol: "internaldrive")
+                        .help("\(formatCount(model.onMacCount)) received files still in the inbox folder on this Mac")
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    @ViewBuilder private var statusBadge: some View {
+        if model.counts.failed > 0 {
+            Button { model.retryFailed() } label: {
+                Label("Retry failed", systemImage: "arrow.clockwise")
+            }
+            .controlSize(.small)
+        } else if model.isImporting || model.counts.pending > 0 {
+            badge("Adding \(formatCount(model.counts.pending))…", symbol: "arrow.triangle.2.circlepath", tint: .accentColor)
+        } else if model.devices.isEmpty {
+            badge("No phone yet", symbol: "iphone.slash", tint: .secondary)
+        } else {
+            badge("Up to date", symbol: "checkmark.circle.fill", tint: .green)
+        }
+    }
+
+    private func badge(_ text: String, symbol: String, tint: Color) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(tint.opacity(0.12)))
+    }
+
+    private func miniStat(_ title: String, _ value: String, symbol: String, warn: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(warn ? Color.red : Color.primary)
+            Label(title, systemImage: symbol)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var photosWarning: some View {
+        Card {
+            CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange,
+                    title: "Can't add to Photos", subtitle: "Allow PhotoSync in Privacy settings") {
+                Button("Open…") { model.openPhotosPrivacySettings() }.controlSize(.small)
             }
         }
+    }
+
+    // MARK: Phones
+
+    private var phonesSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(text: "Phones")
+            Card {
+                ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
+                    if index > 0 { Divider().padding(.leading, 46) }
+                    CardRow(symbol: "iphone", title: device.name, subtitle: phoneSubtitle(device)) {
+                        Menu {
+                            Button("Unpair \(device.name)", role: .destructive) { model.removeDevice(device) }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 20)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
+                }
+                if !model.devices.isEmpty { Divider().padding(.leading, 46) }
+                CardRow(symbol: "plus", tint: .secondary, title: "Pair a phone",
+                        subtitle: pairHint) {
+                    Text(formattedCode)
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
+                }
+                .help("Enter this code in the PhotoSync app on your phone")
+            }
+        }
+    }
+
+    private func phoneSubtitle(_ d: PairedDevice) -> String {
+        var parts: [String] = []
+        if let seen = d.lastSeen { parts.append("Seen \(relativeTime(seen))") }
+        if d.settings != nil { parts.append("settings backed up") }
+        return parts.isEmpty ? "Paired" : parts.joined(separator: " · ")
+    }
+
+    private var pairHint: String {
+        if let port = model.port, let ip = model.addresses.first { return "Code for the app · or \(ip):\(port)" }
+        return "Enter this code in the app"
     }
 
     private var formattedCode: String {
@@ -77,213 +320,106 @@ struct MenuView: View {
         return "\(c.prefix(3)) \(c.suffix(3))"
     }
 
-    private var devices: some View {
+    // MARK: Sleep
+
+    private var sleepCard: some View {
+        Card {
+            CardRow(symbol: "moon.fill", tint: .indigo, title: "Receive while asleep", subtitle: sleepSummary) {
+                Toggle("", isOn: $model.sleepSyncEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+        }
+    }
+
+    private var sleepSummary: String {
+        guard model.sleepSyncEnabled else { return "Off · Mac must be awake to receive" }
+        let every = model.sleepIntervalMinutes >= 60
+            ? (model.sleepIntervalMinutes == 60 ? "Every hour" : "Every \(model.sleepIntervalMinutes / 60) hours")
+            : "Every \(model.sleepIntervalMinutes) min"
+        switch model.sleepChargingRule {
+        case .always: return every
+        case .mac: return "\(every) · when Mac charges"
+        case .phone: return "\(every) · when phone charges"
+        case .both: return "\(every) · when both charge"
+        }
+    }
+
+    // MARK: Activity
+
+    private var activitySection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Paired phones").font(.caption).foregroundStyle(.secondary)
-            ForEach(model.devices) { device in
-                HStack {
-                    Image(systemName: "smartphone").foregroundStyle(.secondary)
-                    Text(device.name).lineLimit(1)
-                    Spacer()
-                    if device.settings != nil {
-                        Image(systemName: "checkmark.seal")
-                            .foregroundStyle(.secondary)
-                            .help("This phone's settings are saved on this Mac. After reinstalling the app, choose Restore when pairing.")
+            SectionLabel(text: "Recent")
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(model.activity.prefix(3)) { item in
+                    HStack(spacing: 8) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 11))
+                            .foregroundStyle(item.isError ? Color.orange : Color.secondary)
+                            .frame(width: 16)
+                        Text(item.text)
+                            .font(.system(size: 12))
+                            .foregroundStyle(item.isError ? Color.primary : Color.primary.opacity(0.85))
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 6)
+                        Text(relativeTime(item.date))
+                            .font(.system(size: 11)).foregroundStyle(.tertiary)
                     }
-                    Button { model.removeDevice(device) } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Unpair this phone")
+                    .help(item.text)
                 }
             }
+            .padding(.horizontal, 6)
         }
     }
 
-    private var stats: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 0) {
-                stat("Received", model.counts.total)
-                stat("In Photos", model.counts.imported)
-                stat("Waiting", model.counts.pending)
-                stat("Failed", model.counts.failed, warn: model.counts.failed > 0)
-                stat("On Mac", model.onMacCount,
-                     detail: ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file))
-                    .help("Received files still in the inbox folder on this Mac, and the space they use")
-            }
-            HStack(spacing: 8) {
-                if model.isImporting {
-                    ProgressView().controlSize(.small)
-                    Text("Adding to Photos…").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if model.counts.failed > 0 {
-                    Button("Retry failed") { model.retryFailed() }.controlSize(.small)
-                }
-            }
-        }
-    }
-
-    private func stat(_ title: String, _ value: Int, warn: Bool = false, detail: String? = nil) -> some View {
-        VStack(spacing: 2) {
-            Text("\(value)").font(.title3.monospacedDigit()).foregroundStyle(warn ? Color.red : Color.primary)
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-            if let detail {
-                Text(detail).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var photosWarning: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("PhotoSync isn't allowed to add to Photos.", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            Button("Open Privacy Settings…") { model.openPhotosPrivacySettings() }.controlSize(.small)
-        }
-        .font(.callout)
-    }
-
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Add received photos to Photos", isOn: $model.importToPhotos)
-
-            Group {
-                HStack {
-                    Picker("Album", selection: $model.albumName) {
-                        Text("None (library only)").tag("")
-                        Divider()
-                        ForEach(albumChoices, id: \.self) { Text($0).tag($0) }
-                    }
-                    Button { model.createAlbum() } label: { Image(systemName: "plus") }
-                        .help("New album")
-                    if !model.albumsLoaded {
-                        Button { Task { await model.loadAlbums(ask: true) } } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .help("Load your albums from Photos")
-                    }
-                }
-                Text(model.albumName.isEmpty
-                     ? "Received photos go into your library only."
-                     : "Received photos go into your library and the album “\(model.albumName)”.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("After adding", selection: $model.cleanup) {
-                    ForEach(CleanupMode.allCases) { Text($0.label).tag($0) }
-                }
-                Text(model.cleanup.explanation)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .disabled(!model.importToPhotos)
-
-            HStack {
-                Text("Inbox")
-                Text((model.inboxURL.path as NSString).abbreviatingWithTildeInPath)
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Change…") { model.chooseInbox() }.controlSize(.small)
-            }
-
-            Toggle("Open at login", isOn: $model.launchAtLogin)
-
-            sleepSection
-
-            Text("For uploads to iCloud, turn on iCloud Photos in Photos › Settings › iCloud. Choose “Optimize Mac Storage” there too, or Photos keeps a full copy of every photo on this Mac.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// Albums from Photos, plus the chosen one even if Photos hasn't created it yet.
-    private var albumChoices: [String] {
-        var names = model.albums
-        if !model.albumName.isEmpty && !names.contains(model.albumName) { names.insert(model.albumName, at: 0) }
-        return names
-    }
-
-    private var sleepSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Receive while asleep or lid closed", isOn: $model.sleepSyncEnabled)
-            Group {
-                Picker("Wake every", selection: $model.sleepIntervalMinutes) {
-                    Text("15 minutes").tag(15)
-                    Text("30 minutes").tag(30)
-                    Text("hour").tag(60)
-                    Text("2 hours").tag(120)
-                    Text("4 hours").tag(240)
-                }
-                Picker("Stay awake up to", selection: $model.sleepWindowSeconds) {
-                    Text("2 minutes").tag(120)
-                    Text("4 minutes").tag(240)
-                    Text("8 minutes").tag(480)
-                }
-                Picker("Only when", selection: $model.sleepChargingRule) {
-                    ForEach(ChargingRule.allCases) { Text($0.label).tag($0) }
-                }
-                Toggle("If the phone isn't around, stay asleep until I use the Mac", isOn: $model.sleepSkipWhenAway)
-                Text("After each wake-up the Mac looks for your phone on the Wi-Fi (3 tries). If it isn't there, the Mac goes straight back to sleep\(model.sleepSkipWhenAway ? " and skips the rest of the wake-ups until you open it" : ""). When the phone is there, the Mac stays awake until it's done. No wake-ups below 20% battery unless charging.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .disabled(!model.sleepSyncEnabled)
-            if let message = model.sleepMessage {
-                Text(message).font(.caption).foregroundStyle(.red)
-            }
-            if model.helperInstalled && !model.sleepSyncEnabled {
-                Button("Remove sleep helper…") { model.removeSleepHelper() }.controlSize(.small)
-            }
-        }
-    }
-
-    private var activity: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Recent activity").font(.caption).foregroundStyle(.secondary)
-            ForEach(Array(model.activity.prefix(4).enumerated()), id: \.offset) { _, line in
-                Text(line).font(.caption.monospacedDigit()).lineLimit(1).truncationMode(.tail)
-            }
-        }
-    }
-
-    private var updates: some View {
-        HStack(spacing: 8) {
-            Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            switch model.update {
-            case .idle:
-                Button("Check for Updates") { Task { await model.checkForUpdates() } }
-            case .checking:
-                ProgressView().controlSize(.small)
-                Text("Checking…").font(.caption)
-            case .upToDate:
-                Text("Up to date").font(.caption).foregroundStyle(.secondary)
-                Button("Check Again") { Task { await model.checkForUpdates() } }
-            case let .available(build):
-                Button("Update to 1.0.\(build)") { Task { await model.installUpdate(build: build) } }
-                    .buttonStyle(.borderedProminent)
-                    .help("Downloads the new version and restarts. Settings, paired phones and photos are kept.")
-            case let .working(message):
-                ProgressView().controlSize(.small)
-                Text(message).font(.caption).lineLimit(1)
-            case let .failed(message):
-                Text(message).font(.caption).foregroundStyle(.red).lineLimit(2)
-                Button("Retry") { Task { await model.checkForUpdates() } }
-            }
-        }
-        .controlSize(.small)
-    }
+    // MARK: Footer
 
     private var footer: some View {
-        HStack {
-            Button("Open Inbox") { model.openInbox() }
-            if model.cleanup != .keep && model.counts.removable > 0 {
-                Button("Clean Up \(model.counts.removable)") { model.cleanUpNow() }
-                    .help("Apply the “After adding” setting to files already in Photos")
-            }
+        HStack(spacing: 8) {
+            Button { model.openInbox() } label: { Label("Inbox", systemImage: "folder") }
+            OpenSettingsButton { Label("Settings", systemImage: "gearshape") }
             Spacer()
+            if case let .available(build) = model.update {
+                Button { Task { await model.installUpdate(build: build) } } label: {
+                    Label("Update", systemImage: "arrow.down.circle.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Install version 1.0.\(build). Settings, phones and photos are kept.")
+            } else if case let .working(message) = model.update {
+                ProgressView().controlSize(.small)
+                Text(message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
         .controlSize(.small)
+    }
+}
+
+/// Opens the Settings window and brings it to the front (a menu bar app has no Dock icon).
+struct OpenSettingsButton<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if #available(macOS 14.0, *) {
+            Modern(content: content)
+        } else {
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            } label: { content }
+        }
+    }
+
+    @available(macOS 14.0, *)
+    private struct Modern: View {
+        @Environment(\.openSettings) private var openSettings
+        let content: Content
+        var body: some View {
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
+            } label: { content }
+        }
     }
 }

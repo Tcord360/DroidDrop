@@ -1,0 +1,104 @@
+import AppKit
+import SwiftUI
+
+/// Draws the menu and every settings tab to PNG files (light and dark), using sample
+/// data. Run by the cloud build so the design can be reviewed without a Mac.
+@MainActor
+enum UIRenderer {
+    static func run(outputDir: URL) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+            for scenario in Scenario.allCases {
+                let model = AppModel(preview: true)
+                model.loadPreviewData(scenario)
+                render(MenuView().environmentObject(model)
+                        .background(Color(nsColor: .windowBackgroundColor)),
+                       appearance: appearance,
+                       to: outputDir.appendingPathComponent("menu-\(scenario.rawValue)-\(name).png"))
+            }
+            let model = AppModel(preview: true)
+            model.loadPreviewData(.busy)
+            for tab in SettingsTab.allCases {
+                render(SettingsPage(tab: tab).environmentObject(model)
+                        .frame(width: 500)
+                        .background(Color(nsColor: .windowBackgroundColor)),
+                       appearance: appearance,
+                       to: outputDir.appendingPathComponent("settings-\(tab.rawValue)-\(name).png"))
+            }
+        }
+    }
+
+    enum Scenario: String, CaseIterable {
+        case idle, busy, fresh
+    }
+
+    private static func render<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: appearance)
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        let size = host.fittingSize
+        window.setContentSize(size)
+        host.frame = NSRect(origin: .zero, size: size)
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4)) // let SwiftUI settle
+
+        // Draw at 2x so the screenshot looks like a Retina display.
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                         pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        window.orderOut(nil)
+        print("rendered \(url.lastPathComponent) \(Int(size.width))x\(Int(size.height))")
+    }
+}
+
+extension AppModel {
+    /// Sample content for screenshots.
+    func loadPreviewData(_ scenario: UIRenderer.Scenario) {
+        port = 8765
+        serverStatus = "Ready"
+        addresses = ["192.168.1.215"]
+        pairingCode = "664333"
+        let now = Date()
+        if scenario != .fresh {
+            devices = [PairedDevice(id: "1", name: "samsung SM-S721B", token: "t", pairedAt: now.addingTimeInterval(-86400 * 3),
+                                    settings: "{}", lastAddress: "192.168.1.50", lastSeen: now.addingTimeInterval(-240))]
+        }
+        switch scenario {
+        case .idle:
+            counts = Store.Counts(total: 5640, pending: 0, imported: 5640, failed: 0, removable: 0)
+            onMacCount = 0; onMacBytes = 0
+            activity = [
+                ActivityItem(date: now.addingTimeInterval(-120), symbol: "photo.on.rectangle", text: "Added 37 items to Photos"),
+                ActivityItem(date: now.addingTimeInterval(-180), symbol: "arrow.down.circle", text: "Received 37 items from samsung SM-S721B"),
+                ActivityItem(date: now.addingTimeInterval(-3600), symbol: "link", text: "Paired with samsung SM-S721B"),
+            ]
+            update = .available(build: 112)
+        case .busy:
+            counts = Store.Counts(total: 6120, pending: 412, imported: 5702, failed: 6, removable: 0)
+            onMacCount = 418; onMacBytes = 2_310_000_000
+            isImporting = true
+            activity = [
+                ActivityItem(date: now.addingTimeInterval(-20), symbol: "arrow.down.circle", text: "Received 480 items from samsung SM-S721B"),
+                ActivityItem(date: now.addingTimeInterval(-60), symbol: "exclamationmark.triangle",
+                             text: "Photos couldn't add IMG_2041.webp: unsupported format", isError: true),
+            ]
+            sleepSyncEnabled = true
+            sleepChargingRule = .mac
+            update = .working("Downloading version 1.0.112…")
+        case .fresh:
+            counts = Store.Counts()
+            activity = []
+        }
+    }
+}

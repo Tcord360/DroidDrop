@@ -5,6 +5,7 @@ let package = Package(
     name: "PhotoSyncMac",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "PhotoSyncMac", path: "Sources/PhotoSyncMac")
+        .executableTarget(name: "PhotoSyncMac", path: "Sources/PhotoSyncMac"),
+        .testTarget(name: "PhotoSyncMacTests", dependencies: ["PhotoSyncMac"], path: "Tests/PhotoSyncMacTests"),
     ]
 )

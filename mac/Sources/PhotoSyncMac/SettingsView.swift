@@ -1,0 +1,242 @@
+import AppKit
+import SwiftUI
+
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case general, photos, sleep, updates
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .photos: return "Photos"
+        case .sleep: return "Sleep"
+        case .updates: return "Updates"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .photos: return "photo.on.rectangle"
+        case .sleep: return "moon"
+        case .updates: return "arrow.down.circle"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @State var tab: SettingsTab = .general
+
+    var body: some View {
+        TabView(selection: $tab) {
+            ForEach(SettingsTab.allCases) { t in
+                SettingsPage(tab: t)
+                    .tabItem { Label(t.title, systemImage: t.symbol) }
+                    .tag(t)
+            }
+        }
+        .frame(width: 500)
+    }
+}
+
+/// One tab's contents (also rendered on its own for screenshots).
+struct SettingsPage: View {
+    @EnvironmentObject var model: AppModel
+    let tab: SettingsTab
+
+    var body: some View {
+        Form {
+            switch tab {
+            case .general: general
+            case .photos: photos
+            case .sleep: sleep
+            case .updates: updates
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: General
+
+    @ViewBuilder private var general: some View {
+        Section {
+            Toggle("Open PhotoSync at login", isOn: $model.launchAtLogin)
+        }
+        Section {
+            LabeledContent("Inbox folder") {
+                HStack(spacing: 8) {
+                    Text((model.inboxURL.path as NSString).abbreviatingWithTildeInPath)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                    Button("Change…") { model.chooseInbox() }
+                }
+            }
+            LabeledContent("In the inbox now") {
+                Text("\(formatCount(model.onMacCount)) files · \(ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file))")
+                    .foregroundStyle(.secondary)
+            }
+        } footer: {
+            Text("Photos from your phones land here first, before they're added to Photos.")
+        }
+        Section("Phones") {
+            if model.devices.isEmpty {
+                Text("No phones paired yet").foregroundStyle(.secondary)
+            }
+            ForEach(model.devices) { device in
+                LabeledContent {
+                    Button("Unpair") { model.removeDevice(device) }
+                } label: {
+                    Text(device.name)
+                    Text(device.lastSeen.map { "Last seen \(relativeTime($0))" } ?? "Paired")
+                }
+            }
+            LabeledContent("Pairing code") {
+                Text(model.pairingCode).font(.body.monospacedDigit()).textSelection(.enabled)
+            }
+        }
+    }
+
+    // MARK: Photos
+
+    @ViewBuilder private var photos: some View {
+        Section {
+            Toggle("Add received photos to Photos", isOn: $model.importToPhotos)
+            Picker("Album", selection: $model.albumName) {
+                Text("None (library only)").tag("")
+                Divider()
+                ForEach(albumChoices, id: \.self) { Text($0).tag($0) }
+            }
+            .disabled(!model.importToPhotos)
+            HStack {
+                Spacer()
+                if !model.albumsLoaded {
+                    Button("Load Albums from Photos") { Task { await model.loadAlbums(ask: true) } }
+                }
+                Button("New Album…") { model.createAlbum() }
+            }
+            .disabled(!model.importToPhotos)
+        } footer: {
+            Text(model.albumName.isEmpty
+                 ? "New photos go into your library only."
+                 : "New photos go into your library and the album “\(model.albumName)”.")
+        }
+
+        Section {
+            Picker("After adding to Photos", selection: $model.cleanup) {
+                ForEach(CleanupMode.allCases) { Text($0.label).tag($0) }
+            }
+            .disabled(!model.importToPhotos)
+            if model.cleanup != .keep && model.counts.removable > 0 {
+                HStack {
+                    Text("\(formatCount(model.counts.removable)) inbox files are already in Photos")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(model.cleanup == .trash ? "Move to Trash" : "Delete") { model.cleanUpNow() }
+                }
+            }
+        } footer: {
+            Text(model.cleanup.explanation)
+        }
+
+        Section {
+            Label {
+                Text("Photos uploads to iCloud when **iCloud Photos** is on (Photos › Settings › iCloud). Choose **Optimize Mac Storage** there so full-size originals don't stay on this Mac.")
+            } icon: {
+                Image(systemName: "icloud").foregroundStyle(.blue)
+            }
+            .font(.callout)
+        }
+    }
+
+    private var albumChoices: [String] {
+        var names = model.albums
+        if !model.albumName.isEmpty && !names.contains(model.albumName) { names.insert(model.albumName, at: 0) }
+        return names
+    }
+
+    // MARK: Sleep
+
+    @ViewBuilder private var sleep: some View {
+        Section {
+            Toggle(isOn: $model.sleepSyncEnabled) {
+                Text("Receive while asleep or lid closed")
+                Text("The Mac wakes briefly on a timetable so your phone can send photos.")
+            }
+        }
+        Section {
+            Picker("Wake every", selection: $model.sleepIntervalMinutes) {
+                Text("15 minutes").tag(15)
+                Text("30 minutes").tag(30)
+                Text("Hour").tag(60)
+                Text("2 hours").tag(120)
+                Text("4 hours").tag(240)
+            }
+            Picker("Stay awake at most", selection: $model.sleepWindowSeconds) {
+                Text("2 minutes").tag(120)
+                Text("4 minutes").tag(240)
+                Text("8 minutes").tag(480)
+            }
+            Picker("Only when", selection: $model.sleepChargingRule) {
+                ForEach(ChargingRule.allCases) { Text($0.label).tag($0) }
+            }
+            Toggle(isOn: $model.sleepSkipWhenAway) {
+                Text("Skip the night if the phone isn't home")
+                Text("After one missed wake-up, stay asleep until you use the Mac.")
+            }
+        } footer: {
+            Text("Each wake-up looks for your phone (3 tries), then sleeps again as soon as it's done, usually within a minute. No wake-ups below 20% battery unless charging. Roughly \(batteryEstimate) battery per night.")
+        }
+        .disabled(!model.sleepSyncEnabled)
+
+        if let message = model.sleepMessage {
+            Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        }
+        if model.helperInstalled && !model.sleepSyncEnabled {
+            Section {
+                HStack {
+                    Text("The sleep helper is still installed.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove Helper…") { model.removeSleepHelper() }
+                }
+            }
+        }
+    }
+
+    private var batteryEstimate: String {
+        switch model.sleepIntervalMinutes {
+        case ..<30: return "4–8%"
+        case ..<60: return "2–4%"
+        case ..<120: return "1–2%"
+        default: return "under 1%"
+        }
+    }
+
+    // MARK: Updates
+
+    @ViewBuilder private var updates: some View {
+        Section {
+            LabeledContent("Installed version", value: Updater.currentVersion)
+            LabeledContent("Status") {
+                switch model.update {
+                case .idle: Text("Not checked yet").foregroundStyle(.secondary)
+                case .checking: ProgressView().controlSize(.small)
+                case .upToDate: Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case let .available(build): Text("Version 1.0.\(build) is available")
+                case let .working(message): Text(message).foregroundStyle(.secondary)
+                case let .failed(message): Text(message).foregroundStyle(.red).lineLimit(2)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Check Now") { Task { await model.checkForUpdates() } }
+                if case let .available(build) = model.update {
+                    Button("Install and Restart") { Task { await model.installUpdate(build: build) } }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        } footer: {
+            Text("Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
+        }
+    }
+}

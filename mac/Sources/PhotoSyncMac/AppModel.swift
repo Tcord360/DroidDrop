@@ -39,6 +39,14 @@ enum ChargingRule: String, CaseIterable, Identifiable {
     var needsPhone: Bool { self == .phone || self == .both }
 }
 
+struct ActivityItem: Identifiable, Equatable {
+    let id = UUID()
+    var date: Date
+    var symbol: String
+    var text: String
+    var isError = false
+}
+
 enum UpdateState: Equatable {
     case idle, checking, upToDate
     case available(build: Int)
@@ -58,7 +66,7 @@ final class AppModel: ObservableObject {
     @Published var pairingCode = ""
     @Published var devices: [PairedDevice] = []
     @Published var counts = Store.Counts()
-    @Published var activity: [String] = []
+    @Published var activity: [ActivityItem] = []
     @Published var isImporting = false
     @Published var photosDenied = false
     @Published var albums: [String] = []
@@ -89,6 +97,7 @@ final class AppModel: ObservableObject {
     // Receive while asleep
     @Published var sleepSyncEnabled: Bool {
         didSet {
+            guard !isPreview else { return }
             UserDefaults.standard.set(sleepSyncEnabled, forKey: "sleepSync")
             if sleepSyncEnabled && (!SleepHelper.isInstalled || SleepHelper.needsUpdate) { installSleepHelper() }
             applySleepSettings()
@@ -112,8 +121,13 @@ final class AppModel: ObservableObject {
 
     private var importTask: Task<Void, Never>?
     private var cachedAlbum: PHAssetCollection?
+    private var refreshScheduled = false
+    private var lastDiskScan = Date.distantPast
+    let isPreview: Bool
 
-    init() {
+    /// `preview` builds a model with sample data and no networking, for rendering the UI.
+    init(preview: Bool = false) {
+        isPreview = preview
         let d = UserDefaults.standard
         let defaultInbox = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PhotoSync Inbox", isDirectory: true)
@@ -139,7 +153,16 @@ final class AppModel: ObservableObject {
         sleepWindowSeconds = d.integer(forKey: "sleepWindow")
         sleepSkipWhenAway = d.bool(forKey: "sleepSkipWhenAway")
         sleepChargingRule = ChargingRule(rawValue: d.string(forKey: "sleepChargingRule") ?? "") ?? .always
-        store = Store(inboxURL: inbox)
+        if preview {
+            store = Store(inboxURL: inbox, directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent("PhotoSyncPreview-\(UUID().uuidString)"))
+            return
+        }
+        let env = ProcessInfo.processInfo.environment
+        store = Store(inboxURL: inbox, pairingCode: env["PHOTOSYNC_PAIRING_CODE"])
+
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [store] _ in store.flush() }
 
         let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
         service.onEvent = { [weak self] event in
@@ -149,14 +172,14 @@ final class AppModel: ObservableObject {
         applySleepSettings()
         if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }
         service.start()
-        refresh()
+        refresh(scanDisk: true)
         startImports() // anything left over from last time
-        Task { await checkForUpdates(silent: true) }
+        if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil { Task { await checkForUpdates(silent: true) } }
     }
 
     /// Lets a sleeping Mac go back to sleep once the phone is done and Photos has everything.
     private func releaseIfIdle() {
-        guard phoneDonePending, !isImporting, store.keys(where: { $0.state == .received }).isEmpty || !importToPhotos else { return }
+        guard phoneDonePending, !isImporting, !store.hasPending() || !importToPhotos else { return }
         phoneDonePending = false
         SleepHelper.release()
     }
@@ -194,6 +217,7 @@ final class AppModel: ObservableObject {
     // MARK: Receive while asleep
 
     private func applySleepSettings() {
+        guard !isPreview else { return }
         let on = sleepSyncEnabled && SleepHelper.isInstalled
         SleepHelper.writeConfig(enabled: on, intervalMinutes: sleepIntervalMinutes,
                                 windowSeconds: sleepWindowSeconds, minBattery: 20,
@@ -208,7 +232,7 @@ final class AppModel: ObservableObject {
             try SleepHelper.install()
             helperInstalled = true
             sleepMessage = nil
-            log("Sleep helper installed")
+            log("Sleep helper installed", symbol: "moon.zzz")
         } catch {
             helperInstalled = SleepHelper.isInstalled
             sleepMessage = error.localizedDescription
@@ -223,7 +247,7 @@ final class AppModel: ObservableObject {
             helperInstalled = false
             sleepSyncEnabled = false
             sleepMessage = nil
-            log("Sleep helper removed")
+            log("Sleep helper removed", symbol: "moon.zzz")
         } catch {
             sleepMessage = error.localizedDescription
         }
@@ -263,7 +287,7 @@ final class AppModel: ObservableObject {
             self.port = port
             addresses = NetInfo.localIPv4Addresses()
         case let .paired(device):
-            log("Paired with \(device)")
+            log("Paired with \(device)", symbol: "link")
             refresh()
         case .pairingChanged:
             refresh()
@@ -271,27 +295,55 @@ final class AppModel: ObservableObject {
             phoneDonePending = true
             releaseIfIdle()
         case let .restored(device):
-            log("\(device) restored its settings and history")
+            log("\(device) restored its settings and history", symbol: "arrow.counterclockwise")
             refresh()
-        case let .received(device, file):
-            log("Received \(file) from \(device)")
-            refresh()
+        case let .received(device, _):
+            noteReceived(from: device)
+            scheduleRefresh()
             startImports()
         }
     }
 
-    func refresh() {
+    /// Updates everything shown in the menu. The inbox size is re-measured at most every
+    /// 15 seconds unless `scanDisk` is set (e.g. when the menu opens).
+    func refresh(scanDisk: Bool = false) {
         pairingCode = store.pairingCode
         devices = store.allDevices()
         counts = store.counts()
         addresses = NetInfo.localIPv4Addresses()
-        refreshDiskUsage()
+        if scanDisk || Date().timeIntervalSince(lastDiskScan) > 15 { refreshDiskUsage() }
+    }
+
+    /// Many photos can arrive per second; redraw at most twice a second.
+    private func scheduleRefresh() {
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refreshScheduled = false
+            self?.refresh()
+        }
+    }
+
+    private var burst: (id: UUID, device: String, count: Int)?
+
+    /// Groups a stream of arrivals into one line: "Received 37 photos from Pixel".
+    private func noteReceived(from device: String) {
+        if let b = burst, b.device == device, let i = activity.firstIndex(where: { $0.id == b.id }), i == 0,
+           Date().timeIntervalSince(activity[0].date) < 120 {
+            burst?.count += 1
+            activity[0].date = Date()
+            activity[0].text = "Received \(b.count + 1) items from \(device)"
+        } else {
+            log("Received 1 item from \(device)", symbol: "arrow.down.circle")
+            burst = (activity[0].id, device, 1)
+        }
     }
 
     /// Counts received files that are really still in the inbox, off the main thread.
     func refreshDiskUsage() {
         if diskScanRunning { diskScanAgain = true; return }
         diskScanRunning = true
+        lastDiskScan = Date()
         let store = self.store
         Task.detached(priority: .utility) {
             var count = 0
@@ -317,9 +369,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func log(_ message: String) {
-        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
-        activity.insert("\(time)  \(message)", at: 0)
+    func log(_ message: String, symbol: String = "info.circle", isError: Bool = false) {
+        activity.insert(ActivityItem(date: Date(), symbol: symbol, text: message, isError: isError), at: 0)
         if activity.count > 50 { activity.removeLast(activity.count - 50) }
     }
 
@@ -348,7 +399,7 @@ final class AppModel: ObservableObject {
         let granted = await PhotosImporter.requestAccess(level)
         photosDenied = !granted
         guard granted else {
-            log("PhotoSync isn't allowed to add to Photos. Allow it in System Settings › Privacy & Security › Photos.")
+            log("Not allowed to add to Photos. Allow it in System Settings › Privacy & Security › Photos.", symbol: "exclamationmark.triangle", isError: true)
             return false
         }
 
@@ -358,7 +409,7 @@ final class AppModel: ObservableObject {
         let name = albumName.trimmingCharacters(in: .whitespaces)
         if !name.isEmpty && cachedAlbum == nil {
             do { cachedAlbum = try await PhotosImporter.album(named: name) } catch {
-                log("Couldn't create album “\(name)”: \(error.localizedDescription)")
+                log("Couldn't create album “\(name)”: \(error.localizedDescription)", symbol: "exclamationmark.triangle", isError: true)
             }
         }
 
@@ -370,10 +421,10 @@ final class AppModel: ObservableObject {
                 guard importToPhotos else { break }
                 ActivityStamp.touch() // keeps a lid-closed Mac awake until importing is done
                 if await importOne(key, album: name.isEmpty ? nil : cachedAlbum) { added += 1 }
-                counts = store.counts()
+                if added % 20 == 0 { counts = store.counts() }
             }
         }
-        if added > 0 { log("Added \(added) item\(added == 1 ? "" : "s") to Photos") }
+        if added > 0 { log("Added \(added) item\(added == 1 ? "" : "s") to Photos", symbol: "photo.on.rectangle") }
         return importToPhotos
     }
 
@@ -394,7 +445,7 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             store.update(key) { $0.state = .failed; $0.error = error.localizedDescription }
-            log("Photos couldn't add \(entry.originalName): \(error.localizedDescription)")
+            log("Photos couldn't add \(entry.originalName): \(error.localizedDescription)", symbol: "exclamationmark.triangle", isError: true)
             return false
         }
     }
@@ -424,7 +475,7 @@ final class AppModel: ObservableObject {
                 store.update(key) { $0.fileRemoved = true }
             }
         }
-        log("\(cleanup == .trash ? "Moved" : "Deleted") \(keys.count) inbox file\(keys.count == 1 ? "" : "s") already in Photos")
+        log("\(cleanup == .trash ? "Moved" : "Deleted") \(keys.count) inbox file\(keys.count == 1 ? "" : "s") already in Photos", symbol: "trash")
         refresh()
     }
 
@@ -438,7 +489,7 @@ final class AppModel: ObservableObject {
 
     func removeDevice(_ device: PairedDevice) {
         store.removeDevice(id: device.id)
-        log("Unpaired \(device.name)")
+        log("Unpaired \(device.name)", symbol: "link")
         refresh()
     }
 
@@ -468,7 +519,7 @@ final class AppModel: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            log("Couldn't change Open at Login: \(error.localizedDescription)")
+            log("Couldn't change Open at Login: \(error.localizedDescription)", symbol: "exclamationmark.triangle", isError: true)
         }
     }
 }

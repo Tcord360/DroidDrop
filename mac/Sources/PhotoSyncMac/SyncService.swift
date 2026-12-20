@@ -30,14 +30,14 @@ final class SyncService: @unchecked Sendable {
         self.macName = macName
     }
 
-    func start() {
+    func start(port: UInt16 = SyncService.preferredPort) {
         let server = HTTPServer(
             tempDir: Store.supportDir.appendingPathComponent("incoming", isDirectory: true),
             gate: { [unowned self] method, path, headers in self.gate(method, path, headers) },
             handler: { [unowned self] request in self.handle(request) }
         )
         server.onState = { [weak self] status, port in self?.onEvent?(.server(status: status, port: port)) }
-        server.start(port: Self.preferredPort, serviceName: macName)
+        server.start(port: port, serviceName: macName)
         self.server = server
     }
 
@@ -60,8 +60,8 @@ final class SyncService: @unchecked Sendable {
 
     private func handle(_ r: HTTPRequest) -> HTTPResponse {
         ActivityStamp.touch()
-        if let ip = r.remoteIPv4, let device = store.device(forToken: r.header(Self.tokenHeader)) {
-            store.noteAddress(ip, deviceId: device.id)
+        if let device = store.device(forToken: r.header(Self.tokenHeader)) {
+            store.noteContact(deviceId: device.id, address: r.remoteIPv4)
         }
         switch r.path {
         case "/ping":
@@ -161,6 +161,9 @@ final class SyncService: @unchecked Sendable {
         let mime = r.header("x-mime") ?? "application/octet-stream"
         let taken = Double(r.header("x-date-taken") ?? "").flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
         let fullKey = "\(device.id)/\(key)"
+        // Two overlapping syncs sending the same photo: only the first one counts.
+        guard store.beginUpload(key) else { return .json(["ok": true, "duplicate": true]) }
+        defer { store.endUpload(key) }
 
         if let found = store.entry(anyDeviceFor: key) {
             if found.entry.state != .failed { return .json(["ok": true, "duplicate": true]) }

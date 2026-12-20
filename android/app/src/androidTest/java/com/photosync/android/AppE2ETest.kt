@@ -1,0 +1,140 @@
+package com.photosync.android
+
+import android.Manifest
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.provider.MediaStore
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.work.WorkManager
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.net.URL
+
+/**
+ * Drives the real app on an emulator against the stand-in Mac (mock_mac.py) running
+ * on the host computer, which the emulator reaches as 10.0.2.2.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class AppE2ETest {
+    private val mac = "10.0.2.2:8765"
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    @get:Rule(order = 0)
+    val permissions: GrantPermissionRule = GrantPermissionRule.grant(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.ACCESS_MEDIA_LOCATION,
+        Manifest.permission.POST_NOTIFICATIONS,
+    )
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun setUp() {
+        Prefs(context).wifiOnly = false // the emulator's network may count as metered
+    }
+
+    private fun stats(): JSONObject = JSONObject(URL("http://$mac/_test/stats").readText())
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(500)
+        instrumentation.uiAutomation.executeShellCommand("mkdir -p /sdcard/Download/screens").close()
+        instrumentation.uiAutomation.executeShellCommand("screencap -p /sdcard/Download/screens/$name.png").close()
+        Thread.sleep(1500)
+    }
+
+    private fun addPhotos(prefix: String, count: Int) {
+        val resolver = context.contentResolver
+        repeat(count) { i ->
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "${prefix}_$i.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+            val bmp = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(i * 9, 120, 200)) }
+            resolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        }
+    }
+
+    private fun waitFor(what: String, timeoutMs: Long = 90_000, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (runCatching(check).getOrDefault(false)) return
+            Thread.sleep(500)
+        }
+        throw AssertionError("Timed out waiting for: $what")
+    }
+
+    private fun pairByIp() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Enter IP address").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Enter IP address").performClick()
+        compose.onNodeWithText("Mac IP (shown in the Mac app)").performTextInput(mac)
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Pairing code").performTextInput("123456")
+        screenshot("02-pair-dialog")
+        compose.onNodeWithText("Pair").performClick()
+    }
+
+    @Test fun test1_pairAndSync() {
+        addPhotos("A", 8)
+        screenshot("01-first-launch")
+        pairByIp()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        val before = stats().getInt("uploads")
+        compose.onNodeWithText("Sync now").performClick()
+        waitFor("8 photos to reach the Mac") { stats().getInt("uploads") - before >= 8 }
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Sent", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        screenshot("03-synced")
+        assertEquals("the phone should tell the Mac it's done", true, stats().getInt("done") >= 1)
+    }
+
+    @Test fun test2_reinstallRestoreSendsNothingTwice() {
+        // Simulate a reinstall: the phone forgets everything.
+        WorkManager.getInstance(context).cancelAllWork()
+        Prefs(context).forgetMac()
+        compose.activityRule.scenario.recreate()
+        val before = stats()
+        pairByIp()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Restore from the Mac?").fetchSemanticsNodes().isNotEmpty() }
+        screenshot("04-restore")
+        compose.onAllNodesWithText("Paired", substring = true)[0].performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Sync now").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("no photo may be sent twice", before.getInt("uploads"), stats().getInt("uploads"))
+        screenshot("05-up-to-date")
+    }
+
+    @Test fun test3_stopReallyStops() {
+        addPhotos("B", 40) // the mock waits per upload, so this takes a while
+        val before = stats().getInt("uploads")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Sync now").performClick()
+        waitFor("the first upload") { stats().getInt("uploads") > before }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isNotEmpty() }
+        screenshot("06-syncing")
+        compose.onNodeWithText("Stop").performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Stopped", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val sent = stats().getInt("uploads") - before
+        Thread.sleep(3_000)
+        assertEquals("nothing more is sent after Stop", sent, stats().getInt("uploads") - before)
+        assertTrue("Stop should end the sync early (sent $sent of 40)", sent < 40)
+        screenshot("07-stopped")
+    }
+}

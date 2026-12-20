@@ -1,0 +1,128 @@
+name: Test apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    name: Mac app (real) + Android networking code
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+
+      - name: Swift unit + HTTP tests
+        working-directory: mac
+        run: swift test 2>&1 | tail -40
+
+      - name: Build PhotoSync.app
+        working-directory: mac
+        run: BUILD_NUMBER=999 ./build_app.sh
+
+      - name: Render the menu and settings
+        run: |
+          mkdir -p screens/mac
+          mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens/mac"
+          ls -la screens/mac
+
+      - name: Start the real Mac app
+        run: |
+          defaults write com.photosync.mac importToPhotos -bool false
+          PHOTOSYNC_PAIRING_CODE=246810 PHOTOSYNC_NO_UPDATE_CHECK=1 \
+            mac/PhotoSync.app/Contents/MacOS/PhotoSync > mac-app.log 2>&1 &
+          for i in $(seq 1 40); do nc -z 127.0.0.1 8765 && break; sleep 1; done
+          nc -z 127.0.0.1 8765 && echo "Mac app is listening"
+
+      - name: Phone protocol against the real Mac app
+        working-directory: e2e
+        env:
+          PHOTOSYNC_E2E_HOST: 127.0.0.1
+          PHOTOSYNC_E2E_CODE: "246810"
+        run: gradle test --console=plain
+
+      - name: Files arrived exactly once in the Mac inbox
+        run: |
+          INBOX="$HOME/Pictures/PhotoSync Inbox"
+          find "$INBOX" -type f | sort
+          COUNT=$(find "$INBOX" -type f | wc -l | tr -d ' ')
+          echo "files: $COUNT"
+          test "$COUNT" -eq 3
+          ls "$HOME/Library/Application Support/PhotoSync"
+
+      - name: Mac app log
+        if: always()
+        run: cat mac-app.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-mac, path: screens/mac }
+
+  android:
+    name: Android app on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the stand-in Mac
+        run: |
+          python3 android/app/src/test/mock_mac.py /tmp/received --delay 0.3 > mock.log 2>&1 &
+          sleep 1; curl -s http://127.0.0.1:8765/ping
+      - name: Run the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            cd android && chmod +x gradlew && ./gradlew connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /sdcard/Download/screens ../screens-android; exit 1)
+            adb pull /sdcard/Download/screens screens-android || true
+      - name: Stand-in Mac log
+        if: always()
+        run: cat mock.log; ls -la /tmp/received || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-android
+          path: |
+            screens-android
+            android/app/build/reports/androidTests
+            android/app/build/outputs/androidTest-results
+
+  publish-screens:
+    needs: [mac, android]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: shots }
+      - name: Publish screenshots as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p out
+          find shots -name '*.png' | while read f; do
+            dir=$(echo "$f" | cut -d/ -f2); cp "$f" "out/${dir}-$(basename "$f")"; done
+          ls out
+          gh release delete ci-screens --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
+          gh release create ci-screens out/*.png --repo "$REPO" --prerelease \
+            --title "Test screenshots" --notes "Screenshots from the automated tests (${GITHUB_SHA::7})."
