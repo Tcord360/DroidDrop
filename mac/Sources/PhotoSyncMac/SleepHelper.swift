@@ -37,8 +37,8 @@ enum SleepHelper {
     }
 
     /// Writes the settings the helper reads (plain key=value, numbers only).
-    static func writeConfig(enabled: Bool, intervalMinutes: Int, windowSeconds: Int, minBattery: Int) {
-        let text = "enabled=\(enabled ? 1 : 0)\ninterval=\(intervalMinutes)\nwindow=\(windowSeconds)\nminbattery=\(minBattery)\n"
+    static func writeConfig(enabled: Bool, intervalMinutes: Int, windowSeconds: Int, minBattery: Int, skipSession: Bool) {
+        let text = "enabled=\(enabled ? 1 : 0)\ninterval=\(intervalMinutes)\nwindow=\(windowSeconds)\nminbattery=\(minBattery)\nskipsession=\(skipSession ? 1 : 0)\n"
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
     }
 
@@ -53,7 +53,7 @@ enum SleepHelper {
         try fm.copyItem(at: script, to: tmp.appendingPathComponent("helper"))
         let plist: [String: Any] = [
             "Label": label,
-            "ProgramArguments": ["/bin/bash", installedScript, configURL.path, activityURL.path],
+            "ProgramArguments": ["/bin/bash", installedScript, configURL.path, activityURL.path, Store.phonesURL.path],
             "RunAtLoad": true,
             "KeepAlive": true,
             "ProcessType": "Background",

@@ -85,6 +85,9 @@ final class AppModel: ObservableObject {
     @Published var sleepWindowSeconds: Int {
         didSet { UserDefaults.standard.set(sleepWindowSeconds, forKey: "sleepWindow"); applySleepSettings() }
     }
+    @Published var sleepSkipWhenAway: Bool {
+        didSet { UserDefaults.standard.set(sleepSkipWhenAway, forKey: "sleepSkipWhenAway"); applySleepSettings() }
+    }
     @Published var helperInstalled = SleepHelper.isInstalled
     @Published var sleepMessage: String?
 
@@ -103,6 +106,7 @@ final class AppModel: ObservableObject {
             "sleepSync": false,
             "sleepInterval": 60,
             "sleepWindow": 240,
+            "sleepSkipWhenAway": false,
         ])
         let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
         importToPhotos = d.bool(forKey: "importToPhotos")
@@ -113,6 +117,7 @@ final class AppModel: ObservableObject {
         sleepSyncEnabled = d.bool(forKey: "sleepSync")
         sleepIntervalMinutes = d.integer(forKey: "sleepInterval")
         sleepWindowSeconds = d.integer(forKey: "sleepWindow")
+        sleepSkipWhenAway = d.bool(forKey: "sleepSkipWhenAway")
         store = Store(inboxURL: inbox)
 
         let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
@@ -163,7 +168,8 @@ final class AppModel: ObservableObject {
     private func applySleepSettings() {
         let on = sleepSyncEnabled && SleepHelper.isInstalled
         SleepHelper.writeConfig(enabled: on, intervalMinutes: sleepIntervalMinutes,
-                                windowSeconds: sleepWindowSeconds, minBattery: 20)
+                                windowSeconds: sleepWindowSeconds, minBattery: 20,
+                                skipSession: sleepSkipWhenAway)
         store.sleepSchedule = on ? (sleepIntervalMinutes, sleepWindowSeconds) : nil
     }
 

@@ -59,6 +59,9 @@ final class SyncService: @unchecked Sendable {
 
     private func handle(_ r: HTTPRequest) -> HTTPResponse {
         ActivityStamp.touch()
+        if let ip = r.remoteIPv4, let device = store.device(forToken: r.header(Self.tokenHeader)) {
+            store.noteAddress(ip, deviceId: device.id)
+        }
         switch r.path {
         case "/ping":
             var info: [String: Any] = ["app": "PhotoSync", "name": macName, "version": 1]

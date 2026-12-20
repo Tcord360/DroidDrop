@@ -39,6 +39,8 @@ struct PairedDevice: Codable, Identifiable, Hashable {
     var pairedAt: Date
     /// The phone's own options (JSON), kept so a reinstalled app can get them back.
     var settings: String?
+    /// Last address the phone connected from; the sleep helper looks for it after a wake.
+    var lastAddress: String?
 }
 
 /// Thread-safe, disk-backed record of paired phones and everything received.
@@ -64,12 +66,28 @@ final class Store: @unchecked Sendable {
 
     private let entriesURL = Store.supportDir.appendingPathComponent("received.json")
     private let devicesURL = Store.supportDir.appendingPathComponent("devices.json")
+    static let phonesURL = Store.supportDir.appendingPathComponent("phones")
 
     init(inboxURL: URL) {
         _inboxURL = inboxURL
         let dec = JSONDecoder()
         if let d = try? Data(contentsOf: entriesURL), let e = try? dec.decode([String: Entry].self, from: d) { entries = e }
         if let d = try? Data(contentsOf: devicesURL), let v = try? dec.decode([PairedDevice].self, from: d) { devices = v }
+        writePhonesFile()
+    }
+
+    func noteAddress(_ ip: String, deviceId: String) {
+        locked {
+            guard let i = devices.firstIndex(where: { $0.id == deviceId }), devices[i].lastAddress != ip else { return }
+            devices[i].lastAddress = ip
+            saveDevices()
+        }
+    }
+
+    /// One IPv4 address per line, read by the sleep helper (call with lock held, or from init).
+    private func writePhonesFile() {
+        let text = devices.compactMap(\.lastAddress).joined(separator: "\n") + "\n"
+        try? text.write(to: Store.phonesURL, atomically: true, encoding: .utf8)
     }
 
     private static func newCode() -> String { String(format: "%06d", Int.random(in: 0...999_999)) }
@@ -244,6 +262,7 @@ final class Store: @unchecked Sendable {
     }
 
     private func saveDevices() {
+        writePhonesFile()
         if let d = try? JSONEncoder().encode(devices) {
             try? d.write(to: devicesURL, options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: devicesURL.path)

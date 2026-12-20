@@ -7,6 +7,7 @@ struct HTTPRequest {
     let headers: [String: String]   // keys are lowercased
     let body: Data
     let bodyFile: URL?              // set for streamed uploads
+    let remoteIPv4: String?         // the phone's address on the local network
 
     func header(_ name: String) -> String? { headers[name.lowercased()] }
 }
@@ -210,7 +211,8 @@ private final class HTTPConnection {
     private func finish() {
         try? file?.close()
         file = nil
-        let request = HTTPRequest(method: method, path: path, headers: headers, body: body, bodyFile: fileURL)
+        let request = HTTPRequest(method: method, path: path, headers: headers, body: body,
+                                  bodyFile: fileURL, remoteIPv4: remoteIPv4())
         respond(server.handler(request))
     }
 
@@ -237,6 +239,21 @@ private final class HTTPConnection {
         }
         connection.cancel()
         keepAlive = nil
+    }
+
+    private func remoteIPv4() -> String? {
+        guard case let .hostPort(host, _) = connection.endpoint else { return nil }
+        var text: String
+        switch host {
+        case let .ipv4(addr): text = addr.debugDescription
+        case let .ipv6(addr): text = addr.debugDescription
+        default: return nil
+        }
+        text = String(text.split(separator: "%").first ?? "")
+        if text.lowercased().hasPrefix("::ffff:") { text = String(text.dropFirst(7)) } // IPv4 over IPv6
+        let parts = text.split(separator: ".")
+        guard parts.count == 4, parts.allSatisfy({ UInt8($0) != nil }) else { return nil }
+        return text
     }
 
     private static func reason(_ code: Int) -> String {

@@ -219,7 +219,8 @@ struct MenuView: View {
                     Text("4 minutes").tag(240)
                     Text("8 minutes").tag(480)
                 }
-                Text("The Mac wakes on this timetable and goes back to sleep as soon as the phone is done, usually within two minutes. It skips wake-ups when the battery is under 20% (unless it's charging) and never interferes while you're using it.")
+                Toggle("If the phone isn't around, stay asleep until I use the Mac", isOn: $model.sleepSkipWhenAway)
+                Text("After each wake-up the Mac looks for your phone on the Wi-Fi (3 tries). If it isn't there, the Mac goes straight back to sleep\(model.sleepSkipWhenAway ? " and skips the rest of the wake-ups until you open it" : ""). When the phone is there, the Mac stays awake until it's done. No wake-ups below 20% battery unless charging.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
