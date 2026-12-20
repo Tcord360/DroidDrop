@@ -61,6 +61,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("macRequirePhoneCharging", false)
         set(v) = sp.edit().putBoolean("macRequirePhoneCharging", v).apply()
 
+    /** The Mac skips night-time syncs while this phone is below this battery % (0 = no limit). */
+    var macPhoneMinBattery: Int
+        get() = sp.getInt("macPhoneMinBattery", 0)
+        set(v) = sp.edit().putInt("macPhoneMinBattery", v).apply()
+
     // ---- Status ----
     var lastResult: String?
         get() = sp.getString("lastResult", null)

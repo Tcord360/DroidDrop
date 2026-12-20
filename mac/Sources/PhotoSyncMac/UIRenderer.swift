@@ -94,7 +94,9 @@ extension AppModel {
                              text: "Photos couldn't add IMG_2041.webp: unsupported format", isError: true),
             ]
             sleepSyncEnabled = true
-            sleepChargingRule = .mac
+            sleepChargingRule = .custom
+            customMacCharging = false; customMacMinOn = true; customMacMin = 30
+            customPhoneCharging = true
             update = .working("Downloading version 1.0.112…")
         case .fresh:
             counts = Store.Counts()

@@ -25,7 +25,7 @@ enum CleanupMode: String, CaseIterable, Identifiable {
 }
 
 enum ChargingRule: String, CaseIterable, Identifiable {
-    case always, mac, phone, both
+    case always, mac, phone, both, custom
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -33,10 +33,10 @@ enum ChargingRule: String, CaseIterable, Identifiable {
         case .mac: return "Mac is charging"
         case .phone: return "Phone is charging"
         case .both: return "Both are charging"
+        case .custom: return "Custom"
         }
     }
-    var needsMac: Bool { self == .mac || self == .both }
-    var needsPhone: Bool { self == .phone || self == .both }
+
 }
 
 struct ActivityItem: Identifiable, Equatable {
@@ -115,6 +115,45 @@ final class AppModel: ObservableObject {
     @Published var sleepChargingRule: ChargingRule {
         didSet { UserDefaults.standard.set(sleepChargingRule.rawValue, forKey: "sleepChargingRule"); applySleepSettings() }
     }
+    // Custom rules (used when sleepChargingRule == .custom)
+    @Published var customMacCharging: Bool { didSet { saveCustom() } }
+    @Published var customMacMinOn: Bool { didSet { saveCustom() } }
+    @Published var customMacMin: Int { didSet { saveCustom() } }
+    @Published var customPhoneCharging: Bool { didSet { saveCustom() } }
+    @Published var customPhoneMinOn: Bool { didSet { saveCustom() } }
+    @Published var customPhoneMin: Int { didSet { saveCustom() } }
+
+    private func saveCustom() {
+        guard !isPreview else { return }
+        let d = UserDefaults.standard
+        d.set(customMacCharging, forKey: "customMacCharging")
+        d.set(customMacMinOn, forKey: "customMacMinOn")
+        d.set(customMacMin, forKey: "customMacMin")
+        d.set(customPhoneCharging, forKey: "customPhoneCharging")
+        d.set(customPhoneMinOn, forKey: "customPhoneMinOn")
+        d.set(customPhoneMin, forKey: "customPhoneMin")
+        applySleepSettings()
+    }
+
+    /// The rules actually in force, whichever preset or custom choice is selected.
+    var macMustCharge: Bool {
+        switch sleepChargingRule {
+        case .mac, .both: return true
+        case .custom: return customMacCharging
+        default: return false
+        }
+    }
+    var phoneMustCharge: Bool {
+        switch sleepChargingRule {
+        case .phone, .both: return true
+        case .custom: return customPhoneCharging
+        default: return false
+        }
+    }
+    /// Minimum Mac battery for a wake-up on battery power (presets keep the 20% safety floor).
+    var macMinBattery: Int { sleepChargingRule == .custom ? (customMacMinOn ? customMacMin : 0) : 20 }
+    var phoneMinBattery: Int { sleepChargingRule == .custom && customPhoneMinOn ? customPhoneMin : 0 }
+
     private var phoneDonePending = false
     @Published var helperInstalled = SleepHelper.isInstalled
     @Published var sleepMessage: String?
@@ -141,6 +180,8 @@ final class AppModel: ObservableObject {
             "sleepWindow": 240,
             "sleepSkipWhenAway": false,
             "sleepChargingRule": ChargingRule.always.rawValue,
+            "customMacCharging": false, "customMacMinOn": true, "customMacMin": 20,
+            "customPhoneCharging": false, "customPhoneMinOn": false, "customPhoneMin": 30,
         ])
         let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
         importToPhotos = d.bool(forKey: "importToPhotos")
@@ -153,6 +194,12 @@ final class AppModel: ObservableObject {
         sleepWindowSeconds = d.integer(forKey: "sleepWindow")
         sleepSkipWhenAway = d.bool(forKey: "sleepSkipWhenAway")
         sleepChargingRule = ChargingRule(rawValue: d.string(forKey: "sleepChargingRule") ?? "") ?? .always
+        customMacCharging = d.bool(forKey: "customMacCharging")
+        customMacMinOn = d.bool(forKey: "customMacMinOn")
+        customMacMin = d.integer(forKey: "customMacMin")
+        customPhoneCharging = d.bool(forKey: "customPhoneCharging")
+        customPhoneMinOn = d.bool(forKey: "customPhoneMinOn")
+        customPhoneMin = d.integer(forKey: "customPhoneMin")
         if preview {
             store = Store(inboxURL: inbox, directory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("PhotoSyncPreview-\(UUID().uuidString)"))
@@ -220,11 +267,12 @@ final class AppModel: ObservableObject {
         guard !isPreview else { return }
         let on = sleepSyncEnabled && SleepHelper.isInstalled
         SleepHelper.writeConfig(enabled: on, intervalMinutes: sleepIntervalMinutes,
-                                windowSeconds: sleepWindowSeconds, minBattery: 20,
-                                skipSession: sleepSkipWhenAway, requireAC: sleepChargingRule.needsMac)
+                                windowSeconds: sleepWindowSeconds, minBattery: macMinBattery,
+                                skipSession: sleepSkipWhenAway, requireAC: macMustCharge)
         store.sleepSchedule = on ? SleepSchedule(intervalMinutes: sleepIntervalMinutes,
                                                  windowSeconds: sleepWindowSeconds,
-                                                 requirePhoneCharging: sleepChargingRule.needsPhone) : nil
+                                                 requirePhoneCharging: phoneMustCharge,
+                                                 phoneMinBattery: phoneMinBattery) : nil
     }
 
     private func installSleepHelper() {

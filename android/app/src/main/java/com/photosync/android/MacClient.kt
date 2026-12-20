@@ -61,6 +61,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
         val wakeIntervalMinutes: Int,
         val wakeWindowSeconds: Int,
         val requirePhoneCharging: Boolean,
+        val phoneMinBattery: Int,
     )
 
     fun pingInfo(): PingInfo {
@@ -74,6 +75,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
                 sleep?.optInt("intervalMinutes", 0) ?: 0,
                 sleep?.optInt("windowSeconds", 0) ?: 0,
                 sleep?.optBoolean("requirePhoneCharging", false) ?: false,
+                sleep?.optInt("phoneMinBattery", 0) ?: 0,
             )
         } finally {
             c.disconnect()

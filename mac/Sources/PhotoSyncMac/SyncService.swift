@@ -68,7 +68,8 @@ final class SyncService: @unchecked Sendable {
             var info: [String: Any] = ["app": "PhotoSync", "name": macName, "version": 1]
             if let s = store.sleepSchedule {
                 info["sleepSync"] = ["intervalMinutes": s.intervalMinutes, "windowSeconds": s.windowSeconds,
-                                     "requirePhoneCharging": s.requirePhoneCharging]
+                                     "requirePhoneCharging": s.requirePhoneCharging,
+                                     "phoneMinBattery": s.phoneMinBattery]
             }
             return .json(info)
         case "/pair": return pair(r)

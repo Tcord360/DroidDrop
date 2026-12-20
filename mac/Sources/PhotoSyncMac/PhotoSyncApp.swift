@@ -350,6 +350,7 @@ struct MenuView: View {
         case .mac: return "\(every) · when Mac charges"
         case .phone: return "\(every) · when phone charges"
         case .both: return "\(every) · when both charge"
+        case .custom: return "\(every) · custom rules"
         }
     }
 

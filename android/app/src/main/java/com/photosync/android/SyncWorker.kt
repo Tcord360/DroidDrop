@@ -104,15 +104,24 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         setProgress(workDataOf(KEY_STAGE to stage, KEY_DONE to done, KEY_TOTAL to total))
     }
 
-    private fun isCharging(): Boolean =
-        applicationContext.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+    private fun battery() = applicationContext.getSystemService(android.os.BatteryManager::class.java)
+    private fun isCharging(): Boolean = battery()?.isCharging == true
+    private fun batteryPercent(): Int =
+        battery()?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
 
     private suspend fun runSync(): String {
         progress("Looking for your Mac…")
         val client = connect()
         try {
-            if (inputData.getBoolean(KEY_WAKE_WINDOW, false) && prefs.macRequirePhoneCharging && !isCharging()) {
-                return "Skipped the Mac's wake-up: phone not charging · ${timeNow()}"
+            if (inputData.getBoolean(KEY_WAKE_WINDOW, false)) {
+                val charging = isCharging()
+                if (prefs.macRequirePhoneCharging && !charging) {
+                    return "Skipped the Mac's wake-up: phone not charging · ${timeNow()}"
+                }
+                val min = prefs.macPhoneMinBattery
+                if (min > 0 && !charging && batteryPercent() < min) {
+                    return "Skipped the Mac's wake-up: battery under $min% · ${timeNow()}"
+                }
             }
             runCatching { client.saveSettings(prefs.settingsJson()) }
             return syncWith(client)
@@ -197,6 +206,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     private fun remember(info: MacClient.PingInfo) {
         prefs.macWakeIntervalMinutes = info.wakeIntervalMinutes
         prefs.macRequirePhoneCharging = info.requirePhoneCharging
+        prefs.macPhoneMinBattery = info.phoneMinBattery
     }
 
     // Needed for expedited work on Android 11 and older.

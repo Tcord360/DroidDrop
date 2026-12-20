@@ -181,12 +181,15 @@ struct SettingsPage: View {
             Picker("Only when", selection: $model.sleepChargingRule) {
                 ForEach(ChargingRule.allCases) { Text($0.label).tag($0) }
             }
+            if model.sleepChargingRule == .custom {
+                customRules
+            }
             Toggle(isOn: $model.sleepSkipWhenAway) {
                 Text("Skip the night if the phone isn't home")
                 Text("After one missed wake-up, stay asleep until you use the Mac.")
             }
         } footer: {
-            FooterText("Each wake-up looks for your phone (3 tries), then sleeps again as soon as it's done, usually within a minute. No wake-ups below 20% battery unless charging. Roughly \(batteryEstimate) battery per night.")
+            FooterText("Each wake-up looks for your phone (3 tries), then sleeps again as soon as it's done, usually within a minute. \(model.sleepChargingRule == .custom ? "" : "No wake-ups below 20% battery unless charging. ")Roughly \(batteryEstimate) battery per night.")
         }
         .disabled(!model.sleepSyncEnabled)
 
@@ -202,6 +205,38 @@ struct SettingsPage: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private var customRules: some View {
+        deviceRule("Mac", symbol: "laptopcomputer", charging: $model.customMacCharging,
+                   minOn: $model.customMacMinOn, min: $model.customMacMin)
+        deviceRule("Phone", symbol: "iphone", charging: $model.customPhoneCharging,
+                   minOn: $model.customPhoneMinOn, min: $model.customPhoneMin)
+    }
+
+    private func deviceRule(_ name: String, symbol: String, charging: Binding<Bool>,
+                            minOn: Binding<Bool>, min: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(name, systemImage: symbol).font(.headline)
+            Toggle("\(name) must be charging", isOn: charging)
+            HStack {
+                Toggle("Minimum battery", isOn: minOn)
+                Spacer()
+                Picker("", selection: min) {
+                    ForEach(Array(stride(from: 10, through: 90, by: 10)), id: \.self) { Text("\($0)%").tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .disabled(!minOn.wrappedValue || charging.wrappedValue)
+            }
+            Text(charging.wrappedValue
+                 ? "Only syncs while the \(name.lowercased()) is on the charger."
+                 : minOn.wrappedValue
+                    ? "Skips the wake-up when the \(name.lowercased()) is below \(min.wrappedValue)% (ignored while charging)."
+                    : "Syncs whatever the \(name.lowercased())'s battery level.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 
     private var batteryEstimate: String {

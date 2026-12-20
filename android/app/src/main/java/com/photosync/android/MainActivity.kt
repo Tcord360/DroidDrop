@@ -82,7 +82,7 @@ private fun App() {
         val sp = context.getSharedPreferences("photosync", android.content.Context.MODE_PRIVATE)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "lastResult") lastResult = prefs.lastResult
-            if (key == "macWakeInterval" || key == "macRequirePhoneCharging" || key == "host") refresh++
+            if (key == "macWakeInterval" || key == "macRequirePhoneCharging" || key == "macPhoneMinBattery" || key == "host") refresh++
         }
         sp.registerOnSharedPreferenceChangeListener(listener)
         onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -453,7 +453,11 @@ private fun PairedCard(prefs: Prefs, onForget: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (prefs.macWakeIntervalMinutes > 0) {
                     Text("Wakes every ${prefs.macWakeIntervalMinutes} min while asleep to receive photos" +
-                        if (prefs.macRequirePhoneCharging) " (only while this phone charges)" else "",
+                        when {
+                            prefs.macRequirePhoneCharging -> " (only while this phone charges)"
+                            prefs.macPhoneMinBattery > 0 -> " (only above ${prefs.macPhoneMinBattery}% battery)"
+                            else -> ""
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -36,6 +36,7 @@ struct SleepSchedule {
     var intervalMinutes: Int
     var windowSeconds: Int
     var requirePhoneCharging: Bool
+    var phoneMinBattery: Int
 }
 
 struct PairedDevice: Codable, Identifiable, Hashable {
