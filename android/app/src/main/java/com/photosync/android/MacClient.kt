@@ -9,6 +9,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 class UnauthorizedException : IOException("The Mac no longer recognises this phone. Pair again.")
+class StoppedException : IOException("Stopped")
 
 /** Talks to the PhotoSync Mac app over plain HTTP on the local network. */
 class MacClient(private val host: String, private val port: Int, private val token: String? = null) {
@@ -112,6 +113,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
         dateTakenMs: Long,
         length: Long,
         input: InputStream,
+        shouldStop: () -> Boolean = { false },
         onBytes: (Long) -> Unit,
     ) {
         val c = open("/upload", "PUT", readTimeoutMs = 180_000)
@@ -127,6 +129,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
                 val buf = ByteArray(256 * 1024)
                 var sent = 0L
                 while (sent < length) {
+                    if (shouldStop()) throw StoppedException()
                     val n = input.read(buf, 0, minOf(buf.size.toLong(), length - sent).toInt())
                     if (n < 0) throw IOException("File ended early: $fileName")
                     out.write(buf, 0, n)

@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("macWakeInterval", 0)
         set(v) = sp.edit().putInt("macWakeInterval", v).apply()
 
+    /** Set by the Stop button; any sync that started before this time ends. */
+    var stopRequestedAt: Long
+        get() = sp.getLong("stopRequestedAt", 0L)
+        set(v) = sp.edit().putLong("stopRequestedAt", v).commit().let { }
+
     // ---- Status ----
     var lastResult: String?
         get() = sp.getString("lastResult", null)

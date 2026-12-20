@@ -66,6 +66,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private val prefs = Prefs(applicationContext)
+    private val startedAt = System.currentTimeMillis()
+
+    /** True once the user tapped Stop (or WorkManager cancelled this run). */
+    private fun stopRequested() = isStopped || prefs.stopRequestedAt >= startedAt
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!prefs.isPaired) return@withContext Result.success()
@@ -118,8 +122,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
         var sent = 0
         var failed = 0
+        var stopped = false
         for ((i, item) in needed.withIndex()) {
-            if (isStopped) break
+            if (stopRequested()) { stopped = true; break }
             progress("Sending ${item.displayName}", i, needed.size)
             if (i % 5 == 0) goForeground(i, needed.size)
             try {
@@ -128,6 +133,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 sent++
             } catch (e: UnauthorizedException) {
                 throw e
+            } catch (e: StoppedException) {
+                stopped = true
+                break
             } catch (e: IOException) {
                 failed++
                 // If the Mac went away, stop instead of failing every remaining file.
@@ -136,7 +144,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
         progress("Done", needed.size, needed.size)
         return buildString {
-            append("Sent $sent")
+            append(if (stopped) "Stopped. Sent $sent of ${needed.size}" else "Sent $sent")
             if (failed > 0) append(", $failed failed (will retry)")
             append(" · ${timeNow()}")
         }
@@ -172,7 +180,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         afd.use {
             val length = if (it.length != AssetFileDescriptor.UNKNOWN_LENGTH) it.length else item.size
             it.createInputStream().use { input ->
-                client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input) { }
+                client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input, ::stopRequested) { }
             }
         }
     }

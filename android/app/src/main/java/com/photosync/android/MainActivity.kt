@@ -162,7 +162,12 @@ private fun App() {
                     ) { Text("Sync now") }
                     if (running != null) {
                         OutlinedButton(
-                            onClick = { wm.cancelUniqueWork(SyncWorker.NOW) },
+                            onClick = {
+                                // Ends whichever sync is running (manual or automatic);
+                                // automatic syncing carries on at its next turn.
+                                prefs.stopRequestedAt = System.currentTimeMillis()
+                                wm.cancelUniqueWork(SyncWorker.NOW)
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Stop") }
                     }
