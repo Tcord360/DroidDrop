@@ -230,10 +230,10 @@ struct SettingsPage: View {
                 .disabled(!minOn.wrappedValue || charging.wrappedValue)
             }
             Text(charging.wrappedValue
-                 ? "Only syncs while the \(name.lowercased()) is on the charger."
+                 ? "Only syncs while the \(name == "Mac" ? "Mac" : "phone") is on the charger."
                  : minOn.wrappedValue
-                    ? "Skips the wake-up when the \(name.lowercased()) is below \(min.wrappedValue)% (ignored while charging)."
-                    : "Syncs whatever the \(name.lowercased())'s battery level.")
+                    ? "Skips the wake-up when the \(name == "Mac" ? "Mac" : "phone") is below \(min.wrappedValue)% (ignored while charging)."
+                    : "Syncs whatever the \(name == "Mac" ? "Mac" : "phone")'s battery level.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
