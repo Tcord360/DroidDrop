@@ -387,7 +387,7 @@ final class AppModel: ObservableObject {
             let finishedNormally = await self.runImports()
             self.importTask = nil
             // Files that arrived during the last moments of the run.
-            if finishedNormally, !self.store.keys(where: { $0.state == .received }).isEmpty {
+            if finishedNormally, self.store.hasPending() {
                 self.startImports()
             }
         }
