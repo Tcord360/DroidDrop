@@ -29,6 +29,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_STAGE = "stage"
+        const val KEY_WAKE_WINDOW = "wakeWindow"
         private const val CHANNEL = "sync"
         private const val NOTIF_ID = 42
 
@@ -36,8 +37,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
 
-        fun syncNow(context: Context, expedited: Boolean = false) {
+        fun syncNow(context: Context, expedited: Boolean = false, wakeWindow: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(workDataOf(KEY_WAKE_WINDOW to wakeWindow))
                 .setConstraints(constraints(Prefs(context)))
                 .apply { if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                 .build()
@@ -93,11 +95,25 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         setProgress(workDataOf(KEY_STAGE to stage, KEY_DONE to done, KEY_TOTAL to total))
     }
 
+    private fun isCharging(): Boolean =
+        applicationContext.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+
     private suspend fun runSync(): String {
         progress("Looking for your Mac…")
         val client = connect()
-        runCatching { client.saveSettings(prefs.settingsJson()) }
+        try {
+            if (inputData.getBoolean(KEY_WAKE_WINDOW, false) && prefs.macRequirePhoneCharging && !isCharging()) {
+                return "Skipped the Mac's wake-up: phone not charging · ${timeNow()}"
+            }
+            runCatching { client.saveSettings(prefs.settingsJson()) }
+            return syncWith(client)
+        } finally {
+            // Lets a Mac that woke up for us go straight back to sleep.
+            runCatching { client.done() }
+        }
+    }
 
+    private suspend fun syncWith(client: MacClient): String {
         progress("Scanning photo library…")
         val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs)
         val synced = prefs.loadSynced()
@@ -155,7 +171,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val token = prefs.token ?: throw UnauthorizedException()
         val saved = MacClient(prefs.host!!, prefs.port, token)
         runCatching { saved.pingInfo() }.getOrNull()?.let {
-            prefs.macWakeIntervalMinutes = it.wakeIntervalMinutes
+            remember(it)
             return saved
         }
 
@@ -164,9 +180,12 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             ?: throw IOException("Mac not found on this network. Is the PhotoSync Mac app running?")
         prefs.host = found.host
         prefs.port = found.port
-        return MacClient(found.host, found.port, token).also {
-            prefs.macWakeIntervalMinutes = it.pingInfo().wakeIntervalMinutes
-        }
+        return MacClient(found.host, found.port, token).also { remember(it.pingInfo()) }
+    }
+
+    private fun remember(info: MacClient.PingInfo) {
+        prefs.macWakeIntervalMinutes = info.wakeIntervalMinutes
+        prefs.macRequirePhoneCharging = info.requirePhoneCharging
     }
 
     // Needed for expedited work on Android 11 and older.

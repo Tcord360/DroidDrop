@@ -14,6 +14,7 @@ final class SyncService: @unchecked Sendable {
         case pairingChanged
         case received(device: String, file: String)
         case restored(device: String)
+        case phoneDone
     }
 
     static let preferredPort: UInt16 = 8765
@@ -45,7 +46,7 @@ final class SyncService: @unchecked Sendable {
     private func gate(_ method: String, _ path: String, _ headers: [String: String]) -> HTTPResponse? {
         let allowed: [String: Set<String>] = [
             "/ping": ["GET"], "/pair": ["POST"], "/check": ["POST"], "/upload": ["PUT", "POST"],
-            "/settings": ["POST"], "/restore": ["POST"],
+            "/settings": ["POST"], "/restore": ["POST"], "/done": ["POST"],
         ]
         guard let methods = allowed[path] else { return .error("Not found", status: 404) }
         guard methods.contains(method) else { return .error("Method not allowed", status: 405) }
@@ -66,7 +67,8 @@ final class SyncService: @unchecked Sendable {
         case "/ping":
             var info: [String: Any] = ["app": "PhotoSync", "name": macName, "version": 1]
             if let s = store.sleepSchedule {
-                info["sleepSync"] = ["intervalMinutes": s.intervalMinutes, "windowSeconds": s.windowSeconds]
+                info["sleepSync"] = ["intervalMinutes": s.intervalMinutes, "windowSeconds": s.windowSeconds,
+                                     "requirePhoneCharging": s.requirePhoneCharging]
             }
             return .json(info)
         case "/pair": return pair(r)
@@ -74,6 +76,9 @@ final class SyncService: @unchecked Sendable {
         case "/upload": return upload(r)
         case "/settings": return saveSettings(r)
         case "/restore": return restore(r)
+        case "/done":
+            onEvent?(.phoneDone)
+            return .json(["ok": true])
         default: return .error("Not found", status: 404)
         }
     }

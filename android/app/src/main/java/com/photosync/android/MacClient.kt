@@ -56,7 +56,12 @@ class MacClient(private val host: String, private val port: Int, private val tok
     }
 
     /** What /ping tells us: the Mac's name, and its wake timetable when it sleeps. */
-    data class PingInfo(val name: String, val wakeIntervalMinutes: Int, val wakeWindowSeconds: Int)
+    data class PingInfo(
+        val name: String,
+        val wakeIntervalMinutes: Int,
+        val wakeWindowSeconds: Int,
+        val requirePhoneCharging: Boolean,
+    )
 
     fun pingInfo(): PingInfo {
         val c = open("/ping", "GET")
@@ -68,6 +73,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
                 j.optString("name", host),
                 sleep?.optInt("intervalMinutes", 0) ?: 0,
                 sleep?.optInt("windowSeconds", 0) ?: 0,
+                sleep?.optBoolean("requirePhoneCharging", false) ?: false,
             )
         } finally {
             c.disconnect()
@@ -88,6 +94,11 @@ class MacClient(private val host: String, private val port: Int, private val tok
             PreviousPhone(p.getString("id"), p.optString("name"), p.optLong("pairedAt"), p.optBoolean("hasSettings"))
         }
         return PairResult(j.getString("token"), j.optString("name", host), previous)
+    }
+
+    /** Tells a sleeping Mac this phone is finished, so it can go back to sleep. */
+    fun done() {
+        postJson("/done", JSONObject())
     }
 
     /** Stores this phone's options on the Mac, so a reinstall can get them back. */

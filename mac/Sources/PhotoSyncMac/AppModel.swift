@@ -24,6 +24,21 @@ enum CleanupMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum ChargingRule: String, CaseIterable, Identifiable {
+    case always, mac, phone, both
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .always: return "Always"
+        case .mac: return "Mac is charging"
+        case .phone: return "Phone is charging"
+        case .both: return "Both are charging"
+        }
+    }
+    var needsMac: Bool { self == .mac || self == .both }
+    var needsPhone: Bool { self == .phone || self == .both }
+}
+
 enum UpdateState: Equatable {
     case idle, checking, upToDate
     case available(build: Int)
@@ -88,6 +103,10 @@ final class AppModel: ObservableObject {
     @Published var sleepSkipWhenAway: Bool {
         didSet { UserDefaults.standard.set(sleepSkipWhenAway, forKey: "sleepSkipWhenAway"); applySleepSettings() }
     }
+    @Published var sleepChargingRule: ChargingRule {
+        didSet { UserDefaults.standard.set(sleepChargingRule.rawValue, forKey: "sleepChargingRule"); applySleepSettings() }
+    }
+    private var phoneDonePending = false
     @Published var helperInstalled = SleepHelper.isInstalled
     @Published var sleepMessage: String?
 
@@ -107,6 +126,7 @@ final class AppModel: ObservableObject {
             "sleepInterval": 60,
             "sleepWindow": 240,
             "sleepSkipWhenAway": false,
+            "sleepChargingRule": ChargingRule.always.rawValue,
         ])
         let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
         importToPhotos = d.bool(forKey: "importToPhotos")
@@ -118,6 +138,7 @@ final class AppModel: ObservableObject {
         sleepIntervalMinutes = d.integer(forKey: "sleepInterval")
         sleepWindowSeconds = d.integer(forKey: "sleepWindow")
         sleepSkipWhenAway = d.bool(forKey: "sleepSkipWhenAway")
+        sleepChargingRule = ChargingRule(rawValue: d.string(forKey: "sleepChargingRule") ?? "") ?? .always
         store = Store(inboxURL: inbox)
 
         let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
@@ -131,6 +152,13 @@ final class AppModel: ObservableObject {
         refresh()
         startImports() // anything left over from last time
         Task { await checkForUpdates(silent: true) }
+    }
+
+    /// Lets a sleeping Mac go back to sleep once the phone is done and Photos has everything.
+    private func releaseIfIdle() {
+        guard phoneDonePending, !isImporting, store.keys(where: { $0.state == .received }).isEmpty || !importToPhotos else { return }
+        phoneDonePending = false
+        SleepHelper.release()
     }
 
     // MARK: Albums
@@ -169,8 +197,10 @@ final class AppModel: ObservableObject {
         let on = sleepSyncEnabled && SleepHelper.isInstalled
         SleepHelper.writeConfig(enabled: on, intervalMinutes: sleepIntervalMinutes,
                                 windowSeconds: sleepWindowSeconds, minBattery: 20,
-                                skipSession: sleepSkipWhenAway)
-        store.sleepSchedule = on ? (sleepIntervalMinutes, sleepWindowSeconds) : nil
+                                skipSession: sleepSkipWhenAway, requireAC: sleepChargingRule.needsMac)
+        store.sleepSchedule = on ? SleepSchedule(intervalMinutes: sleepIntervalMinutes,
+                                                 windowSeconds: sleepWindowSeconds,
+                                                 requirePhoneCharging: sleepChargingRule.needsPhone) : nil
     }
 
     private func installSleepHelper() {
@@ -237,6 +267,9 @@ final class AppModel: ObservableObject {
             refresh()
         case .pairingChanged:
             refresh()
+        case .phoneDone:
+            phoneDonePending = true
+            releaseIfIdle()
         case let .restored(device):
             log("\(device) restored its settings and history")
             refresh()
@@ -320,7 +353,7 @@ final class AppModel: ObservableObject {
         }
 
         isImporting = true
-        defer { isImporting = false; refresh() }
+        defer { isImporting = false; refresh(); releaseIfIdle() }
 
         let name = albumName.trimmingCharacters(in: .whitespaces)
         if !name.isEmpty && cachedAlbum == nil {

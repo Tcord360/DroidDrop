@@ -12,6 +12,12 @@ enum SleepHelper {
     static let logFile = "/Library/Logs/PhotoSync-sleephelper.log"
     static let configURL = Store.supportDir.appendingPathComponent("sleepsync.conf")
     static let activityURL = Store.supportDir.appendingPathComponent("activity")
+    static let releaseURL = Store.supportDir.appendingPathComponent("release")
+
+    /// Tells the helper the phone is done and Photos has everything: sleep now.
+    static func release() {
+        try? String(Int(Date().timeIntervalSince1970)).write(to: releaseURL, atomically: true, encoding: .utf8)
+    }
 
     enum HelperError: LocalizedError {
         case message(String)
@@ -37,8 +43,8 @@ enum SleepHelper {
     }
 
     /// Writes the settings the helper reads (plain key=value, numbers only).
-    static func writeConfig(enabled: Bool, intervalMinutes: Int, windowSeconds: Int, minBattery: Int, skipSession: Bool) {
-        let text = "enabled=\(enabled ? 1 : 0)\ninterval=\(intervalMinutes)\nwindow=\(windowSeconds)\nminbattery=\(minBattery)\nskipsession=\(skipSession ? 1 : 0)\n"
+    static func writeConfig(enabled: Bool, intervalMinutes: Int, windowSeconds: Int, minBattery: Int, skipSession: Bool, requireAC: Bool) {
+        let text = "enabled=\(enabled ? 1 : 0)\ninterval=\(intervalMinutes)\nwindow=\(windowSeconds)\nminbattery=\(minBattery)\nskipsession=\(skipSession ? 1 : 0)\nrequireac=\(requireAC ? 1 : 0)\n"
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
     }
 
@@ -53,7 +59,7 @@ enum SleepHelper {
         try fm.copyItem(at: script, to: tmp.appendingPathComponent("helper"))
         let plist: [String: Any] = [
             "Label": label,
-            "ProgramArguments": ["/bin/bash", installedScript, configURL.path, activityURL.path, Store.phonesURL.path],
+            "ProgramArguments": ["/bin/bash", installedScript, configURL.path, activityURL.path, Store.phonesURL.path, releaseURL.path],
             "RunAtLoad": true,
             "KeepAlive": true,
             "ProcessType": "Background",

@@ -56,6 +56,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("stopRequestedAt", 0L)
         set(v) = sp.edit().putLong("stopRequestedAt", v).commit().let { }
 
+    /** The Mac only wants night-time syncs while this phone is charging. */
+    var macRequirePhoneCharging: Boolean
+        get() = sp.getBoolean("macRequirePhoneCharging", false)
+        set(v) = sp.edit().putBoolean("macRequirePhoneCharging", v).apply()
+
     // ---- Status ----
     var lastResult: String?
         get() = sp.getString("lastResult", null)

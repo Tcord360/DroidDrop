@@ -32,6 +32,12 @@ struct Entry: Codable {
     }
 }
 
+struct SleepSchedule {
+    var intervalMinutes: Int
+    var windowSeconds: Int
+    var requirePhoneCharging: Bool
+}
+
 struct PairedDevice: Codable, Identifiable, Hashable {
     var id: String
     var name: String
@@ -62,7 +68,7 @@ final class Store: @unchecked Sendable {
     private var _pairingCode = Store.newCode()
     private var failedPairAttempts = 0
     private var _inboxURL: URL
-    private var _sleepSchedule: (intervalMinutes: Int, windowSeconds: Int)?
+    private var _sleepSchedule: SleepSchedule?
 
     private let entriesURL = Store.supportDir.appendingPathComponent("received.json")
     private let devicesURL = Store.supportDir.appendingPathComponent("devices.json")
@@ -105,7 +111,7 @@ final class Store: @unchecked Sendable {
     }
 
     /// Wake timetable while asleep, shared with phones so they sync at the right moments.
-    var sleepSchedule: (intervalMinutes: Int, windowSeconds: Int)? {
+    var sleepSchedule: SleepSchedule? {
         get { locked { _sleepSchedule } }
         set { locked { _sleepSchedule = newValue } }
     }

@@ -439,7 +439,8 @@ private fun PairedCard(prefs: Prefs, onForget: () -> Unit) {
                 Text("${prefs.host}:${prefs.port}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (prefs.macWakeIntervalMinutes > 0) {
-                    Text("Wakes every ${prefs.macWakeIntervalMinutes} min while asleep to receive photos",
+                    Text("Wakes every ${prefs.macWakeIntervalMinutes} min while asleep to receive photos" +
+                        if (prefs.macRequirePhoneCharging) " (only while this phone charges)" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

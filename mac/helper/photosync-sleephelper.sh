@@ -1,6 +1,6 @@
 #!/bin/bash
 # PhotoSync sleep helper
-# HELPER_VERSION=2
+# HELPER_VERSION=3
 #
 # Runs as root (installed as a LaunchDaemon by the PhotoSync app after the user
 # enters their password once). While "Receive while asleep" is on, it:
@@ -14,11 +14,15 @@
 # is there it goes straight back to sleep, and with "skipsession" on it stops waking
 # until someone uses the Mac again.
 #
-# Arguments: <config file> <activity file> <phones file>   (written by the PhotoSync app)
+# A phone that has finished (or chooses not to sync, e.g. because it isn't charging)
+# says so through the release file, and the Mac goes back to sleep right away.
+#
+# Arguments: <config> <activity> <phones> <release>   (files written by the PhotoSync app)
 
 CONF="$1"
 ACT="$2"
 PHONES="$3"
+RELEASE="$4"
 PMSET="${PMSET:-/usr/bin/pmset}"
 IOREG="${IOREG:-/usr/sbin/ioreg}"
 PING="${PING:-/sbin/ping}"
@@ -44,7 +48,7 @@ cleanup() { allow_sleep; unschedule; log "stopped"; exit 0; }
 trap cleanup TERM INT HUP
 
 readconf() {
-    enabled=0; interval=60; window=240; minbattery=20; skipsession=0
+    enabled=0; interval=60; window=240; minbattery=20; skipsession=0; requireac=0
     [ -r "$CONF" ] || return
     while IFS='=' read -r key value; do
         case "$key" in
@@ -53,6 +57,7 @@ readconf() {
             window)     window=$(num "$value" 240) ;;
             minbattery) minbattery=$(num "$value" 20) ;;
             skipsession) skipsession=$(num "$value" 0) ;;
+            requireac) requireac=$(num "$value" 0) ;;
         esac
     done < "$CONF"
     (( interval < 15 )) && interval=15
@@ -149,6 +154,8 @@ receive_window() {
             return
         fi
         (( now - start >= window )) && break
+        # The phone said it's done and the Mac finished adding to Photos.
+        (( $(num "$(head -c 20 "$RELEASE" 2>/dev/null)" 0) >= start )) && { log "phone done"; break; }
         (( now - start >= 90 && now - last > 60 )) && break
     done
     allow_sleep
@@ -179,7 +186,10 @@ while :; do
         # A jump in wall-clock time means the Mac was asleep and has just woken.
         if (( gap > 45 )) && lid_closed && (( $(idle_seconds) >= 30 )); then
             pct=$(num "$(battery_pct)" 100)
-            if on_ac || (( pct >= minbattery )); then
+            if (( requireac )) && ! on_ac; then
+                log "not on the charger: skipping, back to sleep"
+                "$PMSET" sleepnow >/dev/null 2>&1
+            elif on_ac || (( pct >= minbattery )); then
                 receive_window
             else
                 log "battery at ${pct}%: skipping, back to sleep"

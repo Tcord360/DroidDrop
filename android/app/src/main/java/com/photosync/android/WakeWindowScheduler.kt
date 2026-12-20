@@ -41,7 +41,7 @@ object WakeWindowScheduler {
 
 class WakeWindowReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        SyncWorker.syncNow(context, expedited = true)
+        SyncWorker.syncNow(context, expedited = true, wakeWindow = true)
         WakeWindowScheduler.schedule(context)
     }
 }

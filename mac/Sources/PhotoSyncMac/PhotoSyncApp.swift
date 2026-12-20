@@ -219,6 +219,9 @@ struct MenuView: View {
                     Text("4 minutes").tag(240)
                     Text("8 minutes").tag(480)
                 }
+                Picker("Only when", selection: $model.sleepChargingRule) {
+                    ForEach(ChargingRule.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("If the phone isn't around, stay asleep until I use the Mac", isOn: $model.sleepSkipWhenAway)
                 Text("After each wake-up the Mac looks for your phone on the Wi-Fi (3 tries). If it isn't there, the Mac goes straight back to sleep\(model.sleepSkipWhenAway ? " and skips the rest of the wake-ups until you open it" : ""). When the phone is there, the Mac stays awake until it's done. No wake-ups below 20% battery unless charging.")
                     .font(.caption).foregroundStyle(.secondary)
