@@ -73,11 +73,11 @@ struct SettingsPage: View {
                 }
             }
             LabeledContent("In the inbox now") {
-                Text("\(formatCount(model.onMacCount)) files · \(ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file))")
+                Text("\(formatCount(model.onMacCount)) files · \(formatBytes(model.onMacBytes))")
                     .foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Photos from your phones land here first, before they're added to Photos.")
+            FooterText("Photos from your phones land here first, before they're added to Photos.")
         }
         Section("Phones") {
             if model.devices.isEmpty {
@@ -92,7 +92,8 @@ struct SettingsPage: View {
                 }
             }
             LabeledContent("Pairing code") {
-                Text(model.pairingCode).font(.body.monospacedDigit()).textSelection(.enabled)
+                Text(model.pairingCode.count == 6 ? "\(model.pairingCode.prefix(3)) \(model.pairingCode.suffix(3))" : model.pairingCode)
+                    .font(.body.monospacedDigit()).textSelection(.enabled)
             }
         }
     }
@@ -117,7 +118,7 @@ struct SettingsPage: View {
             }
             .disabled(!model.importToPhotos)
         } footer: {
-            Text(model.albumName.isEmpty
+            FooterText(model.albumName.isEmpty
                  ? "New photos go into your library only."
                  : "New photos go into your library and the album “\(model.albumName)”.")
         }
@@ -136,7 +137,7 @@ struct SettingsPage: View {
                 }
             }
         } footer: {
-            Text(model.cleanup.explanation)
+            FooterText(model.cleanup.explanation)
         }
 
         Section {
@@ -185,7 +186,7 @@ struct SettingsPage: View {
                 Text("After one missed wake-up, stay asleep until you use the Mac.")
             }
         } footer: {
-            Text("Each wake-up looks for your phone (3 tries), then sleeps again as soon as it's done, usually within a minute. No wake-ups below 20% battery unless charging. Roughly \(batteryEstimate) battery per night.")
+            FooterText("Each wake-up looks for your phone (3 tries), then sleeps again as soon as it's done, usually within a minute. No wake-ups below 20% battery unless charging. Roughly \(batteryEstimate) battery per night.")
         }
         .disabled(!model.sleepSyncEnabled)
 
@@ -236,7 +237,21 @@ struct SettingsPage: View {
                 }
             }
         } footer: {
-            Text("Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
+            FooterText("Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
         }
+    }
+}
+
+/// Explanation under a settings section: small, grey, left-aligned.
+struct FooterText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

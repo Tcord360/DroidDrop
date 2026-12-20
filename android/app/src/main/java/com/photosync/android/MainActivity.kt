@@ -75,6 +75,18 @@ private fun App() {
     var full by remember { mutableStateOf(hasFullAccess()) }
     var partial by remember { mutableStateOf(hasPartialAccess()) }
     var refresh by remember { mutableIntStateOf(0) } // bump to re-read prefs
+    var lastResult by remember { mutableStateOf(prefs.lastResult) }
+    // The sync runs in the background and writes its result to preferences; listen for it,
+    // so the status line updates even after a sync that's over in a split second.
+    DisposableEffect(Unit) {
+        val sp = context.getSharedPreferences("photosync", android.content.Context.MODE_PRIVATE)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "lastResult") lastResult = prefs.lastResult
+            if (key == "macWakeInterval" || key == "macRequirePhoneCharging" || key == "host") refresh++
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     // Re-check permissions & status whenever the app comes back to the front.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -113,7 +125,7 @@ private fun App() {
         )
 
         if (!full) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (partial) "PhotoSync can only see the photos you picked. Allow all photos to sync your whole library."
@@ -135,7 +147,7 @@ private fun App() {
 
         if (prefs.isPaired) {
             // ---- Sync status ----
-            Card {
+            Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (running != null) {
                         val p = running.progress
@@ -151,7 +163,7 @@ private fun App() {
                             when {
                                 queued && prefs.wifiOnly -> "Waiting for Wi-Fi…"
                                 queued -> "Waiting for network…"
-                                else -> prefs.lastResult ?: "Not synced yet"
+                                else -> lastResult ?: "Not synced yet"
                             }
                         )
                     }
@@ -234,7 +246,7 @@ private fun UpdateCard() {
         }
     }
 
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("App version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -268,7 +280,7 @@ private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
     }
     LaunchedEffect(Unit) { search() }
 
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Connect to your Mac", style = MaterialTheme.typography.titleMedium)
             if (searching) {
@@ -432,7 +444,7 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
 @Composable
 private fun PairedCard(prefs: Prefs, onForget: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(prefs.macName ?: "Mac", style = MaterialTheme.typography.titleMedium)
@@ -466,7 +478,7 @@ private fun OptionsCard(prefs: Prefs) {
     var auto by remember { mutableStateOf(prefs.autoSync) }
     var recheck by remember { mutableStateOf(false) }
 
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
             OptionRow("Include videos", null, videos) { videos = it; prefs.includeVideos = it; prefs.backUpToMac() }
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {

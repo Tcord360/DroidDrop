@@ -44,6 +44,13 @@ class AppE2ETest {
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
+    @get:Rule(order = 2)
+    val onFailure = object : org.junit.rules.TestWatcher() {
+        override fun failed(e: Throwable?, description: org.junit.runner.Description) {
+            screenshot("FAILED-${description.methodName}")
+        }
+    }
+
     @Before fun setUp() {
         Prefs(context).wifiOnly = false // the emulator's network may count as metered
     }

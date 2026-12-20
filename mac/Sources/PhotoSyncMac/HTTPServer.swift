@@ -117,6 +117,9 @@ private final class HTTPConnection {
     private var responded = false
     private var closed = false
     private var keepAlive: HTTPConnection?
+    private var lastData = Date()
+    /// A phone that vanishes mid-transfer (left the Wi-Fi) is dropped after this long.
+    private static let idleTimeout: TimeInterval = 60
 
     init(connection: NWConnection, server: HTTPServer) {
         self.connection = connection
@@ -133,11 +136,20 @@ private final class HTTPConnection {
         }
         connection.start(queue: queue)
         receive()
+        watchForStall()
+    }
+
+    private func watchForStall() {
+        queue.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, !self.closed else { return }
+            if Date().timeIntervalSince(self.lastData) > Self.idleTimeout { self.close() } else { self.watchForStall() }
+        }
     }
 
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, isComplete, error in
             guard let self, !self.responded, !self.closed else { return }
+            self.lastData = Date()
             if let data, !data.isEmpty { self.consume(data) }
             if self.responded || self.closed { return }
             if error != nil || isComplete { self.close(); return }

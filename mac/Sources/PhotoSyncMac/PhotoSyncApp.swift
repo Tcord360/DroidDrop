@@ -101,6 +101,13 @@ private let numberFormat: NumberFormatter = {
 
 func formatCount(_ n: Int) -> String { numberFormat.string(from: NSNumber(value: n)) ?? "\(n)" }
 
+func formatBytes(_ bytes: Int64) -> String {
+    let f = ByteCountFormatter()
+    f.countStyle = .file
+    f.allowsNonnumericFormatting = false // "0 KB", not "Zero KB"
+    return f.string(fromByteCount: bytes)
+}
+
 func relativeTime(_ date: Date, now: Date = Date()) -> String {
     let s = now.timeIntervalSince(date)
     if s < 60 { return "just now" }
@@ -214,7 +221,7 @@ struct MenuView: View {
                     miniStat("Waiting", formatCount(model.counts.pending), symbol: "clock")
                     miniStat("Failed", formatCount(model.counts.failed), symbol: "exclamationmark.triangle",
                              warn: model.counts.failed > 0)
-                    miniStat("In inbox", ByteCountFormatter.string(fromByteCount: model.onMacBytes, countStyle: .file),
+                    miniStat("In inbox", formatBytes(model.onMacBytes),
                              symbol: "internaldrive")
                         .help("\(formatCount(model.onMacCount)) received files still in the inbox folder on this Mac")
                 }
@@ -310,8 +317,8 @@ struct MenuView: View {
     }
 
     private var pairHint: String {
-        if let port = model.port, let ip = model.addresses.first { return "Code for the app · or \(ip):\(port)" }
-        return "Enter this code in the app"
+        guard let port = model.port, let ip = model.addresses.first else { return "Enter this code in the app" }
+        return port == SyncService.preferredPort ? "or use \(ip)" : "or use \(ip):\(port)"
     }
 
     private var formattedCode: String {
@@ -387,8 +394,7 @@ struct MenuView: View {
                 .buttonStyle(.borderedProminent)
                 .help("Install version 1.0.\(build). Settings, phones and photos are kept.")
             } else if case let .working(message) = model.update {
-                ProgressView().controlSize(.small)
-                Text(message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                ProgressView().controlSize(.small).help(message)
             }
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }

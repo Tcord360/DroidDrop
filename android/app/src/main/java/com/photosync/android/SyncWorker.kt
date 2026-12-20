@@ -31,6 +31,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val KEY_STAGE = "stage"
         const val KEY_WAKE_WINDOW = "wakeWindow"
         private const val CHANNEL = "sync"
+        /** Only one sync at a time, whether manual, automatic or for a Mac wake-up. */
+        private val running = java.util.concurrent.atomic.AtomicBoolean(false)
         private const val NOTIF_ID = 42
 
         private fun constraints(prefs: Prefs) = Constraints.Builder()
@@ -75,6 +77,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!prefs.isPaired) return@withContext Result.success()
+        if (!running.compareAndSet(false, true)) return@withContext Result.success() // another sync is on it
         try {
             val summary = runSync()
             prefs.lastResult = summary
@@ -88,6 +91,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             WakeWindowScheduler.schedule(applicationContext)
             // Periodic work just tries again next time; a manual sync gives up.
             Result.failure()
+        } finally {
+            running.set(false)
         }
     }
 
