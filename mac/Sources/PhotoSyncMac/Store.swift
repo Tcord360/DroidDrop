@@ -151,11 +151,33 @@ final class Store: @unchecked Sendable {
 
     // MARK: Entries
 
+    /// The phone's own key (folder/name|size), without the "<device id>/" prefix.
+    private static func rawKey(_ fullKey: String) -> Substring {
+        guard let slash = fullKey.firstIndex(of: "/") else { return Substring(fullKey) }
+        return fullKey[fullKey.index(after: slash)...]
+    }
+
+    /// Keys the Mac has from no pairing at all. A photo received under an earlier pairing
+    /// (a reinstall, or "Start fresh") counts as received, so it's never imported twice.
     func missing(_ keys: [String], deviceId: String) -> [String] {
-        locked { keys.filter { entries["\(deviceId)/\($0)"] == nil } }
+        locked {
+            let known = Set(entries.keys.map { Store.rawKey($0) })
+            return keys.filter { !known.contains(Substring($0)) }
+        }
+    }
+
+    /// An existing entry for this photo under any pairing.
+    func entry(anyDeviceFor key: String) -> (key: String, entry: Entry)? {
+        locked {
+            entries.first { Store.rawKey($0.key) == Substring(key) }.map { (key: $0.key, entry: $0.value) }
+        }
     }
 
     func entry(_ key: String) -> Entry? { locked { entries[key] } }
+
+    func remove(_ key: String) {
+        locked { entries[key] = nil; saveEntries() }
+    }
 
     func put(_ key: String, _ entry: Entry) {
         locked { entries[key] = entry; saveEntries() }

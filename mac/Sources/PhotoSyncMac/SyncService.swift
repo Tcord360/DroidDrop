@@ -154,10 +154,11 @@ final class SyncService: @unchecked Sendable {
         let taken = Double(r.header("x-date-taken") ?? "").flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
         let fullKey = "\(device.id)/\(key)"
 
-        if let existing = store.entry(fullKey) {
-            if existing.state != .failed { return .json(["ok": true, "duplicate": true]) }
+        if let found = store.entry(anyDeviceFor: key) {
+            if found.entry.state != .failed { return .json(["ok": true, "duplicate": true]) }
             // Re-sent after a failed import: replace the old copy.
-            try? FileManager.default.removeItem(atPath: existing.filePath)
+            try? FileManager.default.removeItem(atPath: found.entry.filePath)
+            if found.key != fullKey { store.remove(found.key) }
         }
 
         let fm = FileManager.default
