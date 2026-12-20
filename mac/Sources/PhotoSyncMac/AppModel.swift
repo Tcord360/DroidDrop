@@ -46,6 +46,8 @@ final class AppModel: ObservableObject {
     @Published var activity: [String] = []
     @Published var isImporting = false
     @Published var photosDenied = false
+    @Published var albums: [String] = []
+    @Published var albumsLoaded = false
     @Published var update: UpdateState = .idle
     @Published var onMacCount = 0
     @Published var onMacBytes: Int64 = 0
@@ -124,6 +126,36 @@ final class AppModel: ObservableObject {
         refresh()
         startImports() // anything left over from last time
         Task { await checkForUpdates(silent: true) }
+    }
+
+    // MARK: Albums
+
+    /// Loads the album list from Photos. Asks for access only when `ask` is true.
+    func loadAlbums(ask: Bool = false) async {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status != .authorized && status.rawValue != 4 {
+            guard ask, await PhotosImporter.requestAccess(.readWrite) else { return }
+        }
+        albums = PhotosImporter.albumNames()
+        albumsLoaded = true
+    }
+
+    func createAlbum() {
+        let alert = NSAlert()
+        alert.messageText = "New album"
+        alert.informativeText = "Received photos will be added to this album. It's created in Photos with the next photo."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "Album name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Use Album")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        if !albums.contains(name) { albums.append(name) }
+        albumName = name
     }
 
     // MARK: Receive while asleep

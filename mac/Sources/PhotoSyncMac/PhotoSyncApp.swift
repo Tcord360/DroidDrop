@@ -35,7 +35,10 @@ struct MenuView: View {
         }
         .padding(16)
         .frame(width: 380)
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.refresh()
+            Task { await model.loadAlbums() }
+        }
     }
 
     // MARK: Sections
@@ -148,10 +151,24 @@ struct MenuView: View {
 
             Group {
                 HStack {
-                    Text("Album")
-                    TextField("No album", text: $model.albumName)
-                        .textFieldStyle(.roundedBorder)
+                    Picker("Album", selection: $model.albumName) {
+                        Text("None (library only)").tag("")
+                        Divider()
+                        ForEach(albumChoices, id: \.self) { Text($0).tag($0) }
+                    }
+                    Button { model.createAlbum() } label: { Image(systemName: "plus") }
+                        .help("New album")
+                    if !model.albumsLoaded {
+                        Button { Task { await model.loadAlbums(ask: true) } } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .help("Load your albums from Photos")
+                    }
                 }
+                Text(model.albumName.isEmpty
+                     ? "Received photos go into your library only."
+                     : "Received photos go into your library and the album “\(model.albumName)”.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("After adding", selection: $model.cleanup) {
                     ForEach(CleanupMode.allCases) { Text($0.label).tag($0) }
                 }
@@ -177,6 +194,13 @@ struct MenuView: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// Albums from Photos, plus the chosen one even if Photos hasn't created it yet.
+    private var albumChoices: [String] {
+        var names = model.albums
+        if !model.albumName.isEmpty && !names.contains(model.albumName) { names.insert(model.albumName, at: 0) }
+        return names
     }
 
     private var sleepSection: some View {

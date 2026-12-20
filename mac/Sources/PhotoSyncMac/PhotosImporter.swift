@@ -15,6 +15,18 @@ enum PhotosImporter {
         return status == .authorized || status.rawValue == 4
     }
 
+    /// Names of your own albums in Photos (these sync with iCloud Photos, so they're all
+    /// listed even if the photos in them aren't downloaded). Shared albums are left out:
+    /// apps aren't allowed to add to those.
+    static func albumNames() -> [String] {
+        let result = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        var names = Set<String>()
+        result.enumerateObjects { collection, _, _ in
+            if let title = collection.localizedTitle, !title.isEmpty { names.insert(title) }
+        }
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// Finds the album with this name, creating it if needed.
     static func album(named name: String) async throws -> PHAssetCollection? {
         let options = PHFetchOptions()
