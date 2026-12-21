@@ -15,7 +15,7 @@ MainActor.assumeIsolated {
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder)
     link.onLog = { text, _, isError in print(isError ? "ERROR" : "LOG", text) }
 
-    func run(_ line: String) {
+    @MainActor func run(_ line: String) {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         switch parts.first {
         case "invite": link.server!.invite(phoneID: parts[1], deviceID: "device")
