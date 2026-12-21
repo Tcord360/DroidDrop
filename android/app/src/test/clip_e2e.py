@@ -28,13 +28,14 @@ def wait(what, check, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
         r = check()
-        if r: return r
+        if r is not None and r is not False and r != []: return r  # (an XML element can be falsy)
         time.sleep(0.5)
     fail("waiting for " + what)
 
 
 def nodes():
-    adb("uiautomator", "dump", "/sdcard/ui.xml")
+    # All windows: the bar with Copy and Paste is one of its own.
+    adb("uiautomator", "dump", "--windows", "/sdcard/ui.xml")
     try: return list(ET.fromstring(adb("cat", "/sdcard/ui.xml")).iter("node"))
     except ET.ParseError: return []
 
@@ -127,7 +128,7 @@ def copy_word(word):
     x, y = center(find(word, "android.widget.EditText"))
     left = int(re.findall(r"\d+", find(word, "android.widget.EditText").get("bounds"))[0])
     adb("input", "swipe", str(left + 60), str(y), str(left + 60), str(y), "900")  # long press
-    n = wait("the Copy button", lambda: find("Copy"))
+    n = wait("the Copy button", lambda: next((n for n in nodes() if "Copy" in (n.get("text"), n.get("content-desc"))), None))
     time.sleep(3)  # reading the screen pauses accessibility services; let them come back
     shot("5-copy-" + word)
     adb("input", "tap", *map(str, center(n)))
