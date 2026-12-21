@@ -124,8 +124,12 @@ search_field()
 post("/text", b"fromthemac")
 wait("the phone's ack", lambda: mac()["acks"])
 time.sleep(1)
-adb("input", "keyevent", "279")  # paste
-wait("the Mac's text to be pasted", lambda: find("fromthemac") is not None)
+for _ in range(4):
+    adb("input", "keyevent", "279")  # paste
+    time.sleep(1)
+    if find("fromthemac", "android.widget.EditText") is not None: break
+    search_field()  # a freshly started emulator can close Settings search by itself
+else: fail("the Mac's text couldn't be pasted")
 shot("4-pasted")
 print("ok  text from the Mac can be pasted in another app")
 
