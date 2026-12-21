@@ -52,17 +52,6 @@ jobs:
       - name: Stand-in Mac log
         if: always()
         run: cat mac.log
-      - name: TEMP show pictures
-        if: always()
-        run: |
-          pip -q install pillow; python3 - <<'P'
-          import glob,base64,io
-          from PIL import Image
-          for f in sorted(glob.glob('screens-clip/*.png')):
-              try: im=Image.open(f).convert('RGB')
-              except Exception as e: print(f,e); continue
-              im.thumbnail((420,900)); b=io.BytesIO(); im.save(b,'JPEG',quality=60); print('IMG',f.split('/')[-1],base64.b64encode(b.getvalue()).decode())
-          P
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-clip-${{ matrix.api }}", path: screens-clip, if-no-files-found: ignore }

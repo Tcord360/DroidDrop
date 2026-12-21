@@ -21,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>MacDroid</string>
-    <key>CFBundleDisplayName</key><string>MacDroid</string>
+    <key>CFBundleName</key><string>DroidDrop</string>
+    <key>CFBundleDisplayName</key><string>DroidDrop</string>
     <key>CFBundleIdentifier</key><string>com.photosync.mac</string>
     <key>CFBundleExecutable</key><string>PhotoSync</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -32,11 +32,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>MacDroid adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
+    <string>DroidDrop adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>MacDroid puts photos from your Android phone into an album in Photos.</string>
+    <string>DroidDrop puts photos from your Android phone into an album in Photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>MacDroid receives photos from your Android phone over your local network.</string>
+    <string>DroidDrop receives photos from your Android phone over your local network.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string></array>
 </dict>

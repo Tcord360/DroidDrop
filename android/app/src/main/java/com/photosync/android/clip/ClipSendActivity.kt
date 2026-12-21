@@ -29,7 +29,7 @@ class ClipSendActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = ClipPrefs(this)
         if (!prefs.isPaired || !prefs.enabled) {
-            done("Set up Clipboard sync in MacDroid first")
+            done("Set up Clipboard sync in DroidDrop first")
             startActivity(Intent(this, MainActivity::class.java))
             return
         }

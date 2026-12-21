@@ -7,7 +7,7 @@ package com.photosync.android
  *   20261221_091500_001.jpg, 20261221_091500_002.jpg, 20261221_091500_003_COVER.jpg, ...
  *
  * With "send only the best shot" on, only the cover goes to the Mac (or the first frame
- * if no cover is marked). Other frames can still be sent from Gallery › Share › MacDroid.
+ * if no cover is marked). Other frames can still be sent from Gallery › Share › DroidDrop.
  */
 enum class BurstMode(val label: String, val description: String) {
     BEST("Best shot only", "The shot your phone picked. Share others with Send to Mac."),

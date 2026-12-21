@@ -71,7 +71,7 @@ private fun Connected(prefs: ClipPrefs, onForget: () -> Unit) {
     Text("Phone to Mac")
     if (automatic) Small("What you copy here goes to your Mac by itself.")
     else {
-        Small("Android doesn't let apps see what you copy in the background. Turn on MacDroid under Accessibility and it goes by itself. " +
+        Small("Android doesn't let apps see what you copy in the background. Turn on DroidDrop under Accessibility and it goes by itself. " +
             "Without that, use \"Send to Mac\" in the menu of selected text, or the \"Send clipboard\" tile in Quick Settings.")
         Button(onClick = { explain = true }) { Text("Send automatically") }
     }
@@ -82,7 +82,7 @@ private fun Connected(prefs: ClipPrefs, onForget: () -> Unit) {
         title = { Text("Send automatically") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"MacDroid: send what I copy\" and turn it on.")
+                Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"DroidDrop: send what I copy\" and turn it on.")
                 Text("It only looks for copy buttons and \"copied\" messages, and then sends the clipboard to your own Mac.")
                 Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
             }
