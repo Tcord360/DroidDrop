@@ -86,7 +86,10 @@ class CopyWatcherService : AccessibilityService() {
         if (window != null) return
         val view = object : View(this) {
             override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-                if (hasWindowFocus) { send(); closeWindow() }
+                if (!hasWindowFocus) return
+                send()
+                // Not right here: Android still uses the window after this and would crash.
+                main.post { closeWindow() }
             }
         }
         val params = WindowManager.LayoutParams(
