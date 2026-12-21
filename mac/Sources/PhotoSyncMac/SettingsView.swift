@@ -28,7 +28,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            ForEach(SettingsTab.allCases) { t in
+            ForEach(SettingsTab.allCases.filter { !(AppDefaults.embedded && $0 == .updates) }) { t in
                 SettingsPage(tab: t)
                     .tabItem { Label(t.title, systemImage: t.symbol) }
                     .tag(t)
@@ -60,8 +60,10 @@ struct SettingsPage: View {
     // MARK: General
 
     @ViewBuilder private var general: some View {
-        Section {
-            Toggle("Open PhotoSync at login", isOn: $model.launchAtLogin)
+        if !AppDefaults.embedded {
+            Section {
+                Toggle("Open PhotoSync at login", isOn: $model.launchAtLogin)
+            }
         }
         Section {
             LabeledContent("Inbox folder") {

@@ -87,3 +87,11 @@ Both apps have an update button: in the Mac menu bar at the bottom, and on Andro
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.
+
+## MacMod's plug-in
+
+The Mac app is also one of the tools in [MacMod's](https://github.com/Tcord360/MacMods).
+Every push to `main` builds the plug-in (`macmod/build_module.sh`) and publishes it to the `macmod`
+release; MacMod's update button installs it from there, without updating MacMod's itself.
+The plug-in and the app share their settings, paired phones and history, so the Android app
+works with either one without pairing again (run only one of them at a time).

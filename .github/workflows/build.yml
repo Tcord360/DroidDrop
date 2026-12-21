@@ -3,6 +3,7 @@ name: Build apps
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -80,6 +81,31 @@ jobs:
           xcrun notarytool submit PhotoSync-mac.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
           xcrun stapler staple PhotoSync-mac.dmg
 
+      # MacMod's plug-in: the same app as a module of MacMod's (github.com/Tcord360/MacMods).
+      # MacMod's update button reads module.json from the "macmod" release.
+      - name: Build MacMod's plug-in
+        run: |
+          chmod +x macmod/build_module.sh
+          BUILD_NUMBER=$((100 + RUN)) ./macmod/build_module.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macmod-plugin
+          path: |
+            build/macmod/*.macmod.zip
+            build/macmod/module.json
+
+      - name: Publish MacMod's plug-in to the "macmod" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete macmod --repo "${{ github.repository }}" --yes --cleanup-tag || true
+          gh release create macmod build/macmod/*.macmod.zip build/macmod/module.json \
+            --repo "${{ github.repository }}" --latest=false \
+            --title "MacMod's plug-in (build $((100 + RUN)))" \
+            --notes "The MacMod's plug-in version of this app, built from ${GITHUB_SHA::7}. MacMod's installs it by itself from its update button."
+
       - uses: actions/upload-artifact@v4
         with:
           name: mac
@@ -113,6 +139,7 @@ jobs:
 
   release:
     needs: [mac, android]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
