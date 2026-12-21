@@ -71,7 +71,17 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(ModMenu.item("Show DropDroid Panel…", target: self, action: #selector(showPanel)))
+        for phone in model?.link.phones ?? [] {
+            let item = ModMenu.item("Send Files to \(phone.name)…", target: self, action: #selector(sendFiles))
+            item.representedObject = phone.id
+            menu.addItem(item)
+        }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
+    }
+
+    @objc private func sendFiles(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        link.showSendWindow(for: phone)
     }
 
     @objc private func openInbox() { model?.openInbox() }

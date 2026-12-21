@@ -1,0 +1,238 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The menu's section for connected phones: battery, ringing and sending files.
+struct LinkSection: View {
+    @ObservedObject var link: LinkModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(text: "Connected phone")
+            Card {
+                if link.phones.isEmpty {
+                    CardRow(symbol: "bell.badge", tint: .secondary, title: "Get your phone's notifications",
+                            subtitle: "Tap Connect in DropDroid on the phone")
+                        .help("Also sends files both ways and rings your phone when you can't find it")
+                }
+                ForEach(Array(link.phones.enumerated()), id: \.element.id) { index, phone in
+                    if index > 0 { Divider().padding(.leading, 46) }
+                    row(phone)
+                    ForEach(link.activeTransfers(phone.id).prefix(3)) { transferRow($0) }
+                }
+                if link.notificationsDenied && link.showNotifications && !link.phones.isEmpty {
+                    Divider().padding(.leading, 46)
+                    CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Notifications are off",
+                            subtitle: "Allow them in System Settings") {
+                        Button("Open…") { link.openNotificationSettings() }.glassButton().controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ phone: LinkedPhone) -> some View {
+        let online = link.online.contains(phone.id)
+        let ringing = link.ringing.contains(phone.id)
+        return CardRow(symbol: batterySymbol(phone), tint: online ? .green : .secondary, title: phone.name, subtitle: subtitle(phone)) {
+            HStack(spacing: 6) {
+                Button { link.toggleRinging(phone) } label: {
+                    Image(systemName: ringing ? "bell.slash.fill" : "bell.and.waves.left.and.right").frame(width: 18, height: 16)
+                }
+                .disabled(!online)
+                .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
+                .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
+                Button { link.showSendWindow(for: phone) } label: {
+                    Image(systemName: "paperplane").frame(width: 18, height: 16)
+                }
+                .help("Send files to \(phone.name)")
+                .accessibilityLabel("Send files")
+            }
+            .glassButton()
+            .controlSize(.small)
+        }
+    }
+
+    private func subtitle(_ phone: LinkedPhone) -> String {
+        guard link.online.contains(phone.id) else { return "Not connected right now" }
+        if link.ringing.contains(phone.id) { return "Ringing…" }
+        guard let b = link.battery[phone.id] else { return "Connected" }
+        return "\(b.percent)%\(b.charging ? " · charging" : "")"
+    }
+
+    private func batterySymbol(_ phone: LinkedPhone) -> String {
+        guard link.online.contains(phone.id), let b = link.battery[phone.id] else { return "iphone" }
+        if b.charging { return "battery.100.bolt" }
+        switch b.percent {
+        case ..<13: return "battery.0"
+        case ..<38: return "battery.25"
+        case ..<63: return "battery.50"
+        case ..<88: return "battery.75"
+        default: return "battery.100"
+        }
+    }
+
+    private func transferRow(_ t: LinkTransfer) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: t.toPhone ? "arrow.up" : "arrow.down").font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(t.name).font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 6)
+            if t.state == .waiting {
+                Text("Waiting").font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
+                ProgressView(value: t.size > 0 ? min(1, Double(t.moved) / Double(t.size)) : 0).frame(width: 70)
+            }
+        }
+        .padding(.leading, 46).padding(.trailing, 12).padding(.bottom, 8)
+    }
+}
+
+/// The settings tab for connected phones.
+struct LinkSettings: View {
+    @ObservedObject var link: LinkModel
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $link.showNotifications) {
+                Text("Show the phone's notifications")
+                Text("Closing one here also clears it on the phone. Messages have a Reply button.")
+            }
+            if link.notificationsDenied && link.showNotifications {
+                HStack {
+                    Label("macOS doesn't allow them yet", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Spacer()
+                    Button("Open System Settings…") { link.openNotificationSettings() }
+                }
+            }
+            ForEach(link.mutedApps) { app in
+                LabeledContent("\(app.name) is muted") { Button("Unmute") { link.unmute(app) } }
+            }
+        } footer: {
+            FooterText("To mute an app, choose Mute This App from the options on one of its notifications.")
+        }
+        Section("Connected phones") {
+            if link.phones.isEmpty {
+                Text("In DropDroid on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
+            }
+            ForEach(link.phones) { phone in
+                LabeledContent {
+                    Button("Send Files…") { link.showSendWindow(for: phone) }
+                    Button("Disconnect") { link.disconnect(phone) }
+                } label: {
+                    Text(phone.name)
+                    Text(link.online.contains(phone.id) ? "Connected" : "Not connected right now")
+                }
+            }
+        }
+        Section {
+            Label {
+                Text("Files from the phone go to your **Downloads** folder: share them from any app and choose **Mac Downloads**.")
+            } icon: {
+                Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
+            }
+            .font(.callout)
+        }
+    }
+}
+
+// MARK: - Windows
+
+/// The small windows this feature needs. They float, so they stay visible while you use Finder.
+@MainActor
+final class LinkPanels {
+    private var code: NSPanel?
+    private var drop: NSPanel?
+
+    func showCode(_ request: LinkRequest, answer: @escaping (Bool) -> Void) {
+        closeCode()
+        code = show(CodeView(request: request) { [weak self] accept in
+            answer(accept)
+            self?.closeCode()
+        }, title: "Connect Phone", closable: false)
+    }
+
+    func closeCode() { code?.close(); code = nil }
+
+    func showDrop(phone: LinkedPhone, link: LinkModel) {
+        drop?.close()
+        drop = show(DropView(link: link, phone: phone), title: "Send to \(phone.name)", closable: true)
+    }
+
+    private func show<V: View>(_ view: V, title: String, closable: Bool) -> NSPanel {
+        let host = NSHostingController(rootView: view)
+        let panel = NSPanel(contentViewController: host)
+        panel.styleMask = closable ? [.titled, .closable] : [.titled]
+        panel.title = title
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.setContentSize(host.view.fittingSize)
+        panel.center()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        return panel
+    }
+}
+
+struct CodeView: View {
+    let request: LinkRequest
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Does \(request.name) show this code?").font(.headline)
+            Text("\(request.code.prefix(3)) \(request.code.suffix(3))")
+                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+            Text("If you didn't just tap Connect on your phone, choose No.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Button("No") { answer(false) }.keyboardShortcut(.cancelAction)
+                Button("Yes, Same Code") { answer(true) }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(22)
+        .frame(width: 340)
+    }
+}
+
+struct DropView: View {
+    @ObservedObject var link: LinkModel
+    let phone: LinkedPhone
+    @State private var targeted = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "arrow.down.doc").font(.system(size: 28)).foregroundStyle(targeted ? Color.accentColor : .secondary)
+            Text("Drop files here").font(.headline)
+            Text(status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Choose Files…") { link.chooseFiles(for: phone) }
+        }
+        .frame(width: 280, height: 170)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(targeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+        .padding(14)
+        .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in
+                        message = link.send([url], to: phone) == 0 ? "Folders can't be sent. Compress it first." : nil
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    private var status: String {
+        if let message { return message }
+        let active = link.activeTransfers(phone.id).filter(\.toPhone)
+        if let now = active.first(where: { $0.state == .moving }) { return "Sending \(now.name)…" }
+        if !link.online.contains(phone.id) {
+            return active.isEmpty ? "The phone isn't connected. Files go as soon as it is." : "\(active.count) waiting for the phone"
+        }
+        return "They go to Download › DropDroid on the phone."
+    }
+}

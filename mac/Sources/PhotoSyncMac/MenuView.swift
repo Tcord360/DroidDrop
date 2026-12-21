@@ -103,6 +103,7 @@ struct MenuView: View {
                 statusCard
                 if model.photosDenied && model.importToPhotos { photosWarning }
                 phonesSection
+                if !model.devices.isEmpty { LinkSection(link: model.link) }
                 sleepCard
                 if !model.activity.isEmpty { activitySection }
             }
@@ -117,6 +118,7 @@ struct MenuView: View {
         .onAppear {
             guard !model.isPreview else { return }
             model.refresh(scanDisk: true)
+            model.link.recheckNotifications()
             Task { await model.loadAlbums() }
         }
     }

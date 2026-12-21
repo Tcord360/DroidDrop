@@ -90,6 +90,7 @@ extension AppModel {
             devices = [PairedDevice(id: "1", name: "samsung SM-S721B", token: "t", pairedAt: now.addingTimeInterval(-86400 * 3),
                                     settings: "{}", lastAddress: "192.168.1.50", lastSeen: now.addingTimeInterval(-240))]
         }
+        if scenario != .fresh { link.loadPreviewData(busy: scenario == .busy) }
         switch scenario {
         case .idle:
             counts = Store.Counts(total: 5640, pending: 0, imported: 5640, failed: 0, removable: 0)

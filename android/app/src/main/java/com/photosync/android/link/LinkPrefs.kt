@@ -1,0 +1,37 @@
+package com.photosync.android.link
+
+import android.content.Context
+import android.os.Build
+import com.photosync.android.clip.PairedMac
+import java.util.Base64
+import java.util.UUID
+
+/** Settings of the encrypted connection to DropDroid on the Mac. Not backed up to the Mac: this has the key. */
+class LinkPrefs(context: Context) {
+    private val sp = context.getSharedPreferences("link", Context.MODE_PRIVATE)
+
+    val phoneId: String
+        get() = sp.getString("phoneId", null) ?: UUID.randomUUID().toString().also { sp.edit().putString("phoneId", it).commit() }
+    val phoneName: String
+        get() = "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}".trim()
+
+    val macName: String get() = sp.getString("macName", null) ?: "your Mac"
+    val port: Int get() = sp.getInt("port", 8768)
+    val key: ByteArray? get() = sp.getString("key", null)?.let { Base64.getDecoder().decode(it) }
+    val isPaired: Boolean get() = sp.contains("key")
+
+    var enabled: Boolean
+        get() = sp.getBoolean("enabled", true)
+        set(v) = sp.edit().putBoolean("enabled", v).apply()
+    var sendNotifications: Boolean
+        get() = sp.getBoolean("sendNotifications", true)
+        set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
+
+    fun savePairing(mac: PairedMac, port: Int) = sp.edit()
+        .putString("macName", mac.name).putInt("port", port)
+        .putString("key", Base64.getEncoder().encodeToString(mac.key)).putBoolean("enabled", true).apply()
+
+    fun savePort(port: Int) = sp.edit().putInt("port", port).apply()
+
+    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").apply()
+}

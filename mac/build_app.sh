@@ -36,7 +36,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSPhotoLibraryUsageDescription</key>
     <string>DropDroid puts photos from your Android phone into an album in Photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DropDroid receives photos from your Android phone over your local network.</string>
+    <string>DropDroid connects to your Android phone over your local network, for photos, notifications and files.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>DropDroid saves the files you send from your phone in Downloads.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string></array>
 </dict>

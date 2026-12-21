@@ -5,6 +5,8 @@ import Foundation
 ///   GET  /ping                      → {"app":"PhotoSync","name":…}
 ///   POST /pair   {"code","deviceName"} → {"token","name"}
 ///   POST /check  {"keys":[…]}       → {"missing":[…]}           (needs X-PhotoSync-Token)
+///   POST /link   {"id"}             → {"port"}                  (needs X-PhotoSync-Token; lets
+///        the phone with this id pair for the encrypted connection, see LinkServer)
 ///   PUT  /upload  raw file body     → {"ok":true}                (needs X-PhotoSync-Token,
 ///        headers X-Key, X-Filename (URL-encoded), X-Mime, X-Date-Taken (epoch ms))
 final class SyncService: @unchecked Sendable {
@@ -24,10 +26,12 @@ final class SyncService: @unchecked Sendable {
     let macName: String
     var onEvent: (@Sendable (Event) -> Void)?
     private var server: HTTPServer?
+    private let link: LinkServer?
 
-    init(store: Store, macName: String) {
+    init(store: Store, macName: String, link: LinkServer? = nil) {
         self.store = store
         self.macName = macName
+        self.link = link
     }
 
     func start(port: UInt16 = SyncService.preferredPort) {
@@ -46,7 +50,7 @@ final class SyncService: @unchecked Sendable {
     private func gate(_ method: String, _ path: String, _ headers: [String: String]) -> HTTPResponse? {
         let allowed: [String: Set<String>] = [
             "/ping": ["GET"], "/pair": ["POST"], "/check": ["POST"], "/upload": ["PUT", "POST"],
-            "/settings": ["POST"], "/restore": ["POST"], "/done": ["POST"],
+            "/settings": ["POST"], "/restore": ["POST"], "/done": ["POST"], "/link": ["POST"],
         ]
         guard let methods = allowed[path] else { return .error("Not found", status: 404) }
         guard methods.contains(method) else { return .error("Method not allowed", status: 405) }
@@ -71,12 +75,14 @@ final class SyncService: @unchecked Sendable {
                                      "requirePhoneCharging": s.requirePhoneCharging,
                                      "phoneMinBattery": s.phoneMinBattery]
             }
+            if let port = link?.port { info["link"] = Int(port) }
             return .json(info)
         case "/pair": return pair(r)
         case "/check": return check(r)
         case "/upload": return upload(r)
         case "/settings": return saveSettings(r)
         case "/restore": return restore(r)
+        case "/link": return openLink(r)
         case "/done":
             onEvent?(.phoneDone)
             return .json(["ok": true])
@@ -121,6 +127,19 @@ final class SyncService: @unchecked Sendable {
         }
         store.saveSettings(json, deviceId: device.id)
         return .json(["ok": true])
+    }
+
+    private func openLink(_ r: HTTPRequest) -> HTTPResponse {
+        guard let device = store.device(forToken: r.header(Self.tokenHeader)) else {
+            return .error("Not paired", status: 401)
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any],
+              let id = json["id"] as? String, !id.isEmpty, id.count <= 64 else {
+            return .error("Bad request", status: 400)
+        }
+        guard let link, let port = link.port else { return .error("Not ready yet, try again in a moment", status: 503) }
+        link.invite(phoneID: id, deviceID: device.id)
+        return .json(["port": Int(port)])
     }
 
     private func restore(_ r: HTTPRequest) -> HTTPResponse {

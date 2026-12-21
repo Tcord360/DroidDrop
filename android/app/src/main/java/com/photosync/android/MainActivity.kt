@@ -29,6 +29,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.photosync.android.clip.ClipCard
 import com.photosync.android.clip.ClipSyncService
+import com.photosync.android.link.LinkCard
+import com.photosync.android.link.LinkService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SyncWorker.armInstant(this) // make sure the new-photo watcher is running
         ClipSyncService.startIfOn(this)
+        LinkService.startIfOn(this)
         setContent {
             MaterialTheme(colorScheme = if (isSystemDark()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) { App() }
@@ -147,7 +150,7 @@ private fun App() {
         key(refresh) {
             if (prefs.isPaired) PairedCard(prefs, onForget = {
                 WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.NOW)
-                prefs.forgetMac(); SyncWorker.schedule(context); refresh++
+                prefs.forgetMac(); LinkService.forget(context); SyncWorker.schedule(context); refresh++
             }) else PairingCard(prefs, onPaired = {
                 SyncWorker.schedule(context); refresh++
             })
@@ -205,6 +208,8 @@ private fun App() {
 
             // ---- Options ----
             key(refresh) { OptionsCard(prefs) }
+
+            key(refresh) { LinkCard(prefs) }
         }
 
         // Works on its own: the Mac side is the Clipboard Sync tool in MacMod's.
