@@ -70,16 +70,25 @@ def tap(text, scroll=False):
 
 def search_field(text=None):
     """Android's Settings search, with an empty text field in focus."""
-    adb("am", "force-stop", "com.google.android.settings.intelligence")
-    adb("am", "start", "-W", "-a", "android.settings.APP_SEARCH_SETTINGS")
-    wait("a text field", lambda: find(cls="android.widget.EditText") is not None)
-    adb("input", "tap", *map(str, center(find(cls="android.widget.EditText"))))
+    for _ in range(3):
+        adb("am", "force-stop", "com.google.android.settings.intelligence")
+        adb("am", "start", "-W", "-a", "android.settings.APP_SEARCH_SETTINGS")
+        time.sleep(3)  # the first time, it can still close or redraw itself
+        n = find(cls="android.widget.EditText")
+        if n is None: continue
+        adb("input", "tap", *map(str, center(n)))
+        time.sleep(1)
+        if find(cls="android.widget.EditText") is not None: break
+    else: fail("no text field in Settings search")
     if text: type_text(text)
     time.sleep(1)
 
 
 def sent(text): return any(c["text"] == text for c in mac()["clips"])
 
+
+# A slow emulator's launcher can stop responding; that message would cover the app.
+adb("settings", "put", "global", "hide_error_dialogs", "1")
 
 # ---- Pair ----
 adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
