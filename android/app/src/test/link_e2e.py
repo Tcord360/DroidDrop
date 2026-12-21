@@ -51,14 +51,15 @@ def tap_node(n):
     adb(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
 
 
-def find(text):
+def find(text, exact=False):
+    """An exact match if there is one, otherwise (unless `exact`) the first that contains the text."""
     all = nodes()
-    return next(iter([n for n in all if n.get("text") == text] or [n for n in all if text in (n.get("text") or "")]), None)
+    return next(iter([n for n in all if n.get("text") == text] or [n for n in all if not exact and text in (n.get("text") or "")]), None)
 
 
-def tap(text, scroll=False):
+def tap(text, scroll=False, exact=False):
     for _ in range(14):
-        n = find(text)
+        n = find(text, exact)
         if n is not None: return tap_node(n)
         if scroll: adb("input swipe 500 1600 500 1000 300")
         time.sleep(0.7)
@@ -82,11 +83,11 @@ open_app()
 tap("Enter IP address", scroll=True)
 type_in("Mac IP", "10.0.2.2")
 adb("input keyevent KEYCODE_BACK")
-tap("Continue", scroll=True)
+tap("Continue", scroll=True, exact=True)
 type_in("Pairing code", "123456")
-tap("Pair")
+tap("Pair", exact=True)
 wait("photo pairing", lambda: find("Sync now") is not None)
-tap("Connect", scroll=True)
+tap("Connect", scroll=True, exact=True)
 wait("the code", lambda: find("Does Test Mac show this code?") is not None)
 code = mac()["code"]
 if find(f"{code[:3]} {code[3:]}") is None: fail("the phone shows another code than the Mac")
