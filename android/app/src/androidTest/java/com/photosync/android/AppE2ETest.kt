@@ -161,4 +161,42 @@ class AppE2ETest {
         waitFor("the new photos to arrive without tapping Sync", 60_000) { stats().getInt("uploads") - before >= 2 }
         screenshot("09-instant-sent")
     }
+
+    private fun addNamed(names: List<String>): List<android.net.Uri> = names.mapIndexed { i, name ->
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        val bmp = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, i * 40, 60)) }
+        context.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        uri
+    }
+
+    private fun receivedFiles(): List<String> {
+        val a = stats().getJSONArray("files"); return (0 until a.length()).map { a.getString(it) }
+    }
+
+    @Test fun test5_burstSendsBestShotAndShareSendsMore() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        val names = listOf("20261221_091500_001.jpg", "20261221_091500_002.jpg", "20261221_091500_003_COVER.jpg",
+                           "20261221_091500_004.jpg", "20261221_091500_005.jpg")
+        val uris = addNamed(names)
+        waitFor("the burst to be handled", 90_000) { "20261221_091500_003_COVER.jpg" in receivedFiles() }
+        Thread.sleep(5_000)
+        val burstFiles = receivedFiles().filter { it.startsWith("20261221_091500") }
+        assertEquals("only the best shot of the burst is sent", listOf("20261221_091500_003_COVER.jpg"), burstFiles)
+
+        // Share another frame from the "Gallery".
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setClass(context, ShareActivity::class.java)
+            .setType("image/jpeg")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uris[1])
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        waitFor("the shared frame to arrive", 60_000) { "20261221_091500_002.jpg" in receivedFiles() }
+        assertEquals(listOf("20261221_091500_002.jpg", "20261221_091500_003_COVER.jpg"),
+            receivedFiles().filter { it.startsWith("20261221_091500") })
+        screenshot("10-burst-and-share")
+    }
 }

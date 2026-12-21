@@ -109,8 +109,9 @@ private fun App() {
     val nowInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.NOW).collectAsState(initial = emptyList())
     val periodicInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.PERIODIC).collectAsState(initial = emptyList())
     val instantInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.INSTANT).collectAsState(initial = emptyList())
+    val sharedInfos by wm.getWorkInfosByTagFlow(SharedUploads.TAG).collectAsState(initial = emptyList())
     // Show progress for every kind of sync: manual, every-30-minutes, and new-photo.
-    val running = (nowInfos + periodicInfos + instantInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
+    val running = (nowInfos + periodicInfos + instantInfos + sharedInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
     val queued = nowInfos.any { it.state == WorkInfo.State.ENQUEUED }
     LaunchedEffect(running == null) { refresh++ }
 
@@ -495,6 +496,7 @@ private fun OptionsCard(prefs: Prefs) {
     var auto by remember { mutableStateOf(prefs.autoSync) }
     var recheck by remember { mutableStateOf(false) }
     var instant by remember { mutableStateOf(prefs.instantUpload) }
+    var bursts by remember { mutableStateOf(prefs.burstBestOnly) }
     var delay by remember { mutableIntStateOf(prefs.instantDelaySeconds) }
 
     Card(Modifier.fillMaxWidth()) {
@@ -506,6 +508,11 @@ private fun OptionsCard(prefs: Prefs) {
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
                 camera = it; prefs.cameraOnly = it; prefs.backUpToMac()
             }
+            OptionRow(
+                "Bursts: send only the best shot",
+                "The shot your phone picked. Send others from Gallery › Share › Send to Mac.",
+                bursts,
+            ) { bursts = it; prefs.burstBestOnly = it; prefs.backUpToMac() }
             OptionRow("Only on Wi-Fi", null, wifi) {
                 wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context)
                 SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE); prefs.backUpToMac()

@@ -41,6 +41,11 @@ class Prefs(context: Context) {
     var autoSync: Boolean
         get() = sp.getBoolean("autoSync", true)
         set(v) = sp.edit().putBoolean("autoSync", v).apply()
+    /** Of a Samsung burst, send only the frame the phone picked as best. */
+    var burstBestOnly: Boolean
+        get() = sp.getBoolean("burstBestOnly", true)
+        set(v) = sp.edit().putBoolean("burstBestOnly", v).apply()
+
     /** Send each new photo as soon as it's taken (when the Mac can be reached). */
     var instantUpload: Boolean
         get() = sp.getBoolean("instantUpload", false)
@@ -88,6 +93,7 @@ class Prefs(context: Context) {
         .put("autoSync", autoSync)
         .put("cutoffMs", cutoffMs)
         .put("instantUpload", instantUpload)
+        .put("burstBestOnly", burstBestOnly)
         .put("instantDelay", instantDelaySeconds)
 
     fun applySettings(j: JSONObject) {
@@ -97,6 +103,7 @@ class Prefs(context: Context) {
         if (j.has("autoSync")) autoSync = j.getBoolean("autoSync")
         if (j.has("cutoffMs")) cutoffMs = j.getLong("cutoffMs")
         if (j.has("instantUpload")) instantUpload = j.getBoolean("instantUpload")
+        if (j.has("burstBestOnly")) burstBestOnly = j.getBoolean("burstBestOnly")
         if (j.has("instantDelay")) instantDelaySeconds = j.getInt("instantDelay")
     }
 

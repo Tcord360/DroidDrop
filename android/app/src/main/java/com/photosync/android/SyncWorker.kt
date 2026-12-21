@@ -28,6 +28,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val PERIODIC = "sync-periodic"
         const val INSTANT = "sync-instant"
         const val KEY_INSTANT = "instant"
+        const val KEY_SHARED = "sharedManifest"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_STAGE = "stage"
@@ -109,6 +110,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!prefs.isPaired) return@withContext Result.success()
+        inputData.getString(KEY_SHARED)?.let { return@withContext runShared(java.io.File(it)) }
         val instant = inputData.getBoolean(KEY_INSTANT, false)
         // Watch for the next new photo (queued after this run, so it doesn't interrupt it).
         if (instant) armInstant(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
@@ -143,6 +145,52 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private fun battery() = applicationContext.getSystemService(android.os.BatteryManager::class.java)
+    /** Sends photos shared to PhotoSync. Retries later if the Mac can't be reached. */
+    private suspend fun runShared(manifest: java.io.File): Result {
+        if (!manifest.exists()) return Result.success()
+        if (!running.compareAndSet(false, true)) return Result.retry() // after the current sync
+        try {
+            val items = org.json.JSONArray(manifest.readText())
+            val remaining = org.json.JSONArray()
+            progress("Looking for your Mac…")
+            val client = try { connect() } catch (e: UnauthorizedException) {
+                prefs.lastResult = e.message; return Result.failure()
+            } catch (e: IOException) {
+                prefs.lastResult = "Shared photos wait until the Mac can be reached · ${timeNow()}"
+                return Result.retry()
+            }
+            var sent = 0
+            try {
+                goForeground(0, items.length())
+                for (i in 0 until items.length()) {
+                    val it = items.getJSONObject(i)
+                    val file = java.io.File(it.getString("file"))
+                    if (!file.exists()) continue
+                    progress("Sending ${it.getString("name")}", i, items.length())
+                    try {
+                        file.inputStream().use { input ->
+                            client.upload(it.getString("key"), it.getString("name"), it.getString("mime"),
+                                it.getLong("taken"), file.length(), input) { }
+                        }
+                        prefs.addSynced(listOf(it.getString("key")))
+                        file.delete()
+                        sent++
+                    } catch (e: IOException) {
+                        remaining.put(it)
+                    }
+                }
+            } finally {
+                runCatching { client.done() }
+            }
+            prefs.lastResult = "Sent $sent shared item${if (sent == 1) "" else "s"} · ${timeNow()}"
+            if (remaining.length() > 0) { manifest.writeText(remaining.toString()); return Result.retry() }
+            manifest.delete()
+            return Result.success()
+        } finally {
+            running.set(false)
+        }
+    }
+
     private fun isCharging(): Boolean = battery()?.isCharging == true
     private fun batteryPercent(): Int =
         battery()?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
@@ -172,7 +220,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     private suspend fun syncWith(client: MacClient): String {
         if (stopRequested()) return "Stopped · ${timeNow()}"
         progress("Scanning photo library…")
-        val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs)
+        val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs, prefs.burstBestOnly)
         val synced = prefs.loadSynced()
         val candidates = items.filter { it.key !in synced }
         if (candidates.isEmpty()) return "Up to date · ${timeNow()}"

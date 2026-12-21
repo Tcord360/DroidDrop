@@ -52,7 +52,8 @@ def serve(c):
     tok = h.get("x-photosync-token")
     if p == "/_test/stats":
         with lock:
-            return resp(c, 200, dict(stats, devices=[d["name"] for d in devices.values()], received=len(entries)))
+            return resp(c, 200, dict(stats, devices=[d["name"] for d in devices.values()], received=len(entries),
+                                     files=sorted(fn for _, fn in entries.values())))
     if p not in ("/ping", "/pair") and tok not in devices:
         return resp(c, 401, {"error": "This phone isn't paired with this Mac"})
     body = rest

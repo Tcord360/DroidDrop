@@ -18,7 +18,7 @@ data class MediaItem(
 /** Reads the phone's photo and video library from MediaStore. */
 class MediaScanner(private val context: Context) {
 
-    fun scan(includeVideos: Boolean, cameraOnly: Boolean, cutoffMs: Long): List<MediaItem> {
+    fun scan(includeVideos: Boolean, cameraOnly: Boolean, cutoffMs: Long, burstBestOnly: Boolean = false): List<MediaItem> {
         val items = ArrayList<MediaItem>()
         items += query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/jpeg", cameraOnly, cutoffMs)
         if (includeVideos) {
@@ -26,7 +26,9 @@ class MediaScanner(private val context: Context) {
         }
         // Oldest first, so an interrupted sync resumes in a sensible order.
         items.sortBy { it.dateTakenMs }
-        return items
+        if (!burstBestOnly) return items
+        val keep = BurstFilter.keep(items.map { BurstFilter.Frame(it.key.substringBeforeLast('/'), it.displayName) })
+        return items.filterIndexed { i, _ -> i in keep }
     }
 
     private fun query(collection: Uri, defaultMime: String, cameraOnly: Boolean, cutoffMs: Long): List<MediaItem> {
