@@ -20,6 +20,7 @@ def shot(name):
 
 def fail(what):
     shot("FAILED")
+    print("On screen:", [n.get("text") for n in nodes() if n.get("text")])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V", "AndroidRuntime:E", "ActivityManager:E"], capture_output=True, text=True).stdout)
     print(adb("dumpsys", "accessibility")[:3000])
     raise SystemExit("FAILED: " + what)
@@ -192,9 +193,10 @@ acks = len(mac()["acks"])
 post("/image", shot_png)
 wait("the picture's ack", lambda: len(mac()["acks"]) > acks)
 adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-for _ in range(6):
+for i in range(12):
     if find("Got a picture from your Mac") is not None: break
-    adb("input", "swipe", "500", "1600", "500", "900", "300")
+    y = ("1600", "900") if i % 6 < 3 else ("900", "1600")  # down, then up again
+    adb("input", "swipe", "500", y[0], "500", y[1], "300")
 else: fail("the picture didn't reach the clipboard")
 shot("7-picture")
 print("ok  reconnects by itself, and takes pictures")
