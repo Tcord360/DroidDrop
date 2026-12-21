@@ -13,10 +13,15 @@ data class MediaItem(
     val mime: String,
     val size: Long,
     val dateTakenMs: Long,
+    val addedMs: Long = 0,
 )
 
 /** Reads the phone's photo and video library from MediaStore. */
 class MediaScanner(private val context: Context) {
+    /** Burst frames held back by the last scan because the burst was still being taken. */
+    var lastBurstsWaiting = 0
+        private set
+
 
     fun scan(includeVideos: Boolean, cameraOnly: Boolean, cutoffMs: Long, burstBestOnly: Boolean = false): List<MediaItem> {
         val items = ArrayList<MediaItem>()
@@ -26,9 +31,12 @@ class MediaScanner(private val context: Context) {
         }
         // Oldest first, so an interrupted sync resumes in a sensible order.
         items.sortBy { it.dateTakenMs }
+        lastBurstsWaiting = 0
         if (!burstBestOnly) return items
-        val keep = BurstFilter.keep(items.map { BurstFilter.Frame(it.key.substringBeforeLast('/'), it.displayName) })
-        return items.filterIndexed { i, _ -> i in keep }
+        val r = BurstFilter.filter(items.map { BurstFilter.Frame(it.key.substringBeforeLast('/'), it.displayName, it.addedMs) },
+                                   System.currentTimeMillis())
+        lastBurstsWaiting = r.waiting
+        return items.filterIndexed { i, _ -> i in r.keep }
     }
 
     private fun query(collection: Uri, defaultMime: String, cameraOnly: Boolean, cutoffMs: Long): List<MediaItem> {
@@ -85,6 +93,7 @@ class MediaScanner(private val context: Context) {
                     mime = c.getString(mimeCol) ?: defaultMime,
                     size = size,
                     dateTakenMs = taken,
+                    addedMs = c.getLong(addedCol) * 1000,
                 )
             }
         }

@@ -33,4 +33,17 @@ class BurstFilterTest {
         assertEquals(listOf("20261221_091500_001.mp4", "20261221_091500_002.mp4"),
             kept("20261221_091500_001.mp4", "20261221_091500_002.mp4"))
     }
+
+    @Test fun burstStillBeingTakenWaits() {
+        val now = 1_000_000L
+        val frames = listOf(
+            BurstFilter.Frame("DCIM/Camera", "20261221_091500_001.jpg", now - 3_000),
+            BurstFilter.Frame("DCIM/Camera", "20261221_091500_002.jpg", now - 1_000),
+            BurstFilter.Frame("DCIM/Camera", "IMG_1.jpg", now - 500),
+        )
+        val r = BurstFilter.filter(frames, now)
+        assertEquals(setOf(2), r.keep)
+        assertEquals(2, r.waiting)
+        assertEquals(setOf(0, 2), BurstFilter.filter(frames, now + 20_000).keep)
+    }
 }

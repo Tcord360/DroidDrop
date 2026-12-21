@@ -114,9 +114,21 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val instant = inputData.getBoolean(KEY_INSTANT, false)
         // Watch for the next new photo (queued after this run, so it doesn't interrupt it).
         if (instant) armInstant(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
-        if (!running.compareAndSet(false, true)) return@withContext Result.success() // another sync is on it
+        if (!running.compareAndSet(false, true)) {
+            // Another sync is busy. A new-photo run tries again shortly, so a photo taken
+            // after that sync looked at the library isn't left behind.
+            return@withContext if (instant) Result.retry() else Result.success()
+        }
         try {
-            val summary = runSync()
+            var summary = runSync()
+            // Photos taken while this run was busy (a burst, say) don't re-trigger it, so
+            // look again until a pass finds nothing new.
+            var passes = 1
+            while (instant && (lastSent > 0 || burstsWaiting > 0) && passes < 10 && !stopRequested()) {
+                if (lastSent == 0) kotlinx.coroutines.delay(BurstFilter.SETTLE_MS) // a burst is still being taken
+                summary = runSync()
+                passes++
+            }
             prefs.lastResult = summary
             WakeWindowScheduler.schedule(applicationContext)
             Result.success()
@@ -217,10 +229,17 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
     }
 
+    /** How many items the last pass sent, and burst frames it held back. */
+    private var lastSent = 0
+    private var burstsWaiting = 0
+
     private suspend fun syncWith(client: MacClient): String {
+        lastSent = 0
         if (stopRequested()) return "Stopped · ${timeNow()}"
         progress("Scanning photo library…")
-        val items = MediaScanner(applicationContext).scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs, prefs.burstBestOnly)
+        val scanner = MediaScanner(applicationContext)
+        val items = scanner.scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs, prefs.burstBestOnly)
+        burstsWaiting = scanner.lastBurstsWaiting
         val synced = prefs.loadSynced()
         val candidates = items.filter { it.key !in synced }
         if (candidates.isEmpty()) return "Up to date · ${timeNow()}"
@@ -264,6 +283,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 if (runCatching { client.ping() }.isFailure) throw IOException("Lost connection to Mac after $sent files")
             }
         }
+        lastSent = sent
         progress("Done", needed.size, needed.size)
         return buildString {
             append(if (stopped) "Stopped. Sent $sent of ${needed.size}" else "Sent $sent")
