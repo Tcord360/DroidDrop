@@ -176,6 +176,7 @@ copy_word("automaticword", watched=True)
 wait("copied text to arrive by itself", lambda: sent("automaticword"), 15)
 shot("6-automatic")
 print("ok  copying on the phone sends it by itself")
+print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V"], capture_output=True, text=True).stdout[-3000:])
 
 n = len(mac()["clips"])
 post("/text", b"noecho")

@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import com.photosync.android.BuildConfig
 import java.util.concurrent.Executors
 
 /**
@@ -46,6 +47,8 @@ class CopyWatcherService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName == packageName) return
+        if (BuildConfig.DEBUG) Log.d(TAG, "Event ${AccessibilityEvent.eventTypeToString(event.eventType)} " +
+            "${event.packageName} ${event.className} ${event.text} ${event.contentDescription}")
         val prefs = ClipPrefs(this)
         if (!prefs.isPaired || !prefs.enabled) return
         // Android's own "copied" preview is a window of the system interface.
