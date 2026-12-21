@@ -26,6 +26,9 @@ class CopyWatcherService : AccessibilityService() {
     companion object {
         private const val TAG = "ClipSync"
 
+        /** When a bar with a Copy button (over selected text) was last on screen. Outlives a restart of the service. */
+        private var copyBarAt = 0L
+
         fun isOn(context: Context): Boolean {
             val on = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
             val me = ComponentName(context, CopyWatcherService::class.java)
@@ -59,9 +62,6 @@ class CopyWatcherService : AccessibilityService() {
         main.removeCallbacks(peek)
         main.postDelayed(peek, 250)
     }
-
-    /** When a bar with a Copy button (over selected text) was last on screen. */
-    private var copyBarAt = 0L
 
     private fun noticesCopy(event: AccessibilityEvent): Boolean {
         val now = SystemClock.elapsedRealtime()
