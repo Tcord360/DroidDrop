@@ -11,7 +11,7 @@ import java.net.Inet4Address
 
 data class FoundMac(val serviceName: String, val host: String, val port: Int)
 
-/** Finds PhotoSync Macs on the local network via Bonjour / mDNS. */
+/** Finds DropDroid Macs on the local network via Bonjour / mDNS. */
 class Discovery(private val context: Context) {
     companion object {
         const val SERVICE_TYPE = "_photosync._tcp."
@@ -19,8 +19,17 @@ class Discovery(private val context: Context) {
 
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
 
-    /** Browses for [durationMs] and returns every Mac that could be resolved. */
+    /** Browses for [durationMs] and returns every DropDroid Mac that could be resolved. */
     suspend fun discover(durationMs: Long = 6_000): List<FoundMac> {
+        val bonjour = browse(SERVICE_TYPE, durationMs)
+        // Macs on this phone's hotspot, where Bonjour often doesn't reach.
+        val hotspot = LocalScan.scan(LocalScan.hotspotPrefixes(context))
+            .filter { h -> bonjour.none { it.host == h.host } }
+        return bonjour + hotspot
+    }
+
+    /** Browses for one kind of Bonjour service and resolves what it finds. */
+    suspend fun browse(serviceType: String, durationMs: Long): List<FoundMac> {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val lock = wifi.createMulticastLock("photosync-discovery").apply { setReferenceCounted(false); acquire() }
         val found = mutableListOf<NsdServiceInfo>()
@@ -36,18 +45,14 @@ class Discovery(private val context: Context) {
         }
         try {
             try {
-                nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+                nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
                 delay(durationMs)
             } finally {
                 runCatching { nsd.stopServiceDiscovery(listener) }
             }
             val snapshot = synchronized(found) { found.toList() }
             // Older Android versions can only resolve one service at a time, so go one by one.
-            val bonjour = snapshot.mapNotNull { resolve(it) }
-            // Macs on this phone's hotspot, where Bonjour often doesn't reach.
-            val hotspot = LocalScan.scan(LocalScan.hotspotPrefixes(context))
-                .filter { h -> bonjour.none { it.host == h.host } }
-            return bonjour + hotspot
+            return snapshot.mapNotNull { resolve(it) }
         } finally {
             lock.release()
         }

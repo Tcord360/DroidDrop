@@ -11,7 +11,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Photos shared to PhotoSync: copied into the app, then sent by [SyncWorker]. */
+/** Photos shared to DropDroid: copied into the app, then sent by [SyncWorker]. */
 object SharedUploads {
     const val TAG = "shared"
 

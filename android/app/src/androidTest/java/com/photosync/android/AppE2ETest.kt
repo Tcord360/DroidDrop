@@ -101,9 +101,9 @@ class AppE2ETest {
     @Test fun test1_pairAndSync() {
         addPhotos("A", 8)
         screenshot("01-first-launch")
+        val before = stats().getInt("uploads") // counted first: pairing already starts a sync by itself
         pairByIp()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
-        val before = stats().getInt("uploads")
         compose.onNodeWithText("Sync now").performClick()
         waitFor("8 photos to reach the Mac") { stats().getInt("uploads") - before >= 8 }
         compose.waitUntil(30_000) { compose.onAllNodesWithText("Sent", substring = true).fetchSemanticsNodes().isNotEmpty() }

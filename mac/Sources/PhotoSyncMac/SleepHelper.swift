@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lets PhotoSync receive photos while the Mac sleeps or the lid is closed.
+/// Lets DropDroid receive photos while the Mac sleeps or the lid is closed.
 ///
 /// A sleeping Mac runs no apps, so this installs a tiny root helper (a LaunchDaemon,
 /// after the user's password) that schedules wake-ups and keeps the Mac awake for a
@@ -76,7 +76,7 @@ enum SleepHelper {
         cp '\(t)/helper' '\(installedScript)' && chown root:wheel '\(installedScript)' && chmod 755 '\(installedScript)' && \
         cp '\(t)/daemon.plist' '\(installedPlist)' && chown root:wheel '\(installedPlist)' && chmod 644 '\(installedPlist)' && \
         launchctl bootstrap system '\(installedPlist)'
-        """, prompt: "PhotoSync wants to install a small helper that wakes your Mac to receive photos while it sleeps.")
+        """, prompt: "DropDroid wants to install a small helper that wakes your Mac to receive photos while it sleeps.")
     }
 
     /// Removes the helper and makes sure the Mac can sleep normally again.
@@ -85,7 +85,7 @@ enum SleepHelper {
         launchctl bootout system/\(label) 2>/dev/null; \
         rm -f '\(installedPlist)' '\(installedScript)'; \
         pmset -a disablesleep 0
-        """, prompt: "PhotoSync wants to remove its sleep helper.")
+        """, prompt: "DropDroid wants to remove its sleep helper.")
     }
 
     private static func runAsAdmin(_ shell: String, prompt: String) throws {

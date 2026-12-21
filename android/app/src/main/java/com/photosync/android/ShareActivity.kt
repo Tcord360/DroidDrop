@@ -27,7 +27,7 @@ class ShareActivity : ComponentActivity() {
             else -> emptyList()
         }
         if (!prefs.isPaired) {
-            Toast.makeText(this, "Open PhotoSync and pair with your Mac first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open DropDroid and pair with your Mac first", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return

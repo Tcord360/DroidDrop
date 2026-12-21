@@ -52,8 +52,14 @@ object LocalScan {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
-    /** PhotoSync Macs answering in these /24 networks. */
+    /** DropDroid Macs answering in these /24 networks. */
     suspend fun scan(prefixes: List<String>, port: Int = 8765, timeoutMs: Int = 350): List<FoundMac> =
+        openHosts(prefixes, port, timeoutMs).mapNotNull { host ->
+            withContext(Dispatchers.IO) { runCatching { FoundMac(MacClient(host, port).ping(), host, port) }.getOrNull() }
+        }
+
+    /** Addresses in these /24 networks where something listens on [port]. */
+    suspend fun openHosts(prefixes: List<String>, port: Int, timeoutMs: Int = 350): List<String> =
         withContext(Dispatchers.IO) {
             coroutineScope {
                 prefixes.flatMap { p -> (1..254).map { "$p$it" } }
@@ -64,8 +70,7 @@ object LocalScan {
                                 val open = runCatching {
                                     Socket().use { it.connect(InetSocketAddress(host, port), timeoutMs) }
                                 }.isSuccess
-                                if (!open) null
-                                else runCatching { FoundMac(MacClient(host, port).ping(), host, port) }.getOrNull()
+                                host.takeIf { open }
                             }
                         }.awaitAll()
                     }

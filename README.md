@@ -1,9 +1,11 @@
-# PhotoSync — Android → Mac → iCloud Photos
+# DropDroid — Android → Mac → iCloud Photos
+
+DropDroid used to be called PhotoSync. Only the name on screen changed: file names, folders and network names still say PhotoSync, so installed apps keep updating and stay paired.
 
 Two small apps:
 
-- **PhotoSync for Android** finds your Mac on your Wi-Fi and sends it any photos and videos it hasn't sent before.
-- **PhotoSync for Mac** (menu bar) receives them into an inbox folder, adds them to the Photos app, and can then remove the inbox copy. With iCloud Photos turned on, Photos uploads everything to iCloud by itself.
+- **DropDroid for Android** finds your Mac on your Wi-Fi and sends it any photos and videos it hasn't sent before.
+- **DropDroid for Mac** (menu bar) receives them into an inbox folder, adds them to the Photos app, and can then remove the inbox copy. With iCloud Photos turned on, Photos uploads everything to iCloud by itself.
 
 ```
 Android phone ──Wi-Fi──▶ Mac inbox folder ──▶ Photos library ──▶ iCloud Photos
@@ -38,12 +40,16 @@ Menu bar options:
 
 Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to allow installing apps from your browser or file manager). To build it yourself instead, open the `android` folder in Android Studio and press Run.
 
-1. Open PhotoSync and allow access to **all** photos and videos (and notifications, for the progress bar).
+1. Open DropDroid and allow access to **all** photos and videos (and notifications, for the progress bar).
 2. Your Mac appears in the list. Tap it and enter the 6-digit code from the Mac's menu bar.
    If it doesn't appear, tap **Enter IP address** and type the address shown in the Mac menu.
 3. Choose whether to send the photos already on the phone or only new ones.
 
 Options: include videos, camera photos only (skips screenshots/WhatsApp/downloads), only on Wi-Fi, and automatic sync about every 30 minutes.
+
+## Clipboard sync
+
+Copy on your Mac and paste on your phone, and the other way around. The Mac side is the Clipboard Sync tool in [MacMod's](https://github.com/Tcord360/MacMods), from [MacClip](https://github.com/Tcord360/MacClip); its README has the setup steps and the encrypted protocol. The phone side is `android/app/src/main/java/com/photosync/android/clip`. `clip_e2e.py` tests it on an emulator.
 
 ## Receiving while the Mac sleeps
 

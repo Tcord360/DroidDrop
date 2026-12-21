@@ -177,7 +177,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private fun battery() = applicationContext.getSystemService(android.os.BatteryManager::class.java)
-    /** Sends photos shared to PhotoSync. Retries later if the Mac can't be reached. */
+    /** Sends photos shared to DropDroid. Retries later if the Mac can't be reached. */
     private suspend fun runShared(manifest: java.io.File): Result {
         if (!manifest.exists()) return Result.success()
         if (!running.compareAndSet(false, true)) return Result.retry() // after the current sync
@@ -330,8 +330,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             ?: throw IOException(when {
                 LocalScan.onWifi(ctx) -> "Can't reach the Mac on this Wi-Fi. School and office networks often block " +
                     "devices from talking to each other: turn on your phone's hotspot and connect the Mac to it."
-                LocalScan.hotspotPrefixes(ctx).isNotEmpty() -> "Mac not found on your hotspot. Is it connected to it, with PhotoSync running?"
-                else -> "Mac not found on this network. Is the PhotoSync Mac app running?"
+                LocalScan.hotspotPrefixes(ctx).isNotEmpty() -> "Mac not found on your hotspot. Is it connected to it, with DropDroid running?"
+                else -> "Mac not found on this network. Is the DropDroid Mac app running?"
             })
         prefs.host = found.host
         prefs.port = found.port
