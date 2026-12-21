@@ -38,7 +38,7 @@ enum UIRenderer {
     private static func render<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: appearance)
-        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 400),
+        let window = KeyWindow(contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 400),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)
         window.contentView = host
@@ -61,8 +61,10 @@ enum UIRenderer {
         // Liquid Glass is drawn by the window server, so the drawing above shows only the
         // fallback-looking shapes. On macOS 26, also take a real screenshot of the window.
         if LiquidGlass.isAvailable {
+            // Glass looks dimmed in inactive windows, so make this one the active window.
             window.setFrameOrigin(NSPoint(x: 80, y: 80))
-            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
             let shot = url.deletingPathExtension().appendingPathExtension("glass.png")
             let task = Process()
@@ -117,4 +119,10 @@ extension AppModel {
             activity = []
         }
     }
+}
+
+/// A borderless window that can become the key window, so screenshots show it as active.
+private final class KeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }
