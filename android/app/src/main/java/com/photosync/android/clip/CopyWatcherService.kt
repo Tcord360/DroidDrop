@@ -40,6 +40,7 @@ class CopyWatcherService : AccessibilityService() {
         val system = Resources.getSystem()
         CopyHints.systemWords = listOf(android.R.string.copy, android.R.string.cut, android.R.string.copyUrl)
             .mapNotNull { runCatching { system.getString(it).lowercase() }.getOrNull() }.toSet()
+        Log.i(TAG, "Watching for copies")
         ClipSyncService.startIfOn(this)
     }
 
@@ -52,6 +53,7 @@ class CopyWatcherService : AccessibilityService() {
             event.packageName == "com.android.systemui" && event.className?.contains("clipboard", ignoreCase = true) == true
         val fromSystem = event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.packageName == "com.android.systemui"
         if (!preview && !(fromSystem && (event.text.any(CopyHints::matches) || CopyHints.matches(event.contentDescription)))) return
+        Log.i(TAG, "Something was copied in ${event.packageName}") // never the text itself
         // Give the app a moment to put it on the clipboard.
         main.removeCallbacks(peek)
         main.postDelayed(peek, 250)
@@ -83,7 +85,8 @@ class CopyWatcherService : AccessibilityService() {
     }
 
     private fun send() {
-        val pending = runCatching { ClipboardIO.read(this, automatic = true) }.getOrNull() ?: return
+        val pending = runCatching { ClipboardIO.read(this, automatic = true) }.getOrNull()
+        if (pending == null) { Log.i(TAG, "Nothing new on the clipboard"); return }
         ClipPrefs(this).lastClipTime = pending.time
         loader.execute {
             runCatching { pending.load(this) }.getOrNull()?.let { ClipSyncService.send(applicationContext, it) }

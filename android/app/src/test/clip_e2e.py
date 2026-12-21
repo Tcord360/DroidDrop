@@ -20,7 +20,8 @@ def shot(name):
 
 def fail(what):
     shot("FAILED")
-    print(subprocess.run(["adb", "logcat", "-d", "-t", "400"], capture_output=True, text=True).stdout)
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V", "AndroidRuntime:E", "ActivityManager:E"], capture_output=True, text=True).stdout)
+    print(adb("dumpsys", "accessibility")[:3000])
     raise SystemExit("FAILED: " + what)
 
 
@@ -35,8 +36,14 @@ def wait(what, check, seconds=30):
 
 def nodes(*options):
     adb("uiautomator", "dump", *options, "/sdcard/ui.xml")
-    try: return list(ET.fromstring(adb("cat", "/sdcard/ui.xml")).iter("node"))
+    try: found = list(ET.fromstring(adb("cat", "/sdcard/ui.xml")).iter("node"))
     except ET.ParseError: return []
+    # On a slow emulator another app, such as the launcher, can stop responding; its message covers ours.
+    if any("isn't responding" in (n.get("text") or "") for n in found):
+        adb("input", "tap", *map(str, center(next(n for n in found if n.get("text") == "Wait"))))
+        time.sleep(1)
+        return []
+    return found
 
 
 def center(n):
@@ -87,9 +94,6 @@ def search_field(text=None):
 def sent(text): return any(c["text"] == text for c in mac()["clips"])
 
 
-# A slow emulator's launcher can stop responding; that message would cover the app.
-adb("settings", "put", "global", "hide_error_dialogs", "1")
-
 # ---- Pair ----
 adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
@@ -131,16 +135,30 @@ wait("selected text on the Mac", lambda: sent("selectedtext"))
 print("ok  Send to Mac from the text menu")
 
 
-def copy_word(word):
-    search_field(word)
-    x, y = center(find(word, "android.widget.EditText"))
-    left = int(re.findall(r"\d+", find(word, "android.widget.EditText").get("bounds"))[0])
-    adb("input", "swipe", str(left + 60), str(y), str(left + 60), str(y), "900")  # long press
-    # The bar with Copy and Paste is a window of its own.
-    n = wait("the Copy button", lambda: next((n for n in nodes("--windows") if "Copy" in (n.get("text"), n.get("content-desc"))), None))
-    time.sleep(3)  # reading the screen pauses accessibility services; let them come back
-    shot("5-copy-" + word)
-    adb("input", "tap", *map(str, center(n)))
+def copy_word(word, watched=False):
+    """Selects a word in Settings search and taps Copy. Settings search sometimes closes by itself, so it tries again."""
+    for _ in range(3):
+        search_field(word)
+        field = find(word, "android.widget.EditText")
+        if field is None: continue
+        x, y = int(re.findall(r"\d+", field.get("bounds"))[0]) + 60, center(field)[1]
+        adb("input", "swipe", str(x), str(y), str(x), str(y), "900")  # long press
+        time.sleep(1)
+        # The bar with Copy and Paste is a window of its own.
+        button = next((n for n in nodes("--windows") if "Copy" in (n.get("text"), n.get("content-desc"))), None)
+        if button is None: continue
+        # Reading the screen pauses accessibility services; wait until ours is back.
+        if watched: wait("the accessibility service", watcher_bound)
+        time.sleep(1)
+        shot("5-copy-" + word)
+        adb("input", "tap", *map(str, center(button)))
+        return
+    fail("couldn't copy a word in Settings search")
+
+
+def watcher_bound():
+    bound = re.search(r"Bound services:\{(.*)", adb("dumpsys", "accessibility"))
+    return bool(bound) and "send what I copy" in bound.group(1)
 
 
 copy_word("byhandword")
@@ -153,8 +171,8 @@ print("ok  Send clipboard (tile and notification)")
 # ---- Phone to Mac by itself ----
 adb("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.clip.CopyWatcherService")
 adb("settings", "put", "secure", "accessibility_enabled", "1")
-time.sleep(3)
-copy_word("automaticword")
+wait("the accessibility service", watcher_bound)
+copy_word("automaticword", watched=True)
 wait("copied text to arrive by itself", lambda: sent("automaticword"), 15)
 shot("6-automatic")
 print("ok  copying on the phone sends it by itself")
