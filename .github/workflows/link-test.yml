@@ -87,7 +87,14 @@ jobs:
       - name: TEMP show pictures
         if: always()
         run: |
-          for f in screens-link/*.png; do convert "$f" -resize 400x -quality 60 /tmp/p.jpg && echo "PIC $(basename $f) $(base64 -w0 /tmp/p.jpg)"; done
+          "$RUNNER_TEMP/venv/bin/pip" -q install pillow
+          "$RUNNER_TEMP/venv/bin/python" - <<'P'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob("screens-link/*.png")):
+              i = Image.open(f).convert("RGB"); i.thumbnail((500, 1000)); b = io.BytesIO(); i.save(b, "JPEG", quality=60)
+              print("PIC", os.path.basename(f), base64.b64encode(b.getvalue()).decode())
+          P
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-link-${{ matrix.api }}", path: screens-link, if-no-files-found: ignore }

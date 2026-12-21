@@ -21,7 +21,7 @@ def shot(name):
 
 
 def fail(what):
-    shot("FAILED")
+    shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
     raise SystemExit("FAILED: " + what)
@@ -99,101 +99,114 @@ adb("input swipe 500 1600 500 1000 300")
 shot("2-connected")
 print("ok  connected, with the same code on both sides")
 
-# ---- Battery ----
-wait("the battery level", lambda: said("status"))
-adb("dumpsys battery unplug; dumpsys battery set level 42")
-wait("a new battery level", lambda: said("status", battery=42, charging=False))
-adb("dumpsys battery reset")
-print("ok  battery level and charging")
-
-# ---- Notifications ----
-adb("cmd notification post -t Early early 'before it was allowed'")
-adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
-time.sleep(4)
-if said("note"): fail("a notification was sent before it was allowed")
-adb("input keyevent HOME")
-adb("cmd notification post -t Anna msg1 'See you at eight?'")
-note = wait("the notification on the Mac", lambda: said("note", title="Anna"))[0]
-if note["text"] != "See you at eight?" or note["payload"] == 0: fail(f"wrong contents: {note}")
-adb("cmd notification post -t Anna msg1 'See you at eight?'")
-time.sleep(3)
-if len(said("note", title="Anna")) != 1: fail("the same notification was sent twice")
-print("ok  a notification reaches the Mac once, with its icon")
-
-if note["key"] not in adb("dumpsys notification --noredact"): fail("the test can't see the notification")
-tell(t="note-dismiss", key=note["key"])
-wait("it to be closed on the phone", lambda: said("note-gone", key=note["key"]))
-print("ok  closing it on the Mac closes it on the phone")
-
-# A real text message, answered from the Mac.
-subprocess.run(["adb", "emu", "sms", "send", "5551234", "Are you coming?"], check=True)
-sms = wait("the text message", lambda: [m for m in said("note") if "Are you coming?" in m["text"]], 60)[-1]
-shot("3-sms")
-if not sms["reply"]: fail(f"no reply button on a text message: {sms}")
-tell(t="note-reply", key=sms["key"], text="On my way")
-wait("the answer among the sent messages", lambda: "On my way" in adb("content query --uri content://sms --projection address:body:type"), 40)
-print("ok  a text message can be answered from the Mac")
-
-# ---- Ringing ----
-def alarm_volume(): return adb("cmd media_session volume --stream 4 --get")
-adb("cmd media_session volume --stream 4 --set 2")
-before = alarm_volume()
-tell(t="ring", on=True)
-wait("the phone to ring", lambda: said("ringing", on=True))
-time.sleep(2)
-if alarm_volume() == before: fail("the alarm volume didn't go up")
-if not re.search(r"USAGE_ALARM.*state:started|state:started.*USAGE_ALARM", adb("dumpsys audio")): fail("no alarm sound is playing")
-shot("4-ringing")
-tell(t="ring", on=False)
-wait("the ringing to stop", lambda: said("ringing", on=False))
-time.sleep(1)
-if alarm_volume() != before: fail(f"the alarm volume wasn't put back: {before} {alarm_volume()}")
-tell(t="ring", on=True)
-wait("the phone to ring again", lambda: len(said("ringing", on=True)) == 2)
-adb("cmd statusbar expand-notifications")
-time.sleep(2)
-shot("5-stop")
-tap("Here I am!")
-wait("a tap on the phone to stop it", lambda: len(said("ringing", on=False)) == 2)
-adb("cmd statusbar collapse")
-print("ok  rings, stops from both sides, and puts the volume back")
-
-# ---- Files ----
-data = os.urandom(6_000_000)
-post("/file?" + "Report%20caf%C3%A9.pdf", data)
-wait("the phone to confirm the file", lambda: said("file-ok"))
-got = adb("sha256sum '/sdcard/Download/DropDroid/Report café.pdf'").split(" ")[0]
-if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DropDroid')}")
-adb("cmd statusbar expand-notifications")
-time.sleep(2)
-shot("6-file")
-adb("cmd statusbar collapse")
-print("ok  a file from the Mac is in Download/DropDroid, unchanged")
+def battery():
+    wait("the battery level", lambda: said("status"))
+    adb("dumpsys battery unplug; dumpsys battery set level 42")
+    wait("a new battery level", lambda: said("status", battery=42, charging=False))
+    adb("dumpsys battery reset")
+    print("ok  battery level and charging")
 
 
-def share(extra, type="text/plain"):
-    adb(f"am start -W -a android.intent.action.SEND -t {type} {extra} -n {PKG}/.link.LinkShareActivity")
+def notifications():
+    adb("cmd notification post -t Early early 'before it was allowed'")
+    time.sleep(5)  # posting takes a moment
+    adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
+    time.sleep(4)
+    if said("note"): fail("a notification was sent before it was allowed")
+    adb("input keyevent HOME")
+    adb("cmd notification post -t Anna msg1 'See you at eight?'")
+    note = wait("the notification on the Mac", lambda: said("note", title="Anna"))[0]
+    if note["text"] != "See you at eight?" or note["payload"] == 0: fail(f"wrong contents: {note}")
+    adb("cmd notification post -t Anna msg1 'See you at eight?'")
+    time.sleep(3)
+    if len(said("note", title="Anna")) != 1: fail("the same notification was sent twice")
+    print("ok  a notification reaches the Mac once, with its icon")
+
+    if note["key"] not in adb("dumpsys notification --noredact"): fail("the test can't see the notification")
+    tell(t="note-dismiss", key=note["key"])
+    wait("it to be closed on the phone", lambda: said("note-gone", key=note["key"]))
+    print("ok  closing it on the Mac closes it on the phone")
+
+    # A real text message, answered from the Mac.
+    subprocess.run(["adb", "emu", "sms", "send", "5551234", "Are you coming?"], check=True)
+    sms = wait("the text message", lambda: [m for m in said("note") if "Are you coming?" in m["text"]], 60)[-1]
+    shot("3-sms")
+    if not sms["reply"]: fail(f"no reply button on a text message: {sms}")
+    tell(t="note-reply", key=sms["key"], text="On my way")
+    wait("the answer among the sent messages", lambda: "On my way" in adb("content query --uri content://sms --projection address:body:type"), 40)
+    print("ok  a text message can be answered from the Mac")
 
 
-adb("screencap -p /sdcard/Pictures/shared.png")
-adb("content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/shared.png")
-row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
-    "content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='shared.png'\"")))
-share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/images/media/{row[0]}", "image/png")
-wait("the shared file", lambda: "shared.png" in mac()["files"])
-want = adb("sha256sum /sdcard/Pictures/shared.png").split(" ")[0]
-if hashlib.sha256(open(f"{RECEIVED}/shared.png", "rb").read()).hexdigest() != want: fail("the shared file differs")
-print("ok  a shared file reaches the Mac, unchanged")
+def ringing():
+    def alarm_volume(): return adb("cmd media_session volume --stream 4 --get")
+    adb("cmd media_session volume --stream 4 --set 2")
+    before = alarm_volume()
+    tell(t="ring", on=True)
+    wait("the phone to ring", lambda: said("ringing", on=True))
+    time.sleep(2)
+    if alarm_volume() == before: fail("the alarm volume didn't go up")
+    if not re.search(r"USAGE_ALARM.*state:started|state:started.*USAGE_ALARM", adb("dumpsys audio")): fail("no alarm sound is playing")
+    shot("4-ringing")
+    tell(t="ring", on=False)
+    wait("the ringing to stop", lambda: said("ringing", on=False))
+    time.sleep(1)
+    if alarm_volume() != before: fail(f"the alarm volume wasn't put back: {before} {alarm_volume()}")
+    tell(t="ring", on=True)
+    wait("the phone to ring again", lambda: len(said("ringing", on=True)) == 2)
+    adb("cmd statusbar expand-notifications")
+    time.sleep(2)
+    shot("5-stop")
+    tap("Here I am!")
+    wait("a tap on the phone to stop it", lambda: len(said("ringing", on=False)) == 2)
+    adb("cmd statusbar collapse")
+    print("ok  rings, stops from both sides, and puts the volume back")
 
-post("/drop")
-share("--es android.intent.extra.TEXT written-while-away")
-wait("the file after reconnecting", lambda: "Shared text.txt" in mac()["files"], 60)
-if open(f"{RECEIVED}/Shared text.txt").read() != "written-while-away": fail("wrong text")
-time.sleep(2)
-if adb(f"run-as {PKG} ls files/outbox").strip(): fail("sent files are still in the outbox")
-print("ok  reconnects by itself and sends what was waiting")
 
+def files():
+    data = os.urandom(6_000_000)
+    post("/file?" + "Report%20caf%C3%A9.pdf", data)
+    wait("the phone to confirm the file", lambda: said("file-ok"))
+    got = adb("sha256sum '/sdcard/Download/DropDroid/Report café.pdf'").split(" ")[0]
+    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DropDroid')}")
+    adb("cmd statusbar expand-notifications")
+    time.sleep(2)
+    shot("6-file")
+    adb("cmd statusbar collapse")
+    print("ok  a file from the Mac is in Download/DropDroid, unchanged")
+
+
+    def share(extra, type="text/plain"):
+        adb(f"am start -W -a android.intent.action.SEND -t {type} {extra} -n {PKG}/.link.LinkShareActivity")
+
+
+    adb("screencap -p /sdcard/Pictures/shared.png")
+    adb("content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/shared.png")
+    row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
+        "content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='shared.png'\"")))
+    share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/images/media/{row[0]}", "image/png")
+    wait("the shared file", lambda: "shared.png" in mac()["files"])
+    want = adb("sha256sum /sdcard/Pictures/shared.png").split(" ")[0]
+    if hashlib.sha256(open(f"{RECEIVED}/shared.png", "rb").read()).hexdigest() != want: fail("the shared file differs")
+    print("ok  a shared file reaches the Mac, unchanged")
+
+    post("/drop")
+    share("--es android.intent.extra.TEXT written-while-away")
+    wait("the file after reconnecting", lambda: "Shared text.txt" in mac()["files"], 60)
+    if open(f"{RECEIVED}/Shared text.txt").read() != "written-while-away": fail("wrong text")
+    time.sleep(2)
+    if adb(f"run-as {PKG} ls files/outbox").strip(): fail("sent files are still in the outbox")
+    print("ok  reconnects by itself and sends what was waiting")
+
+
+# Every part runs, so one failure doesn't hide the next.
+failed = []
+for part in (battery, notifications, ringing, files):
+    try: part()
+    except (SystemExit, Exception) as e:
+        failed.append(part.__name__)
+        print(f"{part.__name__}: {e!r}", flush=True)
 open_app()
 time.sleep(2)
 shot("7-app")
+if failed: raise SystemExit("FAILED parts: " + ", ".join(failed))
 print("ALL PASSED")
