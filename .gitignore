@@ -6,3 +6,4 @@ local.properties
 *.dmg
 *.apk
 .DS_Store
+__pycache__/

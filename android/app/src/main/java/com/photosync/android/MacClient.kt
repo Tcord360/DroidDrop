@@ -62,6 +62,8 @@ class MacClient(private val host: String, private val port: Int, private val tok
         val wakeWindowSeconds: Int,
         val requirePhoneCharging: Boolean,
         val phoneMinBattery: Int,
+        /** Where the encrypted connection is, or null on a Mac app that doesn't have it yet. */
+        val linkPort: Int?,
     )
 
     fun pingInfo(): PingInfo {
@@ -76,6 +78,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
                 sleep?.optInt("windowSeconds", 0) ?: 0,
                 sleep?.optBoolean("requirePhoneCharging", false) ?: false,
                 sleep?.optInt("phoneMinBattery", 0) ?: 0,
+                j.optInt("link", 0).takeIf { it > 0 },
             )
         } finally {
             c.disconnect()
@@ -101,6 +104,14 @@ class MacClient(private val host: String, private val port: Int, private val tok
     /** Tells a sleeping Mac this phone is finished, so it can go back to sleep. */
     fun done() {
         postJson("/done", JSONObject())
+    }
+
+    class TooOldException : IOException("The Mac app is too old")
+
+    /** Asks the Mac to let this phone pair for the encrypted connection. Returns the port for it. */
+    fun openLink(phoneId: String): Int {
+        if (pingInfo().linkPort == null) throw TooOldException()
+        return postJson("/link", JSONObject().put("id", phoneId)).getInt("port")
     }
 
     /** Stores this phone's options on the Mac, so a reinstall can get them back. */

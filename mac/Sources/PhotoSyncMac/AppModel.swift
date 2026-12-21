@@ -58,6 +58,8 @@ enum UpdateState: Equatable {
 final class AppModel: ObservableObject {
     let store: Store
     private var service: SyncService?
+    /// Notifications, files, battery and ringing.
+    let link: LinkModel
 
     // Live state
     @Published var serverStatus = "Starting…"
@@ -204,15 +206,19 @@ final class AppModel: ObservableObject {
         if preview {
             store = Store(inboxURL: inbox, directory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("PhotoSyncPreview-\(UUID().uuidString)"))
+            link = LinkModel(preview: true)
             return
         }
         let env = ProcessInfo.processInfo.environment
         store = Store(inboxURL: inbox, pairingCode: env["PHOTOSYNC_PAIRING_CODE"])
+        let macName = Host.current().localizedName ?? "Mac"
+        link = LinkModel(preview: false, macName: macName)
 
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: .main) { [store] _ in store.flush() }
 
-        let service = SyncService(store: store, macName: Host.current().localizedName ?? "Mac")
+        let service = SyncService(store: store, macName: macName, link: link.server)
+        link.onLog = { [weak self] text, symbol, isError in self?.log(text, symbol: symbol, isError: isError) }
         service.onEvent = { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
@@ -560,6 +566,7 @@ final class AppModel: ObservableObject {
 
     func removeDevice(_ device: PairedDevice) {
         store.removeDevice(id: device.id)
+        link.deviceRemoved(device.id)
         log("Unpaired \(device.name)", symbol: "link")
         refresh()
     }

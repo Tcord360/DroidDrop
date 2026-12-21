@@ -51,6 +51,15 @@ Options: include videos, camera photos only (skips screenshots/WhatsApp/download
 
 Copy on your Mac and paste on your phone, and the other way around. The Mac side is the Clipboard Sync tool in [MacMod's](https://github.com/Tcord360/MacMods), from [MacClip](https://github.com/Tcord360/MacClip); its README has the setup steps and the encrypted protocol. The phone side is `android/app/src/main/java/com/photosync/android/clip`. `clip_e2e.py` tests it on an emulator.
 
+## Phone and Mac
+
+Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in the app. Both screens show a 6-digit code; if it's the same, confirm on both. Then you get:
+
+- **Phone notifications on the Mac.** Allow DropDroid to read notifications when the phone asks, and allow notifications on the Mac. Closing one on the Mac closes it on the phone, messages have a **Reply** button, and **Mute This App** keeps an app off your Mac. Silent and ongoing notifications stay on the phone. From Android 15 on, Android itself hides one-time codes from apps like this one.
+- **Files both ways.** On the phone, share any file and choose **Mac Downloads**. On the Mac, click the paper plane next to your phone and drop files on the window; they arrive in *Download › DropDroid*. If the other side is away, they wait.
+- **Find my phone.** Click the bell in the Mac menu, and the phone rings at full volume, even on silent. It stops after a minute, or when you tap it.
+- **Battery.** The Mac menu shows how full the phone is.
+
 ## Receiving while the Mac sleeps
 
 Turn on **Receive while asleep or lid closed** in the Mac menu and choose a timetable (every 15 minutes to 4 hours). The first time, macOS asks for your password: that installs a small helper (`/Library/LaunchDaemons/com.photosync.sleephelper.plist`, source in `mac/helper/`), because a sleeping Mac runs no apps.
@@ -80,7 +89,7 @@ Both apps have an update button: in the Mac menu bar at the bottom, and on Andro
 - **Removing inbox copies is safe** because Photos keeps its own copy. To actually free disk space, you need **Optimize Mac Storage** (see above).
 - **Nothing is deleted from the phone.**
 - **Background syncs may be delayed.** Android may postpone them to save battery. Open the app and tap **Sync now** if you want it immediately.
-- **Use it on your home network only.** Phone and Mac talk over plain HTTP on your local network, protected by a pairing token. Fine at home, but don't use it on public Wi-Fi.
+- **Use it on your home network only.** Photos go over plain HTTP on your local network, protected by a pairing token. (Clipboard sync and Phone and Mac are encrypted.) Fine at home, but don't use it on public Wi-Fi.
 
 ## Protocol (for tinkering)
 
@@ -90,6 +99,21 @@ Both apps have an update button: in the Mac menu bar at the bottom, and on Andro
 | `POST /pair` | `{"code","deviceName"}` | `{"token","name"}` |
 | `POST /check` | `{"keys":[…]}` + `X-PhotoSync-Token` | `{"missing":[…]}` |
 | `PUT /upload` | raw file + `X-PhotoSync-Token`, `X-Key`, `X-Filename`, `X-Mime`, `X-Date-Taken` | `{"ok":true}` |
+
+`GET /ping` also gives `"link"`, the port of the encrypted connection below. `POST /link` with `{"id"}` and the token lets the phone with that id pair for it during the next two minutes.
+
+**Phone and Mac** (port 8768 or a free one) uses [Clipboard Sync's protocol](https://github.com/Tcord360/MacClip#protocol): the same pairing, encryption and framing. The messages inside:
+
+| Message | From | |
+|---|---|---|
+| `status` | phone | `battery` in %, `charging` |
+| `note` | phone | `key`, `pkg`, `app`, `title`, `text`, `reply` (can be answered); a PNG icon follows |
+| `note-gone` | phone | `key` of a notification that was closed |
+| `note-dismiss`, `note-reply` | Mac | `key`, and `text` for a reply |
+| `ring` | Mac | `on`; the phone answers with `ringing` and `on`, also when someone stops it there |
+| `file-begin`, `file-data`, `file-end` | both | `id`; `name` and `size` at the start, up to 512 KB per piece |
+| `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
+| `ping`, `pong` | | every 25 seconds while the phone is awake |
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.

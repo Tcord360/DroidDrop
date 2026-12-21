@@ -1,0 +1,376 @@
+package com.photosync.android.link
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.photosync.android.Discovery
+import com.photosync.android.LocalScan
+import com.photosync.android.MacClient
+import com.photosync.android.MainActivity
+import com.photosync.android.Prefs
+import com.photosync.android.R
+import com.photosync.android.clip.ClipLink
+import com.photosync.android.clip.ClipMessage
+import com.photosync.android.clip.RefusedException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Keeps the encrypted connection to DropDroid on the Mac: notifications, files, battery and ringing.
+ * It's Clipboard sync's connection (ClipLink) to another port, with other messages; README.md lists them.
+ */
+class LinkService : Service() {
+    data class State(val connected: Boolean = false, val problem: String? = null, val event: String? = null)
+
+    companion object {
+        private const val CHANNEL = "link"
+        private const val RING_CHANNEL = "ring"
+        private const val NOTIFICATION = 78
+        private const val RING_NOTIFICATION = 79
+        private const val STOP_RINGING = "com.photosync.android.STOP_RINGING"
+        private const val TAG = "Link"
+
+        val state = MutableStateFlow(State())
+        val isConnected: Boolean get() = running?.link != null
+
+        @Volatile private var running: LinkService? = null
+
+        fun startIfOn(context: Context) {
+            val prefs = LinkPrefs(context)
+            if (!prefs.isPaired || !prefs.enabled) return
+            // Android can refuse this from the background; the next time the app opens it works.
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, LinkService::class.java)) }
+                .onFailure { Log.w(TAG, "Couldn't start: $it") }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, LinkService::class.java))
+            state.value = State()
+        }
+
+        /** Ends the connection for good, for example when the phone is unpaired from the Mac. */
+        fun forget(context: Context) {
+            stop(context)
+            LinkPrefs(context).forgetMac()
+            Outbox.clear(context)
+        }
+
+        /** Sends a message if the Mac is connected right now. [payload] is made off the main thread. */
+        fun send(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) { running?.post(header, payload) }
+
+        /** Something new is in the outbox. */
+        fun sendFiles(context: Context) {
+            val service = running
+            if (service != null) service.wakeFileSender() else startIfOn(context)
+        }
+    }
+
+    private lateinit var prefs: LinkPrefs
+    private lateinit var ringer: Ringer
+    private val main = Handler(Looper.getMainLooper())
+    private val sender = Executors.newSingleThreadExecutor()
+    private val timer = Executors.newSingleThreadScheduledExecutor()
+    private val files = Executors.newSingleThreadExecutor()
+    private val wake = LinkedBlockingQueue<Unit>(1)
+    private val receiver = FileReceiver { name -> Downloads.target(applicationContext, name) }
+    /** Files the Mac has all of but hasn't confirmed yet on this connection. */
+    private val awaiting = java.util.Collections.synchronizedSet(HashSet<String>())
+    @Volatile private var link: ClipLink? = null
+    @Volatile private var lastHeard = 0L
+    @Volatile private var stopped = false
+    @Volatile private var lastStatus = ""
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = LinkPrefs(this)
+        ringer = Ringer(this) { on -> ringingChanged(on) }
+        running = this
+        getSystemService(NotificationManager::class.java).run {
+            createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN))
+            createNotificationChannel(NotificationChannel(RING_CHANNEL, "Ringing", NotificationManager.IMPORTANCE_HIGH)
+                .apply { setSound(null, null) })
+        }
+        ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        timer.scheduleWithFixedDelay({ ping() }, 25, 25, TimeUnit.SECONDS)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION, notification(),
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't stay in the foreground: $e")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!prefs.isPaired || !prefs.enabled) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == STOP_RINGING) ringer.stop()
+        if (worker == null) worker = Thread({ run() }, "link").apply { isDaemon = true; start() } else kick()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopped = true
+        if (running === this) running = null
+        ringer.stop()
+        unregisterReceiver(screenOn)
+        unregisterReceiver(battery)
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        timer.shutdownNow()
+        files.shutdownNow()
+        sender.shutdown()
+        worker?.interrupt()
+        val open = link
+        Thread { open?.close() }.start() // closing touches the network
+        super.onDestroy()
+    }
+
+    // ---- Connection ----
+
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = kick()
+    }
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = kick()
+    }
+
+    /** Something changed (screen on, other network): check the connection or try again right away. */
+    private fun kick() {
+        wake.offer(Unit)
+        if (link == null || stopped) return
+        runCatching {
+            val asked = System.currentTimeMillis()
+            timer.execute { ping() }
+            // Generous, because a big file on its way can hold up the answer.
+            timer.schedule({ if (lastHeard < asked) link?.close() }, 10, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun ping() = post(JSONObject().put("t", "ping"))
+
+    private fun post(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) {
+        val open = link ?: return
+        runCatching { sender.execute { runCatching { open.send(header, payload()) }.onFailure { open.close() } } }
+    }
+
+    private fun run() {
+        val waits = longArrayOf(1, 3, 8, 20, 60, 180) // seconds
+        var attempt = 0
+        while (!stopped) {
+            val open = connect(search = attempt != 1)
+            if (open != null) {
+                attempt = 0
+                awaiting.clear()
+                link = open
+                lastHeard = System.currentTimeMillis()
+                update { it.copy(connected = true, problem = null) }
+                lastStatus = ""
+                sendStatus()
+                wakeFileSender()
+                try {
+                    while (!stopped) { val m = open.receive(); lastHeard = System.currentTimeMillis(); handle(m) }
+                } catch (e: Exception) {
+                    Log.i(TAG, "Disconnected: $e")
+                } finally {
+                    link = null
+                    open.close()
+                    receiver.reset()
+                    main.post { ringer.stop() } // nobody could stop it from the Mac any more
+                    if (!stopped) update { it.copy(connected = false) }
+                }
+            }
+            if (stopped) break
+            try {
+                if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)], TimeUnit.SECONDS) != null) attempt = 0 else attempt++
+            } catch (_: InterruptedException) { break }
+        }
+    }
+
+    /** Tries the address that worked last, asks the Mac for its current port, then looks around the network. */
+    private fun connect(search: Boolean): ClipLink? {
+        val key = prefs.key ?: return null
+        val photos = Prefs(this)
+        var refused = false
+        fun attempt(host: String, port: Int): ClipLink? = try {
+            ClipLink.connect(host, port, prefs.phoneId, prefs.phoneName, key)
+        } catch (e: RefusedException) {
+            refused = refused || e.code == "unknown-phone"; null
+        } catch (e: Exception) { null }
+
+        val host = photos.host
+        if (host != null) {
+            attempt(host, prefs.port)?.let { return it }
+            val port = linkPort(host, photos.port)
+            if (port != null && port != prefs.port) attempt(host, port)?.let { prefs.savePort(port); return it }
+        }
+        val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()
+        if (search && canReach && !stopped && !refused) {
+            val macs = runCatching { runBlocking { Discovery(this@LinkService).discover() } }.getOrDefault(emptyList())
+                .filter { it.host != host || it.port != photos.port }
+                .sortedByDescending { it.serviceName == photos.serviceName }
+            for (mac in macs) {
+                val port = linkPort(mac.host, mac.port) ?: continue
+                attempt(mac.host, port)?.let {
+                    // It has the paired key, so this really is our Mac: photos can use the address too.
+                    prefs.savePort(port); photos.host = mac.host; photos.port = mac.port
+                    return it
+                }
+            }
+        }
+        if (!stopped) update {
+            it.copy(connected = false, problem = if (refused) "Your Mac doesn't know this phone any more. Disconnect and connect again." else null)
+        }
+        return null
+    }
+
+    private fun linkPort(host: String, port: Int): Int? = runCatching { MacClient(host, port).pingInfo().linkPort }.getOrNull()
+
+    private fun handle(m: ClipMessage) {
+        when (m.type) {
+            "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
+            "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
+            "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
+            "file-begin", "file-data", "file-end" -> {
+                val answer = receiver.handle(m) ?: return
+                post(answer)
+                if (answer.optString("t") == "file-ok") update { it.copy(event = "Got a file from your Mac") }
+            }
+            "file-ok", "file-error" -> {
+                val id = m.header.optString("id")
+                awaiting.remove(id)
+                Outbox.remove(this, id)
+                val error = m.header.optString("error")
+                update { it.copy(event = if (m.type == "file-ok") "Your file is in Downloads on your Mac" else "A file didn't arrive. $error") }
+            }
+        }
+    }
+
+    // ---- Files to the Mac ----
+
+    private fun wakeFileSender() {
+        if (link == null) return kick()
+        runCatching { files.execute { sendWaitingFiles() } }
+    }
+
+    private fun sendWaitingFiles() {
+        val open = link ?: return
+        for (item in Outbox.items(this)) {
+            if (stopped || link !== open) return
+            if (!awaiting.add(item.id)) continue
+            try {
+                var percent = -1
+                val size = item.file.length()
+                item.file.inputStream().use { input ->
+                    open.sendFile(item.id, item.name, size, input) { sent ->
+                        val now = if (size > 0) (sent * 100 / size).toInt() else 100
+                        if (now / 5 != percent / 5) { percent = now; update { it.copy(event = "Sending ${item.name} · $now%") } }
+                    }
+                }
+            } catch (e: Exception) {
+                // Still in the outbox; it goes again on the next connection.
+                Log.i(TAG, "File interrupted: $e")
+                open.close()
+                return
+            }
+        }
+    }
+
+    // ---- Battery ----
+
+    @Volatile private var percent = -1
+    @Volatile private var charging = false
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level < 0 || scale <= 0) return
+            percent = level * 100 / scale
+            charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            sendStatus()
+        }
+    }
+
+    /** Only when something changed since the last time. */
+    private fun sendStatus() {
+        if (percent < 0 || link == null) return
+        val now = "$percent $charging"
+        if (now == lastStatus) return
+        lastStatus = now
+        post(JSONObject().put("t", "status").put("battery", percent).put("charging", charging))
+    }
+
+    // ---- Ringing ----
+
+    private fun ringingChanged(on: Boolean) {
+        post(JSONObject().put("t", "ringing").put("on", on))
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!on) return nm.cancel(RING_NOTIFICATION)
+        val stop = PendingIntent.getService(this, 1, Intent(this, LinkService::class.java).setAction(STOP_RINGING),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(RING_NOTIFICATION, NotificationCompat.Builder(this, RING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_link)
+            .setContentTitle("Here I am!")
+            .setContentText("${prefs.macName} is looking for this phone. Tap to stop.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(stop).setDeleteIntent(stop)
+            .addAction(0, "Stop", stop)
+            .build())
+    }
+
+    // ---- Notification ----
+
+    private fun update(change: (State) -> State) {
+        var before: State
+        do { before = state.value } while (!state.compareAndSet(before, change(before)))
+        if (before.connected != state.value.connected) main.post {
+            if (!stopped) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
+        }
+    }
+
+    private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_link)
+        .setContentTitle("Phone and Mac")
+        .setContentText(if (state.value.connected) "Connected to ${prefs.macName}" else "Looking for ${prefs.macName}")
+        .setOngoing(true).setShowWhen(false).setSilent(true)
+        .setPriority(NotificationCompat.PRIORITY_MIN)
+        .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        .build()
+}
+
+/** Picks the connection up again after a restart or an app update. */
+class LinkBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+            LinkService.startIfOn(context)
+    }
+}
