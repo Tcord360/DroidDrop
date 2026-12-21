@@ -52,7 +52,7 @@ object LocalScan {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
-    /** DroidDrop Macs answering in these /24 networks. */
+    /** DropDroid Macs answering in these /24 networks. */
     suspend fun scan(prefixes: List<String>, port: Int = 8765, timeoutMs: Int = 350): List<FoundMac> =
         openHosts(prefixes, port, timeoutMs).mapNotNull { host ->
             withContext(Dispatchers.IO) { runCatching { FoundMac(MacClient(host, port).ping(), host, port) }.getOrNull() }

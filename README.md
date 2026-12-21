@@ -1,11 +1,11 @@
-# DroidDrop — Android → Mac → iCloud Photos
+# DropDroid — Android → Mac → iCloud Photos
 
-DroidDrop used to be called PhotoSync. Only the name on screen changed: file names, folders and network names still say PhotoSync, so installed apps keep updating and stay paired.
+DropDroid used to be called PhotoSync. Only the name on screen changed: file names, folders and network names still say PhotoSync, so installed apps keep updating and stay paired.
 
 Two small apps:
 
-- **DroidDrop for Android** finds your Mac on your Wi-Fi and sends it any photos and videos it hasn't sent before.
-- **DroidDrop for Mac** (menu bar) receives them into an inbox folder, adds them to the Photos app, and can then remove the inbox copy. With iCloud Photos turned on, Photos uploads everything to iCloud by itself.
+- **DropDroid for Android** finds your Mac on your Wi-Fi and sends it any photos and videos it hasn't sent before.
+- **DropDroid for Mac** (menu bar) receives them into an inbox folder, adds them to the Photos app, and can then remove the inbox copy. With iCloud Photos turned on, Photos uploads everything to iCloud by itself.
 
 ```
 Android phone ──Wi-Fi──▶ Mac inbox folder ──▶ Photos library ──▶ iCloud Photos
@@ -40,7 +40,7 @@ Menu bar options:
 
 Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to allow installing apps from your browser or file manager). To build it yourself instead, open the `android` folder in Android Studio and press Run.
 
-1. Open DroidDrop and allow access to **all** photos and videos (and notifications, for the progress bar).
+1. Open DropDroid and allow access to **all** photos and videos (and notifications, for the progress bar).
 2. Your Mac appears in the list. Tap it and enter the 6-digit code from the Mac's menu bar.
    If it doesn't appear, tap **Enter IP address** and type the address shown in the Mac menu.
 3. Choose whether to send the photos already on the phone or only new ones.

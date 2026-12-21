@@ -109,7 +109,7 @@
         <service
             android:name=".clip.CopyWatcherService"
             android:exported="false"
-            android:label="DroidDrop: send what I copy"
+            android:label="DropDroid: send what I copy"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

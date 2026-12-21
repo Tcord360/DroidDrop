@@ -125,7 +125,7 @@ private fun App() {
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("DroidDrop", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text("DropDroid", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Text(
             "Sends your photos to your Mac, which adds them to iCloud Photos.",
             style = MaterialTheme.typography.bodyMedium,
@@ -136,8 +136,8 @@ private fun App() {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (partial) "DroidDrop can only see the photos you picked. Allow all photos to sync your whole library."
-                        else "DroidDrop needs access to your photos and videos.",
+                        if (partial) "DropDroid can only see the photos you picked. Allow all photos to sync your whole library."
+                        else "DropDroid needs access to your photos and videos.",
                     )
                     Button(onClick = { permLauncher.launch(mediaPermissions()) }) { Text("Allow access to all photos") }
                 }
@@ -245,7 +245,7 @@ private fun UpdateCard() {
             r.onSuccess { apk ->
                 when {
                     Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
-                        status = "Allow DroidDrop to install updates, then come back and tap Update again."
+                        status = "Allow DropDroid to install updates, then come back and tap Update again."
                         Updater.openInstallPermissionSettings(context)
                     }
                     Updater.sameSigner(context, apk) -> {
@@ -254,11 +254,11 @@ private fun UpdateCard() {
                     }
                     Updater.saveToDownloads(context, apk) -> {
                         status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
-                            "1. Uninstall DroidDrop.\n2. Open PhotoSync-android.apk from Downloads.\n" +
+                            "1. Uninstall DropDroid.\n2. Open PhotoSync-android.apk from Downloads.\n" +
                             "3. Pair with your Mac and choose Restore: your settings and history come back."
                     }
                     else -> {
-                        status = "Uninstall DroidDrop, install the new version from the page that opens, then pair and choose Restore."
+                        status = "Uninstall DropDroid, install the new version from the page that opens, then pair and choose Restore."
                         Updater.openReleasePage(context)
                     }
                 }
@@ -296,9 +296,9 @@ private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
             macs = runCatching { Discovery(context).discover() }.getOrDefault(emptyList())
             searching = false
             if (macs.isEmpty()) error = if (LocalScan.onWifi(context))
-                "No Mac found. Make sure the DroidDrop Mac app is open on the same Wi-Fi. School and office Wi-Fi often " +
+                "No Mac found. Make sure the DropDroid Mac app is open on the same Wi-Fi. School and office Wi-Fi often " +
                     "block devices from seeing each other: then turn on your phone's hotspot and connect the Mac to it."
-            else "No Mac found. Make sure the DroidDrop Mac app is open and on the same network."
+            else "No Mac found. Make sure the DropDroid Mac app is open and on the same network."
         }
     }
     LaunchedEffect(Unit) { search() }
@@ -426,7 +426,7 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
         title = { Text("Pair with ${mac.serviceName.ifBlank { mac.host }}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Enter the 6-digit code shown in the DroidDrop menu on your Mac.")
+                Text("Enter the 6-digit code shown in the DropDroid menu on your Mac.")
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.filter(Char::isDigit).take(6) },

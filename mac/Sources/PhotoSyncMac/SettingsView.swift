@@ -62,7 +62,7 @@ struct SettingsPage: View {
     @ViewBuilder private var general: some View {
         if !AppDefaults.embedded {
             Section {
-                Toggle("Open DroidDrop at login", isOn: $model.launchAtLogin)
+                Toggle("Open DropDroid at login", isOn: $model.launchAtLogin)
             }
         }
         Section {

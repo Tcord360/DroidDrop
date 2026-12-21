@@ -75,7 +75,7 @@ jobs:
         working-directory: mac
         run: |
           mkdir dmg && cp -R PhotoSync.app dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname DroidDrop -srcfolder dmg -ov -format UDZO PhotoSync-mac.dmg
+          hdiutil create -volname DropDroid -srcfolder dmg -ov -format UDZO PhotoSync-mac.dmg
 
       - name: Notarize
         if: env.HAS_CERT == 'true' && env.HAS_NOTARY == 'true'
@@ -160,5 +160,5 @@ jobs:
           printf '{"build": %d, "commit": "%s"}\n' "$BUILD" "${GITHUB_SHA::7}" > version.json
           gh release delete latest --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
           gh release create latest PhotoSync-mac.dmg PhotoSync-android.apk version.json --repo "$REPO" \
-            --title "DroidDrop 1.0.$BUILD" \
-            --notes "Built from ${GITHUB_SHA::7}. Mac: open the .dmg and drag DroidDrop to Applications. Android: open the .apk on your phone."
+            --title "DropDroid 1.0.$BUILD" \
+            --notes "Built from ${GITHUB_SHA::7}. Mac: open the .dmg and drag DropDroid to Applications. Android: open the .apk on your phone."
