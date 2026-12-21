@@ -149,7 +149,7 @@ class AppE2ETest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(60_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Send new photos right away").performScrollTo().performClick()
-        compose.onNodeWithText("2 seconds").performClick()
+        compose.onNodeWithText("2 seconds").performScrollTo().performClick()
         compose.onNodeWithText("Immediately").performClick()
         screenshot("08-instant-on")
         // Let any leftover sync (the 40 photos from the Stop test) finish first.
