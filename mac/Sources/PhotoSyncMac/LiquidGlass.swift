@@ -46,13 +46,15 @@ extension View {
     }
 
     /// Glass button style on macOS 26; `prominent` is the tinted, filled variant.
-    /// Before macOS 26: the bordered-prominent style, or the default style.
+    /// `circle` makes a round icon button. Before macOS 26: the bordered-prominent style, or the default style.
     @ViewBuilder
-    func glassButton(prominent: Bool = false) -> some View {
+    func glassButton(prominent: Bool = false, circle: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent {
                 self.buttonStyle(.glassProminent)
+            } else if circle {
+                self.buttonStyle(.glass).buttonBorderShape(.circle)
             } else {
                 self.buttonStyle(.glass)
             }

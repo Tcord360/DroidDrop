@@ -163,8 +163,7 @@ struct MenuView: View {
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 20, height: 20)
             }
-            .glassButton()
-            .buttonBorderShape(.circle)
+            .glassButton(circle: true)
             .help("Settings")
         } else {
             OpenSettingsButton {
