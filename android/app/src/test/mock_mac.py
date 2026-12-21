@@ -11,6 +11,7 @@ ap.add_argument("out")
 ap.add_argument("--port", type=int, default=8765)
 ap.add_argument("--code", default="123456")
 ap.add_argument("--delay", type=float, default=0.0, help="seconds to wait per upload")
+ap.add_argument("--link", type=int, default=0, help="port of link_mac.py, the encrypted connection")
 args = ap.parse_args()
 os.makedirs(args.out, exist_ok=True)
 
@@ -64,7 +65,9 @@ def serve(c):
     body = body[:n]
 
     if p == "/ping":
-        return resp(c, 200, {"app": "PhotoSync", "name": "Test Mac", "version": 1})
+        return resp(c, 200, dict({"app": "PhotoSync", "name": "Test Mac", "version": 1}, **({"link": args.link} if args.link else {})))
+    if p == "/link":
+        return resp(c, 200, {"port": args.link}) if args.link else resp(c, 404, {"error": "Not found"})
     if p == "/pair":
         j = json.loads(body)
         if j["code"] != args.code:
