@@ -25,7 +25,7 @@ enum SleepHelper {
     }
 
     private static var bundledScript: URL? {
-        Bundle.main.url(forResource: "photosync-sleephelper", withExtension: "sh")
+        Bundle(for: Store.self).url(forResource: "photosync-sleephelper", withExtension: "sh")
     }
 
     private static func version(ofScriptAt path: String) -> Int? {

@@ -79,16 +79,16 @@ final class AppModel: ObservableObject {
 
     // Settings
     @Published var importToPhotos: Bool {
-        didSet { UserDefaults.standard.set(importToPhotos, forKey: "importToPhotos"); if importToPhotos { startImports() } }
+        didSet { AppDefaults.store.set(importToPhotos, forKey: "importToPhotos"); if importToPhotos { startImports() } }
     }
     @Published var albumName: String {
-        didSet { UserDefaults.standard.set(albumName, forKey: "albumName"); cachedAlbum = nil }
+        didSet { AppDefaults.store.set(albumName, forKey: "albumName"); cachedAlbum = nil }
     }
     @Published var cleanup: CleanupMode {
-        didSet { UserDefaults.standard.set(cleanup.rawValue, forKey: "cleanup") }
+        didSet { AppDefaults.store.set(cleanup.rawValue, forKey: "cleanup") }
     }
     @Published var inboxURL: URL {
-        didSet { UserDefaults.standard.set(inboxURL.path, forKey: "inbox"); store.inboxURL = inboxURL }
+        didSet { AppDefaults.store.set(inboxURL.path, forKey: "inbox"); store.inboxURL = inboxURL }
     }
     @Published var launchAtLogin: Bool {
         didSet { setLaunchAtLogin(launchAtLogin) }
@@ -98,22 +98,22 @@ final class AppModel: ObservableObject {
     @Published var sleepSyncEnabled: Bool {
         didSet {
             guard !isPreview else { return }
-            UserDefaults.standard.set(sleepSyncEnabled, forKey: "sleepSync")
+            AppDefaults.store.set(sleepSyncEnabled, forKey: "sleepSync")
             if sleepSyncEnabled && (!SleepHelper.isInstalled || SleepHelper.needsUpdate) { installSleepHelper() }
             applySleepSettings()
         }
     }
     @Published var sleepIntervalMinutes: Int {
-        didSet { UserDefaults.standard.set(sleepIntervalMinutes, forKey: "sleepInterval"); applySleepSettings() }
+        didSet { AppDefaults.store.set(sleepIntervalMinutes, forKey: "sleepInterval"); applySleepSettings() }
     }
     @Published var sleepWindowSeconds: Int {
-        didSet { UserDefaults.standard.set(sleepWindowSeconds, forKey: "sleepWindow"); applySleepSettings() }
+        didSet { AppDefaults.store.set(sleepWindowSeconds, forKey: "sleepWindow"); applySleepSettings() }
     }
     @Published var sleepSkipWhenAway: Bool {
-        didSet { UserDefaults.standard.set(sleepSkipWhenAway, forKey: "sleepSkipWhenAway"); applySleepSettings() }
+        didSet { AppDefaults.store.set(sleepSkipWhenAway, forKey: "sleepSkipWhenAway"); applySleepSettings() }
     }
     @Published var sleepChargingRule: ChargingRule {
-        didSet { UserDefaults.standard.set(sleepChargingRule.rawValue, forKey: "sleepChargingRule"); applySleepSettings() }
+        didSet { AppDefaults.store.set(sleepChargingRule.rawValue, forKey: "sleepChargingRule"); applySleepSettings() }
     }
     // Custom rules (used when sleepChargingRule == .custom)
     @Published var customMacCharging: Bool { didSet { saveCustom() } }
@@ -125,7 +125,7 @@ final class AppModel: ObservableObject {
 
     private func saveCustom() {
         guard !isPreview else { return }
-        let d = UserDefaults.standard
+        let d = AppDefaults.store
         d.set(customMacCharging, forKey: "customMacCharging")
         d.set(customMacMinOn, forKey: "customMacMinOn")
         d.set(customMacMin, forKey: "customMacMin")
@@ -168,7 +168,7 @@ final class AppModel: ObservableObject {
     /// `preview` builds a model with sample data and no networking, for rendering the UI.
     init(preview: Bool = false) {
         isPreview = preview
-        let d = UserDefaults.standard
+        let d = AppDefaults.store
         let defaultInbox = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PhotoSync Inbox", isDirectory: true)
         d.register(defaults: [
@@ -222,7 +222,7 @@ final class AppModel: ObservableObject {
         service.start()
         refresh(scanDisk: true)
         startImports() // anything left over from last time
-        if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil { Task { await checkForUpdates(silent: true) } }
+        if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil && !AppDefaults.embedded { Task { await checkForUpdates(silent: true) } }
     }
 
     /// Lets a sleeping Mac go back to sleep once the phone is done and Photos has everything.
