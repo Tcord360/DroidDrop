@@ -199,4 +199,14 @@ class AppE2ETest {
             receivedFiles().filter { it.startsWith("20261221_091500") })
         screenshot("10-burst-and-share")
     }
+
+    @Test fun test6_allShotsWithBurstAlbums() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Best shot only").performScrollTo().performClick()
+        compose.onNodeWithText("All shots, album per burst").performClick()
+        screenshot("11-burst-mode")
+        val tagged = stats().getInt("burstTagged")
+        addNamed((1..4).map { "20261221_101500_00$it.jpg" })
+        waitFor("all 4 frames, tagged for a burst album", 90_000) { stats().getInt("burstTagged") - tagged >= 4 }
+    }
 }

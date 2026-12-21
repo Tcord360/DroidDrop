@@ -160,6 +160,7 @@ final class AppModel: ObservableObject {
 
     private var importTask: Task<Void, Never>?
     private var cachedAlbum: PHAssetCollection?
+    private var burstAlbums: [String: PHAssetCollection] = [:]
     private var refreshScheduled = false
     private var lastDiskScan = Date.distantPast
     let isPreview: Bool
@@ -425,7 +426,26 @@ final class AppModel: ObservableObject {
     // MARK: Adding to Photos
 
     private var accessLevel: PHAccessLevel {
-        albumName.trimmingCharacters(in: .whitespaces).isEmpty ? .addOnly : .readWrite
+        albumName.trimmingCharacters(in: .whitespaces).isEmpty && !store.hasPendingBursts() ? .addOnly : .readWrite
+    }
+
+    /// "20261221_091500" → "Burst 21 Dec 2026, 09:15:00"
+    nonisolated static func burstAlbumName(_ id: String) -> String {
+        let parse = DateFormatter()
+        parse.locale = Locale(identifier: "en_US_POSIX")
+        parse.dateFormat = "yyyyMMdd_HHmmss"
+        guard let date = parse.date(from: id) else { return "Burst \(id)" }
+        let show = DateFormatter()
+        show.dateStyle = .medium
+        show.timeStyle = .medium
+        return "Burst \(show.string(from: date))"
+    }
+
+    private func burstAlbum(_ id: String) async -> PHAssetCollection? {
+        if let a = burstAlbums[id] { return a }
+        let a = try? await PhotosImporter.album(named: Self.burstAlbumName(id))
+        burstAlbums[id] = a
+        return a
     }
 
     func startImports() {
@@ -468,7 +488,10 @@ final class AppModel: ObservableObject {
             for key in keys {
                 guard importToPhotos else { break }
                 ActivityStamp.touch() // keeps a lid-closed Mac awake until importing is done
-                if await importOne(key, album: name.isEmpty ? nil : cachedAlbum) { added += 1 }
+                var albums: [PHAssetCollection] = []
+                if !name.isEmpty, let main = cachedAlbum { albums.append(main) }
+                if let id = store.entry(key)?.burstId, let burst = await burstAlbum(id) { albums.append(burst) }
+                if await importOne(key, albums: albums) { added += 1 }
                 if added % 20 == 0 { counts = store.counts() }
             }
         }
@@ -476,7 +499,7 @@ final class AppModel: ObservableObject {
         return importToPhotos
     }
 
-    private func importOne(_ key: String, album: PHAssetCollection?) async -> Bool {
+    private func importOne(_ key: String, albums: [PHAssetCollection]) async -> Bool {
         guard let entry = store.entry(key) else { return false }
         let url = URL(fileURLWithPath: entry.filePath)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -486,7 +509,7 @@ final class AppModel: ObservableObject {
         do {
             let id = try await PhotosImporter.importFile(
                 url, isVideo: entry.isVideo, originalName: entry.originalName,
-                date: entry.needsExplicitDate ? entry.dateTaken : nil, album: album
+                date: entry.needsExplicitDate ? entry.dateTaken : nil, albums: albums
             )
             store.update(key) { $0.state = .imported; $0.assetId = id; $0.error = nil }
             removeInboxCopy(key: key, url: url)

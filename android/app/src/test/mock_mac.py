@@ -17,7 +17,7 @@ os.makedirs(args.out, exist_ok=True)
 lock = threading.Lock()
 devices = {}      # token -> {"id", "name", "settings"}
 entries = {}      # raw key -> (device id, file name)
-stats = {"uploads": 0, "duplicates": 0, "done": 0}
+stats = {"uploads": 0, "duplicates": 0, "done": 0, "burstTagged": 0}
 
 
 def resp(c, status, obj):
@@ -99,6 +99,7 @@ def serve(c):
                 return resp(c, 200, {"ok": True, "duplicate": True})
             entries[k] = (devices[tok]["id"], fn)
             stats["uploads"] += 1
+            if h.get("x-burst-id"): stats["burstTagged"] += 1
         open(os.path.join(args.out, fn), "wb").write(body)
         print("UPLOAD", k, fn, len(body), h.get("x-mime"), h.get("x-date-taken"), flush=True)
         return resp(c, 200, {"ok": True})

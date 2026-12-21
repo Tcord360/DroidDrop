@@ -127,6 +127,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
         length: Long,
         input: InputStream,
         shouldStop: () -> Boolean = { false },
+        burstId: String? = null,
         onBytes: (Long) -> Unit,
     ) {
         val c = open("/upload", "PUT", readTimeoutMs = 180_000)
@@ -138,6 +139,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
             c.setRequestProperty("X-Filename", enc(fileName))
             c.setRequestProperty("X-Mime", mime)
             c.setRequestProperty("X-Date-Taken", dateTakenMs.toString())
+            burstId?.let { c.setRequestProperty("X-Burst-Id", enc(it)) } // Mac puts it in a per-burst album
             c.outputStream.use { out ->
                 val buf = ByteArray(256 * 1024)
                 var sent = 0L

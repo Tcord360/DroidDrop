@@ -18,6 +18,8 @@ struct Entry: Codable, Equatable {
     var assetId: String?
     var error: String?
     var fileRemoved: Bool
+    /** Set for burst frames the phone wants grouped: "20261221_091500". */
+    var burstId: String? = nil
 
     var isVideo: Bool {
         let ext = (originalName as NSString).pathExtension.lowercased()
@@ -261,6 +263,7 @@ final class Store: @unchecked Sendable {
     }
 
     func hasPending() -> Bool { locked { entries.values.contains { $0.state == .received } } }
+    func hasPendingBursts() -> Bool { locked { entries.values.contains { $0.state == .received && $0.burstId != nil } } }
 
     /// Keys and paths of files that should still be in the inbox.
     func inboxFiles() -> [(key: String, path: String)] {

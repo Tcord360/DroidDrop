@@ -14,6 +14,8 @@ data class MediaItem(
     val size: Long,
     val dateTakenMs: Long,
     val addedMs: Long = 0,
+    /** Set when the frame should go into a per-burst album on the Mac. */
+    val burstId: String? = null,
 )
 
 /** Reads the phone's photo and video library from MediaStore. */
@@ -23,7 +25,7 @@ class MediaScanner(private val context: Context) {
         private set
 
 
-    fun scan(includeVideos: Boolean, cameraOnly: Boolean, cutoffMs: Long, burstBestOnly: Boolean = false): List<MediaItem> {
+    fun scan(includeVideos: Boolean, cameraOnly: Boolean, cutoffMs: Long, burstMode: BurstMode = BurstMode.ALL): List<MediaItem> {
         val items = ArrayList<MediaItem>()
         items += query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/jpeg", cameraOnly, cutoffMs)
         if (includeVideos) {
@@ -32,11 +34,12 @@ class MediaScanner(private val context: Context) {
         // Oldest first, so an interrupted sync resumes in a sensible order.
         items.sortBy { it.dateTakenMs }
         lastBurstsWaiting = 0
-        if (!burstBestOnly) return items
         val r = BurstFilter.filter(items.map { BurstFilter.Frame(it.key.substringBeforeLast('/'), it.displayName, it.addedMs) },
-                                   System.currentTimeMillis())
+                                   System.currentTimeMillis(), burstMode)
         lastBurstsWaiting = r.waiting
-        return items.filterIndexed { i, _ -> i in r.keep }
+        val kept = items.filterIndexed { i, _ -> i in r.keep }
+        if (burstMode != BurstMode.ALBUMS) return kept
+        return kept.map { item -> BurstFilter.burstId(item.displayName)?.let { item.copy(burstId = it) } ?: item }
     }
 
     private fun query(collection: Uri, defaultMime: String, cameraOnly: Boolean, cutoffMs: Long): List<MediaItem> {

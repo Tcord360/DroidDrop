@@ -238,7 +238,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         if (stopRequested()) return "Stopped · ${timeNow()}"
         progress("Scanning photo library…")
         val scanner = MediaScanner(applicationContext)
-        val items = scanner.scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs, prefs.burstBestOnly)
+        val items = scanner.scan(prefs.includeVideos, prefs.cameraOnly, prefs.cutoffMs, prefs.burstMode)
         burstsWaiting = scanner.lastBurstsWaiting
         val synced = prefs.loadSynced()
         val candidates = items.filter { it.key !in synced }
@@ -326,7 +326,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         afd.use {
             val length = if (it.length != AssetFileDescriptor.UNKNOWN_LENGTH) it.length else item.size
             it.createInputStream().use { input ->
-                client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input, ::stopRequested) { }
+                client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input, ::stopRequested,
+                    burstId = item.burstId) { }
             }
         }
     }

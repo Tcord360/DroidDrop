@@ -46,4 +46,16 @@ class BurstFilterTest {
         assertEquals(2, r.waiting)
         assertEquals(setOf(0, 2), BurstFilter.filter(frames, now + 20_000).keep)
     }
+
+    @Test fun modes() {
+        val names = listOf("20261221_091500_001.jpg", "20261221_091500_002_COVER.jpg", "IMG_1.jpg", "20261221_091600_001.jpg")
+        val frames = names.map { BurstFilter.Frame("DCIM/Camera", it) }
+        val far = Long.MAX_VALUE / 2
+        assertEquals(setOf(1, 2, 3), BurstFilter.filter(frames, far, BurstMode.BEST).keep)
+        assertEquals(setOf(0, 1, 2, 3), BurstFilter.filter(frames, far, BurstMode.ALL).keep)
+        assertEquals(setOf(0, 1, 2, 3), BurstFilter.filter(frames, far, BurstMode.ALBUMS).keep)
+        assertEquals("a lone _001 isn't a burst", setOf(2, 3), BurstFilter.filter(frames, far, BurstMode.NONE).keep)
+        assertEquals("20261221_091500", BurstFilter.burstId("20261221_091500_002_COVER.jpg"))
+        assertEquals(null, BurstFilter.burstId("IMG_1.jpg"))
+    }
 }

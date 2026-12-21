@@ -496,7 +496,7 @@ private fun OptionsCard(prefs: Prefs) {
     var auto by remember { mutableStateOf(prefs.autoSync) }
     var recheck by remember { mutableStateOf(false) }
     var instant by remember { mutableStateOf(prefs.instantUpload) }
-    var bursts by remember { mutableStateOf(prefs.burstBestOnly) }
+    var bursts by remember { mutableStateOf(prefs.burstMode) }
     var delay by remember { mutableIntStateOf(prefs.instantDelaySeconds) }
 
     Card(Modifier.fillMaxWidth()) {
@@ -508,11 +508,7 @@ private fun OptionsCard(prefs: Prefs) {
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
                 camera = it; prefs.cameraOnly = it; prefs.backUpToMac()
             }
-            OptionRow(
-                "Bursts: send only the best shot",
-                "The shot your phone picked. Send others from Gallery › Share › Send to Mac.",
-                bursts,
-            ) { bursts = it; prefs.burstBestOnly = it; prefs.backUpToMac() }
+            BurstRow(bursts) { bursts = it; prefs.burstMode = it; prefs.backUpToMac() }
             OptionRow("Only on Wi-Fi", null, wifi) {
                 wifi = it; prefs.wifiOnly = it; SyncWorker.schedule(context)
                 SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE); prefs.backUpToMac()
@@ -589,6 +585,38 @@ private fun DelayRow(seconds: Int, onChange: (Int) -> Unit) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 listOf(0, 1, 2, 5, 8, 10).forEach { s ->
                     DropdownMenuItem(text = { Text(label(s)) }, onClick = { open = false; onChange(s) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BurstRow(mode: BurstMode, onChange: (BurstMode) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Burst shots")
+            Text(mode.description, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            TextButton(onClick = { open = true }) { Text(mode.label) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                BurstMode.entries.forEach { m ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(m.label)
+                                Text(m.description, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        onClick = { open = false; onChange(m) },
+                    )
                 }
             }
         }

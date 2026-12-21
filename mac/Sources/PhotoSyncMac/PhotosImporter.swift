@@ -46,7 +46,7 @@ enum PhotosImporter {
 
     /// Copies the file into the Photos library. Returns the new asset's identifier.
     static func importFile(_ url: URL, isVideo: Bool, originalName: String,
-                           date: Date?, album: PHAssetCollection?) async throws -> String? {
+                           date: Date?, albums: [PHAssetCollection]) async throws -> String? {
         let box = Box()
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
@@ -57,8 +57,8 @@ enum PhotosImporter {
             if let date { request.creationDate = date }
             if let placeholder = request.placeholderForCreatedAsset {
                 box.id = placeholder.localIdentifier
-                if let album, let change = PHAssetCollectionChangeRequest(for: album) {
-                    change.addAssets([placeholder] as NSArray)
+                for album in albums {
+                    PHAssetCollectionChangeRequest(for: album)?.addAssets([placeholder] as NSArray)
                 }
             }
         }

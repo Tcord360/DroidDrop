@@ -160,6 +160,7 @@ final class SyncService: @unchecked Sendable {
         }
         let name = Self.safeName(r.header("x-filename")?.removingPercentEncoding ?? "", fallback: "photo")
         let mime = r.header("x-mime") ?? "application/octet-stream"
+        let burstId = r.header("x-burst-id")?.removingPercentEncoding.flatMap { $0.isEmpty ? nil : String($0.prefix(40)) }
         let taken = Double(r.header("x-date-taken") ?? "").flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
         let fullKey = "\(device.id)/\(key)"
         // Two overlapping syncs sending the same photo: only the first one counts.
@@ -182,7 +183,7 @@ final class SyncService: @unchecked Sendable {
             store.put(fullKey, Entry(
                 filePath: dest.path, device: device.name, originalName: name, mime: mime,
                 dateTaken: taken, receivedAt: Date(), state: .received,
-                assetId: nil, error: nil, fileRemoved: false
+                assetId: nil, error: nil, fileRemoved: false, burstId: burstId
             ))
         } catch {
             return .error("Couldn't save the file on the Mac: \(error.localizedDescription)", status: 500)

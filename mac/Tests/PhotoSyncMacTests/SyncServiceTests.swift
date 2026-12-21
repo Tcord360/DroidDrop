@@ -85,4 +85,17 @@ final class SyncServiceTests: XCTestCase {
         let saved = dir.appendingPathComponent("inbox/Big/v.mp4")
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? Int), 20_000_000)
     }
+
+    func testBurstFramesRememberTheirBurst() async throws {
+        let (_, pair) = try await call("POST", "/pair", json: ["code": "222222", "deviceName": "Burst"])
+        let token = pair["token"] as! String
+        let (code, _) = try await call("PUT", "/upload", token: token, body: Data([9, 9]),
+            headers: ["X-Key": "DCIM/Camera/20261221_091500_002.jpg%7C2", "X-Filename": "20261221_091500_002.jpg",
+                      "X-Mime": "image/jpeg", "X-Burst-Id": "20261221_091500"])
+        XCTAssertEqual(code, 200)
+        let entry = store.entry(anyDeviceFor: "DCIM/Camera/20261221_091500_002.jpg|2")?.entry
+        XCTAssertEqual(entry?.burstId, "20261221_091500")
+        XCTAssertTrue(AppModel.burstAlbumName("20261221_091500").hasPrefix("Burst "))
+        XCTAssertTrue(AppModel.burstAlbumName("20261221_091500").contains("2026"))
+    }
 }
