@@ -11,7 +11,7 @@ permissions:
 jobs:
   mac:
     name: Mac app (real) + Android networking code
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

@@ -8,14 +8,7 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.07))
-            )
+            .glassSurface(RoundedRectangle(cornerRadius: LiquidGlass.cardRadius, style: .continuous))
     }
 }
 
@@ -44,7 +37,7 @@ struct CardRow<Trailing: View>: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.14)))
+                .background(iconTile.fill(tint.opacity(LiquidGlass.isAvailable ? 0.18 : 0.14)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 if let subtitle {
@@ -54,8 +47,14 @@ struct CardRow<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, LiquidGlass.isAvailable ? 12 : 10)
         .padding(.vertical, 8)
+    }
+
+    /// Round icon tiles with glass, matching macOS 26; rounded squares before.
+    private var iconTile: AnyShape {
+        LiquidGlass.isAvailable ? AnyShape(Circle())
+                                : AnyShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
@@ -126,16 +125,7 @@ struct MenuView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.56, blue: 1.0),
-                                                  Color(red: 0.12, green: 0.38, blue: 0.92)],
-                                         startPoint: .top, endPoint: .bottom))
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 34, height: 34)
+            appIcon
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("PhotoSync").font(.system(size: 15, weight: .semibold))
@@ -145,6 +135,38 @@ struct MenuView: View {
                 }
             }
             Spacer()
+            settingsButton
+        }
+    }
+
+    private static let brandBlue = Color(red: 0.18, green: 0.47, blue: 0.98)
+
+    @ViewBuilder private var appIcon: some View {
+        let shape = RoundedRectangle(cornerRadius: LiquidGlass.isAvailable ? 11 : 9, style: .continuous)
+        let glyph = Image(systemName: "camera.fill")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+        if LiquidGlass.isAvailable {
+            glyph.glassSurface(shape, tint: Self.brandBlue)
+        } else {
+            glyph.background(shape.fill(LinearGradient(colors: [Color(red: 0.25, green: 0.56, blue: 1.0),
+                                                               Color(red: 0.12, green: 0.38, blue: 0.92)],
+                                                      startPoint: .top, endPoint: .bottom)))
+        }
+    }
+
+    @ViewBuilder private var settingsButton: some View {
+        if LiquidGlass.isAvailable {
+            OpenSettingsButton {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 20, height: 20)
+            }
+            .glassButton()
+            .buttonBorderShape(.circle)
+            .help("Settings")
+        } else {
             OpenSettingsButton {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .medium))
@@ -207,6 +229,7 @@ struct MenuView: View {
             Button { model.retryFailed() } label: {
                 Label("Retry failed", systemImage: "arrow.clockwise")
             }
+            .glassButton()
             .controlSize(.small)
         } else if model.isImporting || model.counts.pending > 0 {
             badge("Adding \(formatCount(model.counts.pending))…", symbol: "arrow.triangle.2.circlepath", tint: .accentColor)
@@ -221,8 +244,9 @@ struct MenuView: View {
         Label(text, systemImage: symbol)
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(tint)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(tint.opacity(0.12)))
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .glassSurface(Capsule(), tint: tint == .secondary ? nil : tint.opacity(0.18),
+                          fallbackFill: tint.opacity(0.12), fallbackStroke: nil)
     }
 
     private func miniStat(_ title: String, _ value: String, symbol: String, warn: Bool = false) -> some View {
@@ -241,7 +265,7 @@ struct MenuView: View {
         Card {
             CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange,
                     title: "Can't add to Photos", subtitle: "Allow PhotoSync in Privacy settings") {
-                Button("Open…") { model.openPhotosPrivacySettings() }.controlSize(.small)
+                Button("Open…") { model.openPhotosPrivacySettings() }.glassButton().controlSize(.small)
             }
         }
     }
@@ -273,8 +297,9 @@ struct MenuView: View {
                     Text(formattedCode)
                         .font(.system(size: 15, weight: .semibold, design: .monospaced))
                         .textSelection(.enabled)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
+                        .padding(.horizontal, LiquidGlass.isAvailable ? 10 : 8).padding(.vertical, 3)
+                        .glassSurface(RoundedRectangle(cornerRadius: LiquidGlass.isAvailable ? 9 : 6, style: .continuous),
+                                      fallbackFill: Color.primary.opacity(0.07), fallbackStroke: nil)
                 }
                 .help("Enter this code in the PhotoSync app on your phone")
             }
@@ -356,6 +381,10 @@ struct MenuView: View {
     // MARK: Footer
 
     private var footer: some View {
+        GlassGroup(spacing: 8) { footerButtons }
+    }
+
+    private var footerButtons: some View {
         HStack(spacing: 8) {
             Button { model.openInbox() } label: { Label("Inbox", systemImage: "folder") }
             OpenSettingsButton { Label("Settings", systemImage: "gearshape") }
@@ -366,7 +395,7 @@ struct MenuView: View {
                 Button { Task { await model.installUpdate(build: build) } } label: {
                     Label("Update", systemImage: "arrow.down.circle.fill")
                 }
-                .buttonStyle(.borderedProminent)
+                .glassButton(prominent: true)
                 .help("Install version 1.0.\(build). Settings, phones and photos are kept.")
             } else if case let .working(message) = model.update {
                 ProgressView().controlSize(.small).help(message)
@@ -375,6 +404,7 @@ struct MenuView: View {
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }
+        .glassButton()
         .controlSize(.small)
     }
 }

@@ -57,6 +57,20 @@ enum UIRenderer {
         rep.size = size
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
+
+        // Liquid Glass is drawn by the window server, so the drawing above shows only the
+        // fallback-looking shapes. On macOS 26, also take a real screenshot of the window.
+        if LiquidGlass.isAvailable {
+            window.setFrameOrigin(NSPoint(x: 80, y: 80))
+            window.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            let shot = url.deletingPathExtension().appendingPathExtension("glass.png")
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            task.arguments = ["-x", "-o", "-l\(window.windowNumber)", shot.path]
+            try? task.run()
+            task.waitUntilExit()
+        }
         window.orderOut(nil)
         print("rendered \(url.lastPathComponent) \(Int(size.width))x\(Int(size.height))")
     }
