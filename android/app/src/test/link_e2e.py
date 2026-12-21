@@ -80,6 +80,8 @@ def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
 for p in ("POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"):
     adb(f"pm grant {PKG} android.permission.{p}")
 open_app()
+# The search ends without a Mac (Bonjour doesn't reach out of the emulator), and its message moves the rest down.
+wait("the search to end", lambda: find("No Mac found") is not None)
 tap("Enter IP address", scroll=True)
 type_in("Mac IP", "10.0.2.2")
 adb("input keyevent KEYCODE_BACK")
