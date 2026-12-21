@@ -7,7 +7,7 @@ import SwiftUI
 
 @MainActor
 @objc(MMPhotoSyncTool)
-final class PhotoSyncTool: NSObject, MacModPlugin {
+final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     static let id = "photosync"
     let toolID = PhotoSyncTool.id
     /// The running tool, for the panel's buttons.
@@ -20,6 +20,8 @@ final class PhotoSyncTool: NSObject, MacModPlugin {
 
     private var model: AppModel?
     private var popover: NSPopover?
+    /// Click and key monitors that close the panel while it's open.
+    private var monitors: [Any] = []
 
     override init() {
         // Share settings with the stand-alone PhotoSync app; MacMod's handles updates and login.
@@ -82,6 +84,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin {
                 guard let self else { return }
                 let pop = self.popover ?? NSPopover()
                 pop.behavior = .transient
+                pop.delegate = self
                 pop.animates = true
                 // Size the popover to the panel before showing it; otherwise it opens at a default
                 // size and the top of the panel is cut off.
@@ -95,6 +98,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin {
                 NSApp.activate(ignoringOtherApps: true)
                 if let button = ModHost.statusButton {
                     pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+                    self.installMonitors()
                 } else {
                     // Menu bar icon hidden: show the panel in a small window instead.
                     let window = NSWindow(contentViewController: NSHostingController(rootView: MenuView().environmentObject(model)))
@@ -109,7 +113,43 @@ final class PhotoSyncTool: NSObject, MacModPlugin {
     }
 
     func closePanel() {
-        popover?.performClose(nil)
+        removeMonitors()
+        if let pop = popover, pop.isShown { pop.close() }
+    }
+
+    /// The panel belongs to MacMod's (a menu bar app), so the system doesn't always close it on an
+    /// outside click. Close it ourselves: a click outside the panel, a click on the menu bar icon
+    /// (eaten, so the menu doesn't open on top), a click in another app, or Esc.
+    private func installMonitors() {
+        removeMonitors()
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown], handler: { [weak self] event in
+            let consume: Bool = MainActor.assumeIsolated {
+                guard let self, let pop = self.popover, pop.isShown else { return false }
+                if event.type == .keyDown {
+                    guard event.keyCode == 53 else { return false }   // Esc
+                    self.closePanel()
+                    return true
+                }
+                let panelWindow = pop.contentViewController?.view.window
+                if let w = event.window, w === panelWindow { return false }
+                let onIcon = event.window != nil && event.window === ModHost.statusButton?.window
+                self.closePanel()
+                return onIcon
+            }
+            return consume ? nil : event
+        }) { monitors.append(local) }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.closePanel() }
+        }) { monitors.append(global) }
+    }
+
+    private func removeMonitors() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+    }
+
+    nonisolated func popoverDidClose(_ notification: Notification) {
+        MainActor.assumeIsolated { removeMonitors() }
     }
 
     func makeSettingsController() -> NSViewController {
