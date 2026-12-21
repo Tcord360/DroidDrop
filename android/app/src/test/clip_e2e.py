@@ -20,6 +20,7 @@ def shot(name):
 
 def fail(what):
     shot("FAILED")
+    print("On screen:", [n.get("text") for n in nodes() if n.get("text")])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V", "AndroidRuntime:E", "ActivityManager:E"], capture_output=True, text=True).stdout)
     print(adb("dumpsys", "accessibility")[:3000])
     raise SystemExit("FAILED: " + what)
@@ -123,8 +124,12 @@ search_field()
 post("/text", b"fromthemac")
 wait("the phone's ack", lambda: mac()["acks"])
 time.sleep(1)
-adb("input", "keyevent", "279")  # paste
-wait("the Mac's text to be pasted", lambda: find("fromthemac") is not None)
+for _ in range(4):
+    adb("input", "keyevent", "279")  # paste
+    time.sleep(1)
+    if find("fromthemac", "android.widget.EditText") is not None: break
+    search_field()  # a freshly started emulator can close Settings search by itself
+else: fail("the Mac's text couldn't be pasted")
 shot("4-pasted")
 print("ok  text from the Mac can be pasted in another app")
 
@@ -176,6 +181,7 @@ copy_word("automaticword", watched=True)
 wait("copied text to arrive by itself", lambda: sent("automaticword"), 15)
 shot("6-automatic")
 print("ok  copying on the phone sends it by itself")
+print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V"], capture_output=True, text=True).stdout[-3000:])
 
 n = len(mac()["clips"])
 post("/text", b"noecho")
@@ -191,9 +197,10 @@ acks = len(mac()["acks"])
 post("/image", shot_png)
 wait("the picture's ack", lambda: len(mac()["acks"]) > acks)
 adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-for _ in range(6):
+for i in range(12):
     if find("Got a picture from your Mac") is not None: break
-    adb("input", "swipe", "500", "1600", "500", "900", "300")
+    y = ("1600", "900") if i % 6 < 3 else ("900", "1600")  # down, then up again
+    adb("input", "swipe", "500", y[0], "500", y[1], "300")
 else: fail("the picture didn't reach the clipboard")
 shot("7-picture")
 print("ok  reconnects by itself, and takes pictures")

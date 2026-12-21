@@ -7,21 +7,27 @@ import android.content.res.Resources
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import com.photosync.android.BuildConfig
+import com.photosync.android.R
 import java.util.concurrent.Executors
 
 /**
  * Sends what's copied on this phone by itself. Since Android 10, apps can't watch the clipboard
- * in the background, so this notices a tap on a copy button (or a "Copied" message) and then
+ * in the background, so this notices a copy button, Android's preview or a "Copied" message, and then
  * opens an invisible one-pixel window for a moment: with the focus, reading is allowed.
  */
 class CopyWatcherService : AccessibilityService() {
     companion object {
         private const val TAG = "ClipSync"
+
+        /** When a bar with a Copy button (over selected text) was last on screen. Outlives a restart of the service. */
+        private var copyBarAt = 0L
 
         fun isOn(context: Context): Boolean {
             val on = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -46,17 +52,34 @@ class CopyWatcherService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName == packageName) return
+        if (BuildConfig.DEBUG) Log.d(TAG, "Event ${AccessibilityEvent.eventTypeToString(event.eventType)} " +
+            "${event.packageName} ${event.className} ${event.text} ${event.contentDescription}")
         val prefs = ClipPrefs(this)
         if (!prefs.isPaired || !prefs.enabled) return
-        // Android's own "copied" preview is a window of the system interface.
-        val preview = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            event.packageName == "com.android.systemui" && event.className?.contains("clipboard", ignoreCase = true) == true
-        val fromSystem = event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.packageName == "com.android.systemui"
-        if (!preview && !(fromSystem && (event.text.any(CopyHints::matches) || CopyHints.matches(event.contentDescription)))) return
+        if (!noticesCopy(event)) return
         Log.i(TAG, "Something was copied in ${event.packageName}") // never the text itself
         // Give the app a moment to put it on the clipboard.
         main.removeCallbacks(peek)
         main.postDelayed(peek, 250)
+    }
+
+    private fun noticesCopy(event: AccessibilityEvent): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val says = event.text.any(CopyHints::matches) || CopyHints.matches(event.contentDescription)
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // "DropDroid pasted from your clipboard" is about this very app.
+            return says && event.text.none { it.contains(getString(R.string.app_name)) }
+        }
+        if (event.packageName != "com.android.systemui") {
+            if (says) copyBarAt = now
+            return false
+        }
+        // Android's own preview of what was copied. Android 14 doesn't say what the window is,
+        // so there it only counts shortly after a Copy button was on screen.
+        val preview = event.className?.contains("clipboard", ignoreCase = true) == true
+        val afterCopyBar = copyBarAt > 0 && now - copyBarAt < 30_000
+        if (afterCopyBar) copyBarAt = 0
+        return says || preview || afterCopyBar
     }
 
     private fun openWindow() {

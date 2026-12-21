@@ -240,6 +240,7 @@ class ClipSyncService : Service() {
 
     // ---- Notification ----
 
+    @Synchronized
     private fun update(change: (State) -> State) {
         val before = state.value
         state.value = change(before)
