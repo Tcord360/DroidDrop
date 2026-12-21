@@ -15,13 +15,20 @@ env:
 
 jobs:
   mac:
-    runs-on: macos-26
+    # macos-26 runners often sit in the queue; macos-15 with the newest Xcode (26 SDK) builds the same app.
+    runs-on: macos-15
     env:
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
       HAS_SELF_SIGN: ${{ secrets.MAC_SIGNING_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version; swift --version
 
       # A stable certificate keeps macOS's Photos permission valid across updates.
       - name: Load signing certificate
