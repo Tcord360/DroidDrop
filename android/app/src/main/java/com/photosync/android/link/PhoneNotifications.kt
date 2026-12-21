@@ -51,6 +51,9 @@ class PhoneNotifications : NotificationListenerService() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 200
     }
 
+    /** Answers sent from the Mac, per notification. */
+    private val answers = HashMap<String, String>()
+
     override fun onListenerConnected() { running = this }
     override fun onListenerDisconnected() { if (running === this) running = null }
     override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
@@ -66,6 +69,8 @@ class PhoneNotifications : NotificationListenerService() {
             ?.toString().orEmpty().take(1000)
         if (title.isEmpty() && text.isEmpty()) return
         if (shown.put(sbn.key, "$title\n$text") == "$title\n$text") return
+        // Messaging apps add your own answer to the notification; that's no news for the Mac.
+        if (synchronized(answers) { answers.remove(sbn.key) }.let { it != null && text.endsWith(it) }) return
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }
             .getOrDefault(sbn.packageName)
         val header = JSONObject().put("t", "note").put("key", sbn.key).put("pkg", sbn.packageName).put("app", app)
@@ -98,6 +103,7 @@ class PhoneNotifications : NotificationListenerService() {
             action.remoteInputs.filter { it.allowFreeFormInput }.forEach { results.putCharSequence(it.resultKey, text) }
             val intent = Intent()
             RemoteInput.addResultsToIntent(action.remoteInputs, intent, results)
+            synchronized(answers) { answers[key] = text }
             action.actionIntent.send(this, 0, intent)
         }.onFailure { Log.w(TAG, "Couldn't reply: $it") }
     }

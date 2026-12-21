@@ -136,6 +136,8 @@ def notifications():
     if not sms["reply"]: fail(f"no reply button on a text message: {sms}")
     tell(t="note-reply", key=sms["key"], text="On my way")
     wait("the answer among the sent messages", lambda: "On my way" in adb("content query --uri content://sms --projection address:body:type"), 40)
+    time.sleep(3)
+    if any("On my way" in m["text"] for m in said("note")): fail("the answer came back as a new notification")
     print("ok  a text message can be answered from the Mac")
 
 
