@@ -32,11 +32,6 @@ jobs:
         run: |
           (cd mac && ./build_app.sh)
           mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens"
-      - name: TEMP show pictures
-        run: |
-          for n in menu-idle-light.png menu-busy-dark.png menu-fresh-light.png settings-phone-light.png; do
-            sips -s format jpeg -s formatOptions 60 screens/$n --out /tmp/p.jpg >/dev/null
-            echo "PIC $n $(base64 -i /tmp/p.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens-link-mac, path: screens, if-no-files-found: ignore }
@@ -84,17 +79,6 @@ jobs:
       - name: Stand-in Mac log
         if: always()
         run: cat photos.log link.log
-      - name: TEMP show pictures
-        if: always()
-        run: |
-          "$RUNNER_TEMP/venv/bin/pip" -q install pillow
-          "$RUNNER_TEMP/venv/bin/python" - <<'P'
-          import base64, glob, io, os
-          from PIL import Image
-          for f in sorted(glob.glob("screens-link/*.png")):
-              i = Image.open(f).convert("RGB"); i.thumbnail((500, 1000)); b = io.BytesIO(); i.save(b, "JPEG", quality=60)
-              print("PIC", os.path.basename(f), base64.b64encode(b.getvalue()).decode())
-          P
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-link-${{ matrix.api }}", path: screens-link, if-no-files-found: ignore }
