@@ -289,7 +289,10 @@ private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
         scope.launch {
             macs = runCatching { Discovery(context).discover() }.getOrDefault(emptyList())
             searching = false
-            if (macs.isEmpty()) error = "No Mac found. Make sure the PhotoSync Mac app is open and both devices are on the same Wi-Fi."
+            if (macs.isEmpty()) error = if (LocalScan.onWifi(context))
+                "No Mac found. Make sure the PhotoSync Mac app is open on the same Wi-Fi. School and office Wi-Fi often " +
+                    "block devices from seeing each other: then turn on your phone's hotspot and connect the Mac to it."
+            else "No Mac found. Make sure the PhotoSync Mac app is open and on the same network."
         }
     }
     LaunchedEffect(Unit) { search() }
@@ -447,7 +450,13 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
                     result.onSuccess { (name, pr) ->
                         pending = name to pr
                         if (pr.previous.isNotEmpty()) previous = pr.previous else startFresh()
-                    }.onFailure { error = it.message ?: "Couldn't reach the Mac" }
+                    }.onFailure {
+                        error = if (it is java.net.SocketTimeoutException || it is java.net.ConnectException ||
+                            it is java.net.NoRouteToHostException)
+                            "Couldn't reach the Mac at ${mac.host}. If you're on school or office Wi-Fi, it probably blocks " +
+                                "devices from talking to each other: use your phone's hotspot instead."
+                        else it.message ?: "Couldn't reach the Mac"
+                    }
                 }
             }) { Text(if (busy) "Pairing…" else "Pair") }
         },
@@ -497,6 +506,7 @@ private fun OptionsCard(prefs: Prefs) {
     var recheck by remember { mutableStateOf(false) }
     var instant by remember { mutableStateOf(prefs.instantUpload) }
     var bursts by remember { mutableStateOf(prefs.burstMode) }
+    var hotspot by remember { mutableStateOf(prefs.hotspotFallback) }
     var delay by remember { mutableIntStateOf(prefs.instantDelaySeconds) }
 
     Card(Modifier.fillMaxWidth()) {
@@ -507,6 +517,14 @@ private fun OptionsCard(prefs: Prefs) {
             }
             OptionRow("Camera photos only", "Skip screenshots, WhatsApp images and downloads", camera) {
                 camera = it; prefs.cameraOnly = it; prefs.backUpToMac()
+            }
+            OptionRow(
+                "Use my hotspot when Wi-Fi blocks the Mac",
+                "School and office Wi-Fi often block devices from reaching each other. Connect the Mac to your phone's hotspot and new photos go over it, without using mobile data.",
+                hotspot,
+            ) {
+                hotspot = it; prefs.hotspotFallback = it; prefs.backUpToMac()
+                SyncWorker.armInstant(context, androidx.work.ExistingWorkPolicy.REPLACE)
             }
             BurstRow(bursts) { bursts = it; prefs.burstMode = it; prefs.backUpToMac() }
             OptionRow("Only on Wi-Fi", null, wifi) {

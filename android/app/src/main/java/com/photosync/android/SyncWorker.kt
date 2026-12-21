@@ -29,6 +29,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val INSTANT = "sync-instant"
         const val KEY_INSTANT = "instant"
         const val KEY_SHARED = "sharedManifest"
+        const val TAG_MANUAL = "manual"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_STAGE = "stage"
@@ -45,6 +46,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         fun syncNow(context: Context, expedited: Boolean = false, wakeWindow: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setInputData(workDataOf(KEY_WAKE_WINDOW to wakeWindow))
+                .apply { if (!wakeWindow) addTag(TAG_MANUAL) }
                 .setConstraints(constraints(Prefs(context)))
                 .apply { if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                 .build()
@@ -65,7 +67,13 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             }
             val delay = java.time.Duration.ofSeconds(prefs.instantDelaySeconds.toLong())
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                // Traffic to a Mac on the phone's hotspot uses no mobile data, so with the hotspot
+                // option on, don't wait for Wi-Fi; the sync itself checks it won't use mobile data.
+                .setRequiredNetworkType(when {
+                    prefs.hotspotFallback -> NetworkType.NOT_REQUIRED
+                    prefs.wifiOnly -> NetworkType.UNMETERED
+                    else -> NetworkType.CONNECTED
+                })
                 .addContentUriTrigger(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
                 .apply {
                     if (prefs.includeVideos) addContentUriTrigger(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
@@ -103,6 +111,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     }
 
     private val prefs = Prefs(applicationContext)
+
+    /** A sync the user is waiting for: a new photo, a shared photo or "Sync now" (not the 30-minute check). */
+    private val onDemand: Boolean
+        get() = inputData.getBoolean(KEY_INSTANT, false) || inputData.getString(KEY_SHARED) != null ||
+            tags.contains(TAG_MANUAL)
     private val startedAt = System.currentTimeMillis()
 
     /** True once the user tapped Stop (or WorkManager cancelled this run). */
@@ -120,6 +133,13 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             return@withContext if (instant) Result.retry() else Result.success()
         }
         try {
+            // "Only on Wi-Fi": a new-photo run may still go over this phone's hotspot (local, no
+            // mobile data), but not over mobile data itself.
+            if (instant && prefs.wifiOnly && !LocalScan.onUnmeteredNetwork(applicationContext) &&
+                LocalScan.hotspotPrefixes(applicationContext).isEmpty()) {
+                prefs.lastResult = "New photos wait for Wi-Fi · ${timeNow()}"
+                return@withContext Result.success()
+            }
             var summary = runSync()
             // Photos taken while this run was busy (a burst, say) don't re-trigger it, so
             // look again until a pass finds nothing new.
@@ -302,8 +322,17 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
 
         val name = prefs.serviceName
-        val found = Discovery(applicationContext).discover().firstOrNull { name == null || it.serviceName == name }
-            ?: throw IOException("Mac not found on this network. Is the PhotoSync Mac app running?")
+        val ctx = applicationContext
+        // Bonjour covers the phone's hotspot too (see Discovery); the 30-minute check skips it.
+        val found = (if (onDemand || !prefs.hotspotFallback) Discovery(ctx).discover()
+                     else Discovery(ctx).discover().filter { LocalScan.hotspotPrefixes(ctx).none { p -> it.host.startsWith(p) } })
+            .firstOrNull { name == null || it.serviceName == name || it.serviceName == prefs.macName }
+            ?: throw IOException(when {
+                LocalScan.onWifi(ctx) -> "Can't reach the Mac on this Wi-Fi. School and office networks often block " +
+                    "devices from talking to each other: turn on your phone's hotspot and connect the Mac to it."
+                LocalScan.hotspotPrefixes(ctx).isNotEmpty() -> "Mac not found on your hotspot. Is it connected to it, with PhotoSync running?"
+                else -> "Mac not found on this network. Is the PhotoSync Mac app running?"
+            })
         prefs.host = found.host
         prefs.port = found.port
         return MacClient(found.host, found.port, token).also { remember(it.pingInfo()) }

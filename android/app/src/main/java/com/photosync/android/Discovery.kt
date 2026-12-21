@@ -43,7 +43,11 @@ class Discovery(private val context: Context) {
             }
             val snapshot = synchronized(found) { found.toList() }
             // Older Android versions can only resolve one service at a time, so go one by one.
-            return snapshot.mapNotNull { resolve(it) }
+            val bonjour = snapshot.mapNotNull { resolve(it) }
+            // Macs on this phone's hotspot, where Bonjour often doesn't reach.
+            val hotspot = LocalScan.scan(LocalScan.hotspotPrefixes(context))
+                .filter { h -> bonjour.none { it.host == h.host } }
+            return bonjour + hotspot
         } finally {
             lock.release()
         }

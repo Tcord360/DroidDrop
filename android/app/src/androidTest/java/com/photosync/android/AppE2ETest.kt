@@ -209,4 +209,10 @@ class AppE2ETest {
         addNamed((1..4).map { "20261221_101500_00$it.jpg" })
         waitFor("all 4 frames, tagged for a burst album", 90_000) { stats().getInt("burstTagged") - tagged >= 4 }
     }
+
+    @Test fun test7_hotspotScanFindsTheMac() {
+        // The emulator's own small network stands in for a hotspot: the stand-in Mac is at 10.0.2.2.
+        val found = kotlinx.coroutines.runBlocking { LocalScan.scan(listOf("10.0.2.")) }
+        assertTrue("scan should find the Mac at 10.0.2.2, found $found", found.any { it.host == "10.0.2.2" && it.serviceName == "Test Mac" })
+    }
 }

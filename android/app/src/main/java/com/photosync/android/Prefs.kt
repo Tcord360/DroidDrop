@@ -47,6 +47,11 @@ class Prefs(context: Context) {
             ?: if (sp.getBoolean("burstBestOnly", true)) "BEST" else "ALL")
         set(v) = sp.edit().putString("burstMode", v.name).apply()
 
+    /** When Wi-Fi blocks the Mac (school, office), reach it over the phone's own hotspot. */
+    var hotspotFallback: Boolean
+        get() = sp.getBoolean("hotspotFallback", true)
+        set(v) = sp.edit().putBoolean("hotspotFallback", v).apply()
+
     /** Send each new photo as soon as it's taken (when the Mac can be reached). */
     var instantUpload: Boolean
         get() = sp.getBoolean("instantUpload", false)
@@ -94,6 +99,7 @@ class Prefs(context: Context) {
         .put("autoSync", autoSync)
         .put("cutoffMs", cutoffMs)
         .put("instantUpload", instantUpload)
+        .put("hotspotFallback", hotspotFallback)
         .put("burstMode", burstMode.name)
         .put("instantDelay", instantDelaySeconds)
 
@@ -104,6 +110,7 @@ class Prefs(context: Context) {
         if (j.has("autoSync")) autoSync = j.getBoolean("autoSync")
         if (j.has("cutoffMs")) cutoffMs = j.getLong("cutoffMs")
         if (j.has("instantUpload")) instantUpload = j.getBoolean("instantUpload")
+        if (j.has("hotspotFallback")) hotspotFallback = j.getBoolean("hotspotFallback")
         if (j.has("burstMode")) burstMode = BurstMode.from(j.getString("burstMode"))
         if (j.has("instantDelay")) instantDelaySeconds = j.getInt("instantDelay")
     }

@@ -58,7 +58,11 @@ object SharedUploads {
         val req = OneTimeWorkRequestBuilder<SyncWorker>()
             .setInputData(workDataOf(SyncWorker.KEY_SHARED to manifest.path))
             .setConstraints(Constraints.Builder()
-                .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+                .setRequiredNetworkType(when {
+                    prefs.hotspotFallback -> NetworkType.NOT_REQUIRED
+                    prefs.wifiOnly -> NetworkType.UNMETERED
+                    else -> NetworkType.CONNECTED
+                }).build())
             // Mac asleep or away: try again later (30 s, then longer).
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(TAG)
