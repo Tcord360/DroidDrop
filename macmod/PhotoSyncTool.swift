@@ -83,14 +83,21 @@ final class PhotoSyncTool: NSObject, MacModPlugin {
                 let pop = self.popover ?? NSPopover()
                 pop.behavior = .transient
                 pop.animates = true
-                pop.contentViewController = NSHostingController(rootView: MenuView().environmentObject(model))
+                // Size the popover to the panel before showing it; otherwise it opens at a default
+                // size and the top of the panel is cut off.
+                let host = NSHostingController(rootView: MenuView().environmentObject(model))
+                host.sizingOptions = [.preferredContentSize]
+                pop.contentViewController = host
+                host.view.layoutSubtreeIfNeeded()
+                let size = host.view.fittingSize
+                if size.width > 0, size.height > 0 { pop.contentSize = size }
                 self.popover = pop
                 NSApp.activate(ignoringOtherApps: true)
                 if let button = ModHost.statusButton {
                     pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
                 } else {
                     // Menu bar icon hidden: show the panel in a small window instead.
-                    let window = NSWindow(contentViewController: pop.contentViewController!)
+                    let window = NSWindow(contentViewController: NSHostingController(rootView: MenuView().environmentObject(model)))
                     window.title = "PhotoSync"
                     window.styleMask = [.titled, .closable]
                     window.isReleasedWhenClosed = false
