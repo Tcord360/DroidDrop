@@ -45,8 +45,16 @@ def center(n):
 
 
 def find(text=None, cls=None):
-    for n in nodes():
-        if (text is None or text in (n.get("text") or "") or text == n.get("content-desc")) and (cls is None or n.get("class") == cls): return n
+    """An exact match if there is one, otherwise the first that contains the text."""
+    all = [n for n in nodes() if cls is None or n.get("class") == cls]
+    exact = [n for n in all if text is None or text in (n.get("text"), n.get("content-desc"))]
+    return next(iter(exact or [n for n in all if text in (n.get("text") or "")]), None)
+
+
+def type_text(text):
+    """One letter at a time; the emulator drops some when they come all at once."""
+    for c in text:
+        adb("input", "text", c)
 
 
 def tap(text, scroll=False):
@@ -66,7 +74,7 @@ def search_field(text=None):
     adb("am", "start", "-W", "-a", "android.settings.APP_SEARCH_SETTINGS")
     wait("a text field", lambda: find(cls="android.widget.EditText") is not None)
     adb("input", "tap", *map(str, center(find(cls="android.widget.EditText"))))
-    if text: adb("input", "text", text)
+    if text: type_text(text)
     time.sleep(1)
 
 
@@ -80,7 +88,7 @@ tap("Set up clipboard sync", scroll=True)
 time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
 for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
 tap("Or type the Mac")
-adb("input", "text", "10.0.2.2")
+type_text("10.0.2.2")
 adb("input", "keyevent", "KEYCODE_BACK")  # hides the keyboard
 time.sleep(1)
 shot("1-setup")
