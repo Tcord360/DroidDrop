@@ -88,7 +88,9 @@ tap("Set up clipboard sync", scroll=True)
 time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
 for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
 tap("Or type the Mac")
+time.sleep(2)  # the keyboard slides in
 type_text("10.0.2.2")
+if find("10.0.2.2", "android.widget.EditText") is None: fail("the address field lost a letter")
 adb("input", "keyevent", "KEYCODE_BACK")  # hides the keyboard
 time.sleep(1)
 shot("1-setup")

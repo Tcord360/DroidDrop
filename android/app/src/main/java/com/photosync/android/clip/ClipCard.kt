@@ -140,6 +140,8 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
                         it is RefusedException && it.code == "not-pairing" -> "On your Mac, open Clipboard Sync in MacMod's Settings and click Pair a Phone. Then try again."
                         it is RefusedException -> "Your Mac is busy with another phone. Try again in a moment."
                         it.message == "Pairing cancelled" -> null
+                        it is java.net.SocketTimeoutException || it is java.net.ConnectException || it is java.net.NoRouteToHostException ->
+                            "Couldn't reach a Mac at ${mac.host}. School and office Wi-Fi often block this: then connect the Mac to your phone's hotspot."
                         else -> "That didn't work. Try again, and check the code on your Mac too."
                     }
                 }
@@ -166,7 +168,7 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
         label = { Text("Or type the Mac's address") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
     )
-    if (address.isNotBlank()) Button(enabled = !busy, onClick = {
+    Button(enabled = !busy && address.isNotBlank(), onClick = {
         pair(FoundMac("", address.substringBefore(':'), address.substringAfter(':', "").toIntOrNull() ?: ClipLink.DEFAULT_PORT))
     }) { Text("Connect") }
 
