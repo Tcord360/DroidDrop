@@ -26,7 +26,7 @@ class CopyWatcherService : AccessibilityService() {
     companion object {
         private const val TAG = "ClipSync"
 
-        /** When a bar with a Copy button (over selected text) was last on screen. Outlives a restart of the service. */
+        /** When what may be a bar with a Copy button (over selected text) was last on screen. Outlives a restart of the service. */
         private var copyBarAt = 0L
 
         fun isOn(context: Context): Boolean {
@@ -71,11 +71,13 @@ class CopyWatcherService : AccessibilityService() {
             return says && event.text.none { it.contains(getString(R.string.app_name)) }
         }
         if (event.packageName != "com.android.systemui") {
-            if (says) copyBarAt = now
+            // Android 14 often leaves the bar unnamed too: a bare popup with no text in it.
+            val unnamedPopup = event.className == "android.widget.FrameLayout" && event.text.all { it.isNullOrBlank() }
+            if (says || unnamedPopup) copyBarAt = now
             return false
         }
         // Android's own preview of what was copied. Android 14 doesn't say what the window is,
-        // so there it only counts shortly after a Copy button was on screen.
+        // so there it only counts shortly after what may have been a bar with a Copy button.
         val preview = event.className?.contains("clipboard", ignoreCase = true) == true
         val afterCopyBar = copyBarAt > 0 && now - copyBarAt < 30_000
         if (afterCopyBar) copyBarAt = 0
@@ -86,7 +88,10 @@ class CopyWatcherService : AccessibilityService() {
         if (window != null) return
         val view = object : View(this) {
             override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-                if (hasWindowFocus) { send(); closeWindow() }
+                if (!hasWindowFocus) return
+                send()
+                // Not right here: Android still uses the window after this and would crash.
+                main.post { closeWindow() }
             }
         }
         val params = WindowManager.LayoutParams(

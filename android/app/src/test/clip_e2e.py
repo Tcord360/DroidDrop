@@ -204,4 +204,6 @@ for i in range(12):
 else: fail("the picture didn't reach the clipboard")
 shot("7-picture")
 print("ok  reconnects by itself, and takes pictures")
+crashes = subprocess.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E"], capture_output=True, text=True).stdout
+if f"Process: {PKG}" in crashes: fail("the app crashed along the way")
 print("ALL PASSED")
