@@ -108,7 +108,9 @@ private fun App() {
     val wm = remember { WorkManager.getInstance(context) }
     val nowInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.NOW).collectAsState(initial = emptyList())
     val periodicInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.PERIODIC).collectAsState(initial = emptyList())
-    val running = (nowInfos + periodicInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
+    val instantInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.INSTANT).collectAsState(initial = emptyList())
+    // Show progress for every kind of sync: manual, every-30-minutes, and new-photo.
+    val running = (nowInfos + periodicInfos + instantInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
     val queued = nowInfos.any { it.state == WorkInfo.State.ENQUEUED }
     LaunchedEffect(running == null) { refresh++ }
 
@@ -168,6 +170,14 @@ private fun App() {
                                 else -> lastResult ?: "Not synced yet"
                             }
                         )
+                        if (prefs.instantUpload) {
+                            Text(
+                                "New photos are sent " +
+                                    if (prefs.instantDelaySeconds == 0) "right away" else "${prefs.instantDelaySeconds} s after you take them",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Button(
                         onClick = { SyncWorker.syncNow(context) },
