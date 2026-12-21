@@ -36,8 +36,10 @@ class ClipLinkTest {
 
             post("/text", "Hallo 👋".toByteArray())
             assertEquals("Hallo 👋", link.receive().payload.decodeToString())
-            post("/image", picture)
+            // The stand-in Mac answers once the picture is sent, which needs us to be reading.
+            val posting = Thread { post("/image", picture) }.apply { start() }
             assertArrayEquals(picture, link.receive().payload)
+            posting.join()
         }
 
         assertThrows(Exception::class.java) { ClipLink.connect("127.0.0.1", 8766, "phone-1", "Pixel", ByteArray(32)) }
