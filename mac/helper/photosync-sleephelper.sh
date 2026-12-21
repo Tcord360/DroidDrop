@@ -1,8 +1,8 @@
 #!/bin/bash
-# PhotoSync sleep helper
+# MacDroid sleep helper
 # HELPER_VERSION=3
 #
-# Runs as root (installed as a LaunchDaemon by the PhotoSync app after the user
+# Runs as root (installed as a LaunchDaemon by the MacDroid app after the user
 # enters their password once). While "Receive while asleep" is on, it:
 #   1. schedules the Mac to wake on a fixed timetable (every N minutes, on the clock),
 #   2. after such a wake with the lid closed, keeps the Mac awake for a short window
@@ -17,7 +17,7 @@
 # A phone that has finished (or chooses not to sync, e.g. because it isn't charging)
 # says so through the release file, and the Mac goes back to sleep right away.
 #
-# Arguments: <config> <activity> <phones> <release>   (files written by the PhotoSync app)
+# Arguments: <config> <activity> <phones> <release>   (files written by the MacDroid app)
 
 CONF="$1"
 ACT="$2"

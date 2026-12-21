@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">PhotoSync</string>
+    <string name="app_name">MacDroid</string>
+    <string name="copy_watcher_description">Lets MacDroid notice when you tap Copy, so it can send what you copied to your paired Mac. It only looks for copy buttons and \"copied\" messages, keeps nothing, and can\'t see passwords you type.</string>
 </resources>

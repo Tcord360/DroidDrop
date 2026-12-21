@@ -62,7 +62,7 @@ struct SettingsPage: View {
     @ViewBuilder private var general: some View {
         if !AppDefaults.embedded {
             Section {
-                Toggle("Open PhotoSync at login", isOn: $model.launchAtLogin)
+                Toggle("Open MacDroid at login", isOn: $model.launchAtLogin)
             }
         }
         Section {

@@ -1,5 +1,5 @@
-// PhotoSync as a MacMod's plug-in: the Mac app's own receiver, Photos import and menu, driven by
-// MacMod's. The Android app talks to it exactly as it does to the PhotoSync app: same network
+// MacDroid as a MacMod's plug-in: the Mac app's own receiver, Photos import and menu, driven by
+// MacMod's. The Android app talks to it exactly as it does to the MacDroid app: same network
 // protocol, same pairing, same saved phones. Built by macmod/build_module.sh.
 
 import AppKit
@@ -13,7 +13,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     /// The running tool, for the panel's buttons.
     static weak var current: PhotoSyncTool?
 
-    let title = "PhotoSync"
+    let title = "MacDroid"
     let symbol = "arrow.triangle.2.circlepath.camera"
     let blurb = "Receives photos from your Android phone over Wi-Fi and adds them to Photos."
     let canStopLive = false
@@ -24,7 +24,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     private var monitors: [Any] = []
 
     override init() {
-        // Share settings with the stand-alone PhotoSync app; MacMod's handles updates and login.
+        // Share settings with the stand-alone MacDroid app; MacMod's handles updates and login.
         AppDefaults.store = UserDefaults(suiteName: "com.photosync.mac") ?? .standard
         AppDefaults.embedded = true
         super.init()
@@ -70,7 +70,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
             menu.addItem(ModMenu.disabled("\(formatCount(model.counts.imported)) photos & videos received"))
         }
         menu.addItem(.separator())
-        menu.addItem(ModMenu.item("Show PhotoSync Panel…", target: self, action: #selector(showPanel)))
+        menu.addItem(ModMenu.item("Show MacDroid Panel…", target: self, action: #selector(showPanel)))
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
     }
 
@@ -102,7 +102,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 } else {
                     // Menu bar icon hidden: show the panel in a small window instead.
                     let window = NSWindow(contentViewController: NSHostingController(rootView: MenuView().environmentObject(model)))
-                    window.title = "PhotoSync"
+                    window.title = "MacDroid"
                     window.styleMask = [.titled, .closable]
                     window.isReleasedWhenClosed = false
                     window.center()

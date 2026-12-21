@@ -11,7 +11,7 @@ import java.net.URLEncoder
 class UnauthorizedException : IOException("The Mac no longer recognises this phone. Pair again.")
 class StoppedException : IOException("Stopped")
 
-/** Talks to the PhotoSync Mac app over plain HTTP on the local network. */
+/** Talks to the MacDroid Mac app over plain HTTP on the local network. */
 class MacClient(private val host: String, private val port: Int, private val token: String? = null) {
 
     private fun url(path: String): URL {
@@ -68,7 +68,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
         val c = open("/ping", "GET")
         try {
             val j = readJson(c)
-            if (j.optString("app") != "PhotoSync") throw IOException("Not a PhotoSync Mac")
+            if (j.optString("app") != "PhotoSync") throw IOException("Not a MacDroid Mac")
             val sleep = j.optJSONObject("sleepSync")
             return PingInfo(
                 j.optString("name", host),
@@ -82,7 +82,7 @@ class MacClient(private val host: String, private val port: Int, private val tok
         }
     }
 
-    /** Returns the Mac's display name, or throws if it isn't a PhotoSync Mac. */
+    /** Returns the Mac's display name, or throws if it isn't a MacDroid Mac. */
     fun ping(): String = pingInfo().name
 
     data class PreviousPhone(val id: String, val name: String, val pairedAtMs: Long, val hasSettings: Boolean)

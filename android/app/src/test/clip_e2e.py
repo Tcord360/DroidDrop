@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Clipboard sync on a real Android system: drives the installed app with adb, against the
+stand-in Mac (clip_peer.py mac). Copies and pastes in Android's own Settings search field."""
+import json, os, re, subprocess, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+
+PKG = "com.photosync.android"
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else "screens-clip"
+os.makedirs(SHOTS, exist_ok=True)
+
+
+def adb(*a, check=False): return subprocess.run(["adb", "shell", *a], capture_output=True, text=True, check=check).stdout
+def mac(): return json.load(urllib.request.urlopen("http://127.0.0.1:8767/", timeout=5))
+def post(path, body): return json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8767" + path, data=body), timeout=10))
+
+
+def shot(name):
+    with open(f"{SHOTS}/{name}.png", "wb") as f: subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f)
+
+
+def fail(what):
+    shot("FAILED")
+    print(subprocess.run(["adb", "logcat", "-d", "-t", "400"], capture_output=True, text=True).stdout)
+    raise SystemExit("FAILED: " + what)
+
+
+def wait(what, check, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        r = check()
+        if r: return r
+        time.sleep(0.5)
+    fail("waiting for " + what)
+
+
+def nodes():
+    adb("uiautomator", "dump", "/sdcard/ui.xml")
+    try: return list(ET.fromstring(adb("cat", "/sdcard/ui.xml")).iter("node"))
+    except ET.ParseError: return []
+
+
+def center(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def find(text=None, cls=None):
+    for n in nodes():
+        if (text is None or text in (n.get("text") or "") or text == n.get("content-desc")) and (cls is None or n.get("class") == cls): return n
+
+
+def tap(text, scroll=False):
+    for _ in range(12):
+        n = find(text)
+        if n is not None:
+            adb("input", "tap", *map(str, center(n)))
+            return
+        if scroll: adb("input", "swipe", "500", "1600", "500", "900", "300")
+        time.sleep(0.7)
+    fail(f"no '{text}' on screen")
+
+
+def search_field(text=None):
+    """Android's Settings search, with an empty text field in focus."""
+    adb("am", "force-stop", "com.google.android.settings.intelligence")
+    adb("am", "start", "-W", "-a", "android.settings.APP_SEARCH_SETTINGS")
+    wait("a text field", lambda: find(cls="android.widget.EditText") is not None)
+    adb("input", "tap", *map(str, center(find(cls="android.widget.EditText"))))
+    if text: adb("input", "text", text)
+    time.sleep(1)
+
+
+def sent(text): return any(c["text"] == text for c in mac()["clips"])
+
+
+# ---- Pair ----
+adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+tap("Set up clipboard sync", scroll=True)
+time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
+for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
+tap("Or type the Mac")
+adb("input", "text", "10.0.2.2")
+adb("input", "keyevent", "KEYCODE_BACK")  # hides the keyboard
+time.sleep(1)
+shot("1-setup")
+tap("Connect", scroll=True)
+wait("the code", lambda: find("Does Test Mac show this code?") is not None)
+code = mac()["code"]
+if find(f"{code[:3]} {code[3:]}") is None: fail("the phone shows another code than the Mac")
+shot("2-code")
+tap("Yes, same code")
+wait("the connection", lambda: mac()["online"])
+time.sleep(1)
+shot("3-connected")
+print("ok  paired with the same code on both sides, and connected")
+
+# ---- Mac to phone, with the app in the background ----
+search_field()
+post("/text", b"fromthemac")
+wait("the phone's ack", lambda: mac()["acks"])
+time.sleep(1)
+adb("input", "keyevent", "279")  # paste
+wait("the Mac's text to be pasted", lambda: find("fromthemac") is not None)
+shot("4-pasted")
+print("ok  text from the Mac can be pasted in another app")
+
+# ---- Phone to Mac by hand ----
+adb("am", "start", "-W", "-a", "android.intent.action.PROCESS_TEXT", "-t", "text/plain",
+    "--es", "android.intent.extra.PROCESS_TEXT", "selectedtext", "-n", f"{PKG}/.clip.ClipSendActivity")
+wait("selected text on the Mac", lambda: sent("selectedtext"))
+print("ok  Send to Mac from the text menu")
+
+
+def copy_word(word):
+    search_field(word)
+    x, y = center(find(word, "android.widget.EditText"))
+    left = int(re.findall(r"\d+", find(word, "android.widget.EditText").get("bounds"))[0])
+    adb("input", "swipe", str(left + 60), str(y), str(left + 60), str(y), "900")  # long press
+    n = wait("the Copy button", lambda: find("Copy"))
+    time.sleep(3)  # reading the screen pauses accessibility services; let them come back
+    shot("5-copy-" + word)
+    adb("input", "tap", *map(str, center(n)))
+
+
+copy_word("byhandword")
+time.sleep(3)
+if sent("byhandword"): fail("sent without permission")
+adb("am", "start", "-W", "-a", f"{PKG}.SEND_CLIPBOARD", "-n", f"{PKG}/.clip.ClipSendActivity")
+wait("the clipboard on the Mac", lambda: sent("byhandword"))
+print("ok  Send clipboard (tile and notification)")
+
+# ---- Phone to Mac by itself ----
+adb("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.clip.CopyWatcherService")
+adb("settings", "put", "secure", "accessibility_enabled", "1")
+time.sleep(3)
+copy_word("automaticword")
+wait("copied text to arrive by itself", lambda: sent("automaticword"), 15)
+shot("6-automatic")
+print("ok  copying on the phone sends it by itself")
+
+n = len(mac()["clips"])
+post("/text", b"noecho")
+time.sleep(4)
+if len(mac()["clips"]) != n: fail("the Mac's own text was sent back")
+print("ok  text from the Mac isn't sent back")
+
+# ---- Pictures and reconnecting ----
+post("/drop", b"")
+wait("the phone to reconnect", lambda: mac()["online"], 40)
+shot_png = open(f"{SHOTS}/2-code.png", "rb").read()
+acks = len(mac()["acks"])
+post("/image", shot_png)
+wait("the picture's ack", lambda: len(mac()["acks"]) > acks)
+adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+for _ in range(6):
+    if find("Got a picture from your Mac") is not None: break
+    adb("input", "swipe", "500", "1600", "500", "900", "300")
+else: fail("the picture didn't reach the clipboard")
+shot("7-picture")
+print("ok  reconnects by itself, and takes pictures")
+print("ALL PASSED")
