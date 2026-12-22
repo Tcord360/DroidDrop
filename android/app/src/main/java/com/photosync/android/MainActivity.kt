@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         ClipSyncService.startIfOn(this)
         LinkService.startIfOn(this)
         enableEdgeToEdge()
-        setContent { DropDroidTheme { App() } }
+        setContent { DroidDropTheme { App() } }
     }
 }
 
@@ -73,7 +73,7 @@ private fun mediaPermissions(): Array<String> = when {
 }
 
 private enum class Tab(val label: String, val title: String, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
-    PHOTOS("Photos", "DropDroid", R.drawable.sym_photo_library, R.drawable.sym_photo_library_fill),
+    PHOTOS("Photos", "DroidDrop", R.drawable.sym_photo_library, R.drawable.sym_photo_library_fill),
     MAC("Mac", "Your Mac", R.drawable.sym_laptop_mac, R.drawable.sym_laptop_mac_fill),
     SETTINGS("Settings", "Settings", R.drawable.sym_settings, R.drawable.sym_settings_fill),
 }
@@ -176,8 +176,8 @@ private fun App() {
                     if (!full) Group {
                         Block {
                             Text(if (partial) "Allow all photos" else "Allow access to your photos", style = MaterialTheme.typography.titleLarge)
-                            Detail(if (partial) "DropDroid can only see the photos you picked. Allow all of them to sync your whole library."
-                                else "DropDroid needs your photos and videos to send them to your Mac.")
+                            Detail(if (partial) "DroidDrop can only see the photos you picked. Allow all of them to sync your whole library."
+                                else "DroidDrop needs your photos and videos to send them to your Mac.")
                             BigButton("Allow access to all photos") { permLauncher.launch(mediaPermissions()) }
                         }
                     }
@@ -296,7 +296,7 @@ private class UpdateState(private val context: Context, private val scope: Corou
     private fun install(apk: File) {
         when {
             Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
-                status = "Allow DropDroid to install updates, then come back and tap Update again."
+                status = "Allow DroidDrop to install updates, then come back and tap Update again."
                 Updater.openInstallPermissionSettings(context)
             }
             Updater.sameSigner(context, apk) -> {
@@ -305,11 +305,11 @@ private class UpdateState(private val context: Context, private val scope: Corou
             }
             Updater.saveToDownloads(context, apk) -> {
                 status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
-                    "1. Uninstall DropDroid.\n2. Open PhotoSync-android.apk from Downloads.\n" +
+                    "1. Uninstall DroidDrop.\n2. Open PhotoSync-android.apk from Downloads.\n" +
                     "3. Pair with your Mac and choose Restore: your settings and history come back."
             }
             else -> {
-                status = "Uninstall DropDroid, install the new version from the page that opens, then pair and choose Restore."
+                status = "Uninstall DroidDrop, install the new version from the page that opens, then pair and choose Restore."
                 Updater.openReleasePage(context)
             }
         }
@@ -342,7 +342,7 @@ private fun UpdateBanner(state: UpdateState) {
 
 @Composable
 private fun AppVersion(state: UpdateState) = Group("App") {
-    Item(R.drawable.sym_download, "DropDroid ${BuildConfig.VERSION_NAME}", state.status ?: "Updating keeps your settings and paired devices") {
+    Item(R.drawable.sym_download, "DroidDrop ${BuildConfig.VERSION_NAME}", state.status ?: "Updating keeps your settings and paired devices") {
         OutlinedButton(onClick = state::update, enabled = !state.busy) { Text("Update") }
     }
 }
@@ -364,9 +364,9 @@ private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
             macs = runCatching { Discovery(context).discover() }.getOrDefault(emptyList())
             searching = false
             if (macs.isEmpty()) error = if (LocalScan.onWifi(context))
-                "No Mac found. Make sure the DropDroid Mac app is open on the same Wi-Fi. School and office Wi-Fi often " +
+                "No Mac found. Make sure the DroidDrop Mac app is open on the same Wi-Fi. School and office Wi-Fi often " +
                     "block devices from seeing each other: then turn on your phone's hotspot and connect the Mac to it."
-            else "No Mac found. Make sure the DropDroid Mac app is open and on the same network."
+            else "No Mac found. Make sure the DroidDrop Mac app is open and on the same network."
         }
     }
     LaunchedEffect(Unit) { search() }
@@ -484,7 +484,7 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
         title = { Text("Pair with ${mac.serviceName.ifBlank { mac.host }}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Enter the 6-digit code shown in the DropDroid menu on your Mac.")
+                Text("Enter the 6-digit code shown in the DroidDrop menu on your Mac.")
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.filter(Char::isDigit).take(6) },

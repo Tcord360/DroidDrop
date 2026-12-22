@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.DropDroid" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.DroidDrop" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>

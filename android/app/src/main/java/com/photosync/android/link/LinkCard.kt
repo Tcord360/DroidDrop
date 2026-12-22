@@ -67,8 +67,8 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             if (allowed) { notes = it; prefs.sendNotifications = it } else explain = true
         }
         StorageOption(prefs)
-        Item(R.drawable.sym_download, "Files", "Share a file and choose Mac Downloads. Files from your Mac arrive in Download, in the DropDroid folder.")
-        Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DropDroid on your Mac and it rings, even on silent")
+        Item(R.drawable.sym_download, "Files", "Share a file and choose Mac Downloads. Files from your Mac arrive in Download, in the DroidDrop folder.")
+        Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DroidDrop on your Mac and it rings, even on silent")
         Item(R.drawable.sym_link_off, "Disconnect Phone and Mac", onClick = { disconnect = true })
     }
 
@@ -79,7 +79,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         title = { Text("Allow notifications") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Turn on DropDroid in the screen that opens. Your notifications only go to your own Mac, encrypted.")
+                Text("Turn on DroidDrop in the screen that opens. Your notifications only go to your own Mac, encrypted.")
                 Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
             }
         },
@@ -155,12 +155,12 @@ private fun SetUp(photos: Prefs, prefs: LinkPrefs, onPaired: () -> Unit) {
             busy = false; question = null
             result.onSuccess { (mac, port) -> prefs.savePairing(mac, port); onPaired() }.onFailure {
                 error = when {
-                    it is MacClient.TooOldException -> "Update DropDroid on your Mac first."
+                    it is MacClient.TooOldException -> "Update DroidDrop on your Mac first."
                     it is UnauthorizedException -> it.message
                     it is RefusedException -> "Your Mac is busy with another phone. Try again in a moment."
                     it.message == "Pairing cancelled" -> null
                     answered -> "That didn't work. Try again, and choose Yes on your Mac too."
-                    else -> "Can't reach your Mac. Check that DropDroid is open there and that both are on the same network."
+                    else -> "Can't reach your Mac. Check that DroidDrop is open there and that both are on the same network."
                 }
             }
         }

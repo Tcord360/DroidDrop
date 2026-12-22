@@ -184,13 +184,13 @@ def files():
     data = os.urandom(6_000_000)
     post("/file?" + "Report%20caf%C3%A9.pdf", data)
     wait("the phone to confirm the file", lambda: said("file-ok"))
-    got = adb("sha256sum '/sdcard/Download/DropDroid/Report café.pdf'").split(" ")[0]
-    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DropDroid')}")
+    got = adb("sha256sum '/sdcard/Download/DroidDrop/Report café.pdf'").split(" ")[0]
+    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DroidDrop')}")
     adb("cmd statusbar expand-notifications")
     time.sleep(2)
     shot("6-file")
     adb("cmd statusbar collapse")
-    print("ok  a file from the Mac is in Download/DropDroid, unchanged")
+    print("ok  a file from the Mac is in Download/DroidDrop, unchanged")
 
 
     def share(extra, type="text/plain"):

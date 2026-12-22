@@ -40,5 +40,5 @@ private val Light = lightColorScheme(
 
 /** Material You's shapes and parts in fixed greys. It follows the phone's dark setting, not its wallpaper. */
 @Composable
-fun DropDroidTheme(content: @Composable () -> Unit) =
+fun DroidDropTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)

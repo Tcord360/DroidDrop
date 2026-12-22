@@ -66,7 +66,7 @@ private fun Connected(prefs: ClipPrefs, onForget: () -> Unit) {
         title = { Text("Send what I copy") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"DropDroid: send what I copy\" and turn it on.")
+                Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"DroidDrop: send what I copy\" and turn it on.")
                 Text("It only looks for copy buttons and \"copied\" messages, and then sends the clipboard to your own Mac.")
                 Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
             }
