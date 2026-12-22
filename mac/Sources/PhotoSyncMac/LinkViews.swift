@@ -43,6 +43,12 @@ struct LinkSection: View {
                 .disabled(!online)
                 .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
+                Button { link.phoneControl.start(phone) } label: {
+                    Image(systemName: "cursorarrow.rays").frame(width: 18, height: 16)
+                }
+                .disabled(!online)
+                .help("Control \(phone.name) with this Mac's trackpad and keyboard")
+                .accessibilityLabel("Control phone")
                 Button { storage.open(phone) } label: {
                     Image(systemName: storage.isOpen(phone.id) ? "externaldrive.fill" : "externaldrive").frame(width: 18, height: 16)
                 }
@@ -128,6 +134,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText("Files go over your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
         }
+        ControlSettings(mac: link.macControl, phone: link.phoneControl)
         Section("Connected phones") {
             if link.phones.isEmpty {
                 Text("In DroidDrop on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
@@ -154,6 +161,34 @@ struct LinkSettings: View {
                 Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
             }
             .font(.callout)
+        }
+    }
+}
+
+/// Remote control, both ways.
+private struct ControlSettings: View {
+    @ObservedObject var mac: MacControl
+    @ObservedObject var phone: PhoneControl
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $mac.isOn) {
+                Text("Let the phone control this Mac")
+                Text("On the phone, open the Mac tab and tap Trackpad and keyboard.")
+            }
+            if mac.needsPermission && mac.isOn {
+                HStack {
+                    Label("macOS doesn't allow it yet", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Spacer()
+                    Button("Show How…") { mac.showSteps() }
+                }
+            }
+            LabeledContent {
+                Slider(value: $phone.speed, in: 0.4...2.5).frame(width: 160)
+            } label: {
+                Text("Pointer speed on the phone")
+                Text("When you control the phone from this Mac")
+            }
         }
     }
 }

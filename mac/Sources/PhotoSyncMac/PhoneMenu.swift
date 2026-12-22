@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What can be in the phone icon's menu. The raw values are saved, so don't rename them.
 enum PhoneMenuItem: String, CaseIterable, Identifiable {
-    case battery, sendFiles, storage, camera, ring, notifications, downloads, settings
+    case battery, sendFiles, storage, camera, control, ring, notifications, downloads, settings
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .sendFiles: return "Send Files"
         case .storage: return "Phone Storage"
         case .camera: return "Camera Photos"
+        case .control: return "Control Phone"
         case .ring: return "Ring Phone"
         case .notifications: return "Phone Notifications"
         case .downloads: return "Open Downloads"
@@ -26,6 +27,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .sendFiles: return "A window to drop files on"
         case .storage: return "Shows the phone's files in Finder, or ejects them"
         case .camera: return "Opens the phone's camera folder in Finder"
+        case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"
         case .downloads: return "Where files from the phone arrive"
@@ -39,6 +41,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .sendFiles: return "paperplane"
         case .storage: return "externaldrive"
         case .camera: return "photo.on.rectangle"
+        case .control: return "cursorarrow.rays"
         case .ring: return "bell.and.waves.left.and.right"
         case .notifications: return "bell.badge"
         case .downloads: return "arrow.down.doc"
@@ -49,7 +52,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
     /// About one phone, as opposed to this Mac. With several phones these repeat for each.
     var isPerPhone: Bool {
         switch self {
-        case .battery, .sendFiles, .storage, .camera, .ring: return true
+        case .battery, .sendFiles, .storage, .camera, .control, .ring: return true
         case .notifications, .downloads, .settings: return false
         }
     }
@@ -98,8 +101,17 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
     /// Saved choices, without items this version doesn't know and with the ones it added.
     static func complete(_ saved: [PhoneMenuEntry]) -> [PhoneMenuEntry] {
         var seen = Set<String>()
-        let known = saved.filter { $0.item != nil && seen.insert($0.id).inserted }
-        return known + PhoneMenuItem.allCases.filter { !seen.contains($0.id) }.map { PhoneMenuEntry(id: $0.id, on: true) }
+        var all = saved.filter { $0.item != nil && seen.insert($0.id).inserted }
+        // A new item goes below the one it follows by default.
+        var above: String?
+        for item in PhoneMenuItem.allCases {
+            if !seen.contains(item.id) {
+                let i = all.firstIndex { $0.id == above }.map { $0 + 1 } ?? 0
+                all.insert(PhoneMenuEntry(id: item.id, on: true), at: i)
+            }
+            above = item.id
+        }
+        return all
     }
 
     private func save(_ value: Any?, _ key: String) {
@@ -202,6 +214,9 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         case .camera:
             guard let phone else { return }
             menu.addItem(row("Open Camera Photos", symbol, enabled: online) { [link] in link.storage.open(phone, camera: true) })
+        case .control:
+            guard let phone else { return }
+            menu.addItem(row("Control Phone", symbol, enabled: online) { [link] in link.phoneControl.start(phone) })
         case .ring:
             guard let phone else { return }
             let ringing = link.ringing.contains(phone.id)

@@ -10,14 +10,13 @@ permissions:
 
 jobs:
   mac:
-    if: github.event_name == 'workflow_dispatch'  # TEMP: Android first, the Mac queue is long
     name: Mac side (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, xcode-27]  # the second one is macOS 27
+        os: [xcode-27]  # TEMP: only macOS 27 for now
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode

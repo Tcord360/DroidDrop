@@ -1,5 +1,6 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
-// input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu".
+// input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
+// "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
 import AppKit
@@ -15,6 +16,21 @@ MainActor.assumeIsolated {
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder)
     let menu = PhoneMenu(link: link, preview: false)
+    link.macControl.post = { e in
+        let t = e.type
+        var text = ""
+        if t == .keyDown || t == .keyUp {
+            var n = 0; var c = [UniChar](repeating: 0, count: 40)
+            e.keyboardGetUnicodeString(maxStringLength: 40, actualStringLength: &n, unicodeString: &c)
+            text = "code=\(e.getIntegerValueField(.keyboardEventKeycode)) text=\(String(utf16CodeUnits: c, count: n))"
+        } else if t == .scrollWheel {
+            text = "y=\(e.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)) phase=\(e.getIntegerValueField(.scrollWheelEventScrollPhase)) momentum=\(e.getIntegerValueField(.scrollWheelEventMomentumPhase))"
+        } else { text = "x=\(Int(e.location.x)) y=\(Int(e.location.y)) clicks=\(e.getIntegerValueField(.mouseEventClickState))" }
+        print("EVENT type=\(t.rawValue) flags=\(e.flags.rawValue & 0xff0000) \(text)")
+    }
+    var allowed = false
+    link.macControl.probe = { $0(allowed) }
+    let real = MacControl(preview: false) { m, _ in print("REAL", m["allowed"] ?? "-") }
     link.onLog = { text, _, isError in print(isError ? "ERROR" : "LOG", text) }
 
     @MainActor func run(_ line: String) {
@@ -32,6 +48,44 @@ MainActor.assumeIsolated {
             print("MENU", m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "|"))
         case "menu-off": menu.set(parts[1], on: false)
         case "menu-up": menu.move(parts[1], by: -1)
+        case "control": allowed = parts[1] == "yes"
+        case "control-real":
+            // On its own, against macOS itself.
+            let before = CGEvent(source: nil)!.location
+            print("PREFLIGHT", CGPreflightPostEventAccess(), AXIsProcessTrusted())
+            real.handle(LinkMessage(["t": "control-start"]), from: link.phones[0])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                MainActor.assumeIsolated {
+                    real.handle(LinkMessage(["t": "input", "k": "move", "x": 40, "y": 30]), from: link.phones[0])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        let after = CGEvent(source: nil)!.location
+                        print("MOVED", Int(after.x - before.x), Int(after.y - before.y))
+                    }
+                }
+            }
+        case "touch": link.phoneControl.start(link.phones[0])
+        case "capture": print("CAPTURE", link.phoneControl.state, NSApp.isActive)
+        case "release": link.phoneControl.letGo(); print("CAPTURE", link.phoneControl.state)
+        case "event":
+            let w = NSApp.windows.first { $0.isVisible && $0.title.hasPrefix("Control ") }
+            @MainActor func key(_ code: UInt16, _ s: String, _ plain: String, _ flags: NSEvent.ModifierFlags = []) {
+                NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: w?.windowNumber ?? 0,
+                                                 context: nil, characters: s, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code)!, atStart: false)
+            }
+            @MainActor func mouse(_ type: NSEvent.EventType) {
+                NSApp.postEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 50, y: 50), modifierFlags: [], timestamp: 0, windowNumber: w?.windowNumber ?? 0,
+                                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+            }
+            switch parts[1] {
+            case "move":
+                let e = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left)!
+                e.setIntegerValueField(.mouseEventDeltaX, value: 7); e.setIntegerValueField(.mouseEventDeltaY, value: -3)
+                NSApp.postEvent(NSEvent(cgEvent: e)!, atStart: false)
+            case "click": mouse(.leftMouseDown); mouse(.leftMouseUp)
+            case "right": mouse(.rightMouseDown); mouse(.rightMouseUp)
+            case "text": key(0, "a", "a"); key(36, "\r", "\r"); key(53, "\u{1b}", "\u{1b}"); key(4, "h", "h", .command)
+            default: break
+            }
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",
