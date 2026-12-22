@@ -170,7 +170,7 @@ try:
         if "Ringing on" not in text: fail(f"no alarm {title} on screen")
         print("    title read:", title in text)
     def choose(id, downs, kind):
-        mouse(*OPTIONS); time.sleep(1); words(f"4-{id}-options")
+        mouse(WIDTH - 66, 76); time.sleep(1); words(f"4-{id}-options")  # higher than on the question, which has one more line
         for _ in range(downs): key(125); time.sleep(0.3)
         key(36)
         try: got = expect(w, kind)
