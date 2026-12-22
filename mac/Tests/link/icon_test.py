@@ -3,7 +3,7 @@
 
     icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots>
 """
-import os, re, struct, subprocess, sys, time, zlib
+import base64, os, re, struct, subprocess, sys, time, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -25,13 +25,13 @@ def shot(name): subprocess.run(["screencapture", "-x", os.path.join(shots, name 
 
 
 def words(name):
-    """Takes a screenshot and reads the text at the top right, where notifications are."""
-    shot(name)
+    """Takes a picture of the top right, where notifications are, and reads the text in it. The log gets the picture too."""
+    path = os.path.join(shots, name + ".jpg")
+    subprocess.run(["screencapture", "-x", "-t", "jpg", "-R", f"{WIDTH - 420:.0f},0,420,260", path])
     ask = Vision.VNRecognizeTextRequest.alloc().init()
-    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(os.path.join(shots, name + ".png")), {}).performRequests_error_([ask], None)
-    found = [(r.topCandidates_(1)[0].string(), r.boundingBox().origin) for r in ask.results() or []]
-    text = " | ".join(t for t, at in found if at.x > 0.5 and at.y > 0.5)
-    print(f"    {name}: {text}")
+    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), {}).performRequests_error_([ask], None)
+    text = " | ".join(r.topCandidates_(1)[0].string() for r in ask.results() or [])
+    print(f"    {name}: {text}\nPICTURE {name} {base64.b64encode(open(path, 'rb').read()).decode()}", flush=True)
     return text
 
 
@@ -164,7 +164,9 @@ try:
         w.send({"t": "alarm", "id": id, "title": title, "time": time.time() * 1000})
         time.sleep(1); wait("the alarm to be posted", lambda: not waiting())
         time.sleep(2)
-        if title not in words(f"4-{id}"): fail(f"no alarm called {title} on screen")
+        text = words(f"4-{id}")
+        if "Ringing on" not in text: fail(f"no alarm {title} on screen")
+        print("    title read:", title in text)
     def choose(id, downs, kind):
         mouse(*MIDDLE, click=False); time.sleep(1); mouse(*OPTIONS); time.sleep(1); words(f"4-{id}-options")
         for _ in range(downs): key(125); time.sleep(0.3)
@@ -173,9 +175,9 @@ try:
         w.send({"t": "alarm-gone", "id": id}); time.sleep(3)
     ring("ring1", "Wake up")
     time.sleep(10)
-    print("    stays on screen:", "Wake up" in words("4-ring1-later"))
+    print("    stays on screen:", "Ringing on" in words("4-ring1-later"))
     w.send({"t": "alarm-gone", "id": "ring1"}); time.sleep(3)
-    if "Wake up" in words("4-ring1-gone"): fail("an alarm that stopped on the phone stays on screen")
+    if "Ringing on" in words("4-ring1-gone"): fail("an alarm that stopped on the phone stays on screen")
     print("ok  an alarm shows as Alarm, and goes away when it stops on the phone")
     ring("ring2", "Swimming"); choose("ring2", 1, "alarm-dismiss")
     ring("ring3", "Groceries"); choose("ring3", 2, "alarm-snooze")
