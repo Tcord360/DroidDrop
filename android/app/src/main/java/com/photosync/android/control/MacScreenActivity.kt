@@ -109,8 +109,8 @@ private fun Screen(onClose: () -> Unit, onFull: (on: Boolean, wide: Boolean) -> 
             }) { Icon(painterResource(R.drawable.sym_fullscreen), "Full screen", Modifier.size(24.dp), tint = Color.White) }
             IconButton(onClick = { typing.toggleKeyboard() }) { Icon(painterResource(R.drawable.sym_keyboard), "Keyboard", Modifier.size(24.dp), tint = Color.White) }
         }
-        TypingField(typing)
         Box(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
+            TypingField(typing) // behind the picture, where it takes no room
             AndroidView({ MacScreenView(it, onTouch = { typing.startOver() }).also { v -> picture = v } },
                 Modifier.fillMaxSize(), update = { it.show(screen.width, screen.height) })
             if (problem != null) Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
