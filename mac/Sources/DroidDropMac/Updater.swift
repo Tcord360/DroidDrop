@@ -6,9 +6,9 @@ import Foundation
 /// Settings are safe because they don't live inside the app: preferences are in
 /// ~/Library/Preferences/com.photosync.mac.plist, paired phones and sync history in
 /// ~/Library/Application Support/PhotoSync, and photos in the inbox folder. Only the
-/// PhotoSync.app bundle is swapped. A backup of the settings is made first anyway.
+/// DroidDrop.app bundle is swapped. A backup of the settings is made first anyway.
 enum Updater {
-    static let base = URL(string: "https://github.com/Tcord360/photosync/releases/download/latest/")!
+    static let base = URL(string: "https://github.com/Tcord360/DroidDrop/releases/download/latest/")!
 
     struct Release: Decodable {
         let build: Int
@@ -74,25 +74,28 @@ enum Updater {
             throw UpdateError.message("DroidDrop can't write to \(currentApp.deletingLastPathComponent().path).")
         }
 
-        let work = fm.temporaryDirectory.appendingPathComponent("PhotoSyncUpdate-\(UUID().uuidString)", isDirectory: true)
+        let work = fm.temporaryDirectory.appendingPathComponent("DroidDropUpdate-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
 
         // 1. Download the disk image.
-        var req = URLRequest(url: base.appendingPathComponent("PhotoSync-mac.dmg"))
+        var req = URLRequest(url: base.appendingPathComponent("DroidDrop-mac.dmg"))
         req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         let (tmp, response) = try await URLSession.shared.download(for: req)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw UpdateError.message("Download failed")
         }
-        let dmg = work.appendingPathComponent("PhotoSync.dmg")
+        let dmg = work.appendingPathComponent("DroidDrop.dmg")
         try fm.moveItem(at: tmp, to: dmg)
 
         // 2. Copy the app out of the disk image.
         let mount = work.appendingPathComponent("mnt", isDirectory: true)
-        let newApp = work.appendingPathComponent("PhotoSync.app", isDirectory: true)
+        let newApp = work.appendingPathComponent("DroidDrop.app", isDirectory: true)
         try await run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path])
         do {
-            try await run("/usr/bin/ditto", [mount.appendingPathComponent("PhotoSync.app").path, newApp.path])
+            guard let app = try fm.contentsOfDirectory(at: mount, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" }) else {
+                throw UpdateError.message("There's no app in the download.")
+            }
+            try await run("/usr/bin/ditto", [app.path, newApp.path])
         } catch {
             try? await run("/usr/bin/hdiutil", ["detach", mount.path, "-force"])
             throw error

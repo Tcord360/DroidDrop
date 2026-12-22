@@ -1,5 +1,5 @@
 import XCTest
-@testable import PhotoSyncMac
+@testable import DroidDropMac
 
 final class StoreTests: XCTestCase {
     var dir: URL!
@@ -87,5 +87,38 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(MacInfo.family(of: "MacBookAir9,1"), "MacBook Air")
         XCTAssertEqual(MacInfo.family(of: "iMac20,2"), "iMac")
         XCTAssertEqual(MacInfo.family(of: "VirtualMac2,1"), "Mac")
+    }
+
+    @MainActor
+    func testRenamedInboxKeepsItsPhotos() throws {
+        let fm = FileManager.default
+        let old = dir.appendingPathComponent("PhotoSync Inbox"), new = dir.appendingPathComponent("DroidDrop Inbox")
+        try fm.createDirectory(at: old.appendingPathComponent("Phone"), withIntermediateDirectories: true)
+        try Data("photo".utf8).write(to: old.appendingPathComponent("Phone/a.jpg"))
+        do {
+            let s = makeStore()
+            var inside = entry("a.jpg"); inside.filePath = old.path + "/Phone/a.jpg"
+            s.put("dev/a|5", inside)
+            s.put("dev/b|5", entry("b.jpg")) // somewhere else
+        }
+        let suite = "StoreTests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+
+        // A folder of the user's own choice stays.
+        d.set("/tmp/elsewhere", forKey: "inbox")
+        AppModel.renameInbox(old, to: new, d)
+        XCTAssertTrue(fm.fileExists(atPath: old.path))
+
+        d.set(old.path, forKey: "inbox")
+        AppModel.renameInbox(old, to: new, d)
+        XCTAssertEqual(d.string(forKey: "inbox"), new.path)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        for _ in 0..<2 { // also when it starts again
+            let s = Store(inboxURL: new, directory: dir, pairingCode: "111111", renamedInbox: (old, new))
+            let path = try XCTUnwrap(s.entry("dev/a|5")?.filePath)
+            XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), "photo")
+            XCTAssertEqual(s.entry("dev/b|5")?.filePath, "/tmp/b.jpg")
+        }
     }
 }

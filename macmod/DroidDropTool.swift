@@ -6,12 +6,12 @@ import AppKit
 import SwiftUI
 
 @MainActor
-@objc(MMPhotoSyncTool)
-final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
+@objc(MMDroidDropTool)
+final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
     static let id = "photosync"
-    let toolID = PhotoSyncTool.id
+    let toolID = DroidDropTool.id
     /// The running tool, for the panel's buttons.
-    static weak var current: PhotoSyncTool?
+    static weak var current: DroidDropTool?
 
     let title = "DroidDrop"
     let symbol = "arrow.triangle.2.circlepath.camera"
@@ -31,8 +31,8 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
         Self.current = self
         OpenSettingsButton<EmptyView>.openOverride = {
             MainActor.assumeIsolated {
-                PhotoSyncTool.current?.closePanel()
-                ModHost.openSettings(PhotoSyncTool.id)
+                DroidDropTool.current?.closePanel()
+                ModHost.openSettings(DroidDropTool.id)
             }
         }
     }

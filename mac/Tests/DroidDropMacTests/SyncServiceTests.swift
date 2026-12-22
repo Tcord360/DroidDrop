@@ -1,5 +1,5 @@
 import XCTest
-@testable import PhotoSyncMac
+@testable import DroidDropMac
 
 /// Runs the real HTTP server and talks to it like a phone does.
 final class SyncServiceTests: XCTestCase {

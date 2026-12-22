@@ -94,7 +94,8 @@ final class Store: @unchecked Sendable {
     private static let compactAfter = 5_000
 
     /// `pairingCode` fixes the pairing code (used by automated tests).
-    init(inboxURL: URL, directory: URL = Store.supportDir, pairingCode: String? = nil) {
+    /// `renamedInbox`: files it knows in the old folder are in the new one, once the old one is gone.
+    init(inboxURL: URL, directory: URL = Store.supportDir, pairingCode: String? = nil, renamedInbox: (old: URL, new: URL)? = nil) {
         _inboxURL = inboxURL
         self.directory = directory
         fixedPairingCode = pairingCode
@@ -104,10 +105,18 @@ final class Store: @unchecked Sendable {
         let dec = JSONDecoder()
         if let d = try? Data(contentsOf: entriesURL), let e = try? dec.decode([String: Entry].self, from: d) { entries = e }
         replayJournal()
+        var moved = false
+        if let r = renamedInbox, !FileManager.default.fileExists(atPath: r.old.path) {
+            let old = r.old.path + "/"
+            for (key, entry) in entries where entry.filePath.hasPrefix(old) {
+                entries[key]!.filePath = r.new.path + "/" + entry.filePath.dropFirst(old.count)
+                moved = true
+            }
+        }
         for k in entries.keys { rawIndex[String(Store.rawKey(k))] = k }
         if let d = try? Data(contentsOf: devicesURL), let v = try? dec.decode([PairedDevice].self, from: d) { devices = v }
         writePhonesFile()
-        if journalLines > 0 { compact() }
+        if journalLines > 0 || moved { compact() }
     }
 
     private func nextCode() -> String { fixedPairingCode ?? Store.randomCode() }

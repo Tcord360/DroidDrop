@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the MacMod's plug-in version of this app: build/macmod/PhotoSync.macmod, a zip of it
+# Builds the MacMod's plug-in version of this app: build/macmod/DroidDrop.macmod, a zip of it
 # and module.json (what MacMod's update button compares). MacMod's: github.com/Tcord360/MacMods
 #
 # The plug-in is this app's own code minus its app shell (entry point, menu bar icon, updater),
@@ -7,15 +7,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-NAME="PhotoSync"                # bundle name and title
+NAME="DroidDrop"                # bundle name and title
 TOOL_ID="photosync"           # MacMod's tool id
-MODULE="PhotoSyncModule"            # Swift module name (unique per plug-in)
-PRINCIPAL="MMPhotoSyncTool"      # Objective-C name of the plug-in class in macmod/
+MODULE="DroidDropModule"            # Swift module name (unique per plug-in)
+PRINCIPAL="MMDroidDropTool"      # Objective-C name of the plug-in class in macmod/
 MIN_OS="14.0"
 BUILD="${BUILD_NUMBER:-0}"
 # Sources: everything but the app shell, plus the adapter.
-SOURCES=($(ls mac/Sources/PhotoSyncMac/*.swift | grep -v -E "/PhotoSyncApp\.swift$") macmod/*.swift)
-RESOURCES=(mac/helper/photosync-sleephelper.sh)
+SOURCES=($(ls mac/Sources/DroidDropMac/*.swift | grep -v -E "/DroidDropApp\.swift$") macmod/*.swift)
+RESOURCES=(mac/helper/droiddrop-sleephelper.sh)
 
 OUT=build/macmod
 BUNDLE="$OUT/$NAME.macmod"

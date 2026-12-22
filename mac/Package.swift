@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "PhotoSyncMac",
+    name: "DroidDropMac",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "PhotoSyncMac", path: "Sources/PhotoSyncMac"),
-        .testTarget(name: "PhotoSyncMacTests", dependencies: ["PhotoSyncMac"], path: "Tests/PhotoSyncMacTests"),
+        .executableTarget(name: "DroidDropMac", path: "Sources/DroidDropMac"),
+        .testTarget(name: "DroidDropMacTests", dependencies: ["DroidDropMac"], path: "Tests/DroidDropMacTests"),
     ]
 )

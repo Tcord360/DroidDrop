@@ -1,5 +1,5 @@
-# Stand-in for the PhotoSync Mac app, speaking the same protocol as
-# mac/Sources/PhotoSyncMac/SyncService.swift. Used by the Android emulator tests.
+# Stand-in for the DroidDrop Mac app, speaking the same protocol as
+# mac/Sources/DroidDropMac/SyncService.swift. Used by the Android emulator tests.
 #
 #   python3 mock_mac.py <folder for received files> [--port 8765] [--delay 0.0]
 #

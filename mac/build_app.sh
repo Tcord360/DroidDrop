@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds PhotoSync.app from source. Needs Xcode or the Xcode Command Line Tools
+# Builds DroidDrop.app from source. Needs Xcode or the Xcode Command Line Tools
 # (install with: xcode-select --install). Run from this folder: ./build_app.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,13 +10,13 @@ BUILD_ARCH="${BUILD_ARCH:-$(uname -m)}"    # the cloud build makes the Apple sil
 
 echo "Building…"
 swift build -c release --arch "$BUILD_ARCH"
-BIN="$(swift build -c release --arch "$BUILD_ARCH" --show-bin-path)/PhotoSyncMac"
+BIN="$(swift build -c release --arch "$BUILD_ARCH" --show-bin-path)/DroidDropMac"
 
-APP="PhotoSync.app"
+APP="DroidDrop.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/PhotoSync"
-cp helper/photosync-sleephelper.sh "$APP/Contents/Resources/"
+cp "$BIN" "$APP/Contents/MacOS/DroidDrop"
+cp helper/droiddrop-sleephelper.sh "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,7 +26,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>DroidDrop</string>
     <key>CFBundleDisplayName</key><string>DroidDrop</string>
     <key>CFBundleIdentifier</key><string>com.photosync.mac</string>
-    <key>CFBundleExecutable</key><string>PhotoSync</string>
+    <key>CFBundleExecutable</key><string>DroidDrop</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0.${BUILD_NUMBER}</string>
     <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>

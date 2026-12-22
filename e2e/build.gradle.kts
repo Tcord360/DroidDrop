@@ -1,5 +1,5 @@
 // Runs the Android app's real networking code (MacClient.kt) on a plain JVM against a
-// PhotoSync server: the real Mac app in the cloud build, or android/app/src/test/mock_mac.py.
+// DroidDrop server: the real Mac app in the cloud build, or android/app/src/test/mock_mac.py.
 plugins {
     kotlin("jvm") version "2.0.21"
 }
@@ -23,5 +23,5 @@ dependencies {
 
 tasks.test {
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-    listOf("PHOTOSYNC_E2E_HOST", "PHOTOSYNC_E2E_PORT", "PHOTOSYNC_E2E_CODE").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
+    listOf("DROIDDROP_E2E_HOST", "DROIDDROP_E2E_PORT", "DROIDDROP_E2E_CODE").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
 }

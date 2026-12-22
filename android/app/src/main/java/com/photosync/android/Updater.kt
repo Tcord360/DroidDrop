@@ -43,8 +43,8 @@ object Updater {
     fun download(context: Context, onProgress: (Float) -> Unit): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, "PhotoSync-update.apk")
-        val c = URL("${BuildConfig.UPDATE_BASE}/PhotoSync-android.apk").openConnection() as HttpURLConnection
+        val out = File(dir, "DroidDrop-update.apk")
+        val c = URL("${BuildConfig.UPDATE_BASE}/DroidDrop-android.apk").openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 60_000
         try {
@@ -97,7 +97,7 @@ object Updater {
     fun saveToDownloads(context: Context, apk: File): Boolean {
         if (Build.VERSION.SDK_INT < 29) return false
         val values = ContentValues().apply {
-            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "PhotoSync-android.apk")
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "DroidDrop-android.apk")
             put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
         }
         val uri = context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -109,7 +109,7 @@ object Updater {
 
     fun openReleasePage(context: Context) {
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Tcord360/photosync/releases/tag/latest"))
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Tcord360/DroidDrop/releases/tag/latest"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
