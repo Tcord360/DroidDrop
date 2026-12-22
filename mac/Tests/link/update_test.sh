@@ -5,7 +5,7 @@
 set -euo pipefail
 [ -n "${CI:-}" ] || { echo "This overwrites DroidDrop's settings; it only runs in the cloud build."; exit 1; }
 WORK=$(mktemp -d)
-APP="$WORK/PhotoSync.app"
+APP="$WORK/DroidDrop.app"
 SUPPORT="$HOME/Library/Application Support/PhotoSync"
 ditto "$1" "$APP"
 version() { /usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Contents/Info.plist" 2>/dev/null || echo 0; }
@@ -17,13 +17,13 @@ echo "$PHONES" > "$SUPPORT/linked-phones.json"
 defaults write com.photosync.mac albumName "My own album"
 defaults write com.photosync.mac phoneMenuShown -bool false
 
-PHOTOSYNC_UPDATE_NOW=1 "$APP/Contents/MacOS/PhotoSync" > "$WORK/log" 2>&1 &
+DROIDDROP_UPDATE_NOW=1 "$APP/Contents/MacOS/DroidDrop" > "$WORK/log" 2>&1 &
 for _ in $(seq 90); do [ "$(version)" -gt 1 ] && break; sleep 1; done
 [ "$(version)" -gt 1 ] || { echo "FAILED: still version $(version)"; cat "$WORK/log"; exit 1; }
-for _ in $(seq 20); do pgrep -f "$APP/Contents/MacOS/PhotoSync" > /dev/null && break; sleep 1; done
-pgrep -f "$APP/Contents/MacOS/PhotoSync" > /dev/null || { echo "FAILED: it didn't start again"; exit 1; }
+for _ in $(seq 20); do pgrep -f "$APP/Contents/MacOS/DroidDrop" > /dev/null && break; sleep 1; done
+pgrep -f "$APP/Contents/MacOS/DroidDrop" > /dev/null || { echo "FAILED: it didn't start again"; exit 1; }
 sleep 3
-pkill -f "$APP/Contents/MacOS/PhotoSync"
+pkill -f "$APP/Contents/MacOS/DroidDrop"
 [ "$(cat "$SUPPORT/linked-phones.json")" = "$PHONES" ] || { echo "FAILED: the phones changed"; exit 1; }
 [ "$(defaults read com.photosync.mac albumName)" = "My own album" ] || { echo "FAILED: the settings changed"; exit 1; }
 [ "$(defaults read com.photosync.mac phoneMenuShown)" = 0 ] || { echo "FAILED: the settings changed"; exit 1; }

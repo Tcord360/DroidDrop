@@ -6,7 +6,7 @@
 import AppKit
 
 setvbuf(stdout, nil, _IOLBF, 0)
-setenv("PHOTOSYNC_LINK_ACCEPT", "1", 1)
+setenv("DROIDDROP_LINK_ACCEPT", "1", 1)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

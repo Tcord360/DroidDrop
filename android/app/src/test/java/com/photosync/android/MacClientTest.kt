@@ -5,7 +5,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.net.Socket
 
-/** Talks to a PhotoSync server on localhost:8765 (the Mac app, or test/mock_mac.py). */
+/** Talks to a DroidDrop server on localhost:8765 (the Mac app, or test/mock_mac.py). */
 class MacClientTest {
     private fun serverUp() = runCatching { Socket("127.0.0.1", 8765).close() }.isSuccess
 

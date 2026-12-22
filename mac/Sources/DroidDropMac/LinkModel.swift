@@ -104,7 +104,7 @@ final class LinkModel: ObservableObject {
     private func pairRequestChanged(_ request: LinkRequest?) {
         guard let request else { return panels.closeCode() }
         // Automated tests can't click.
-        if ProcessInfo.processInfo.environment["PHOTOSYNC_LINK_ACCEPT"] == "1" {
+        if ProcessInfo.processInfo.environment["DROIDDROP_LINK_ACCEPT"] == "1" {
             server?.answerPairing(request.id, accept: true)
             return
         }

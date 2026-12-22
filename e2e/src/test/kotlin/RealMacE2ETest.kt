@@ -9,12 +9,12 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Full protocol run, exactly as the phone does it. Point it at a server with
- * PHOTOSYNC_E2E_HOST / PHOTOSYNC_E2E_PORT / PHOTOSYNC_E2E_CODE.
+ * DROIDDROP_E2E_HOST / DROIDDROP_E2E_PORT / DROIDDROP_E2E_CODE.
  */
 class RealMacE2ETest {
-    private val host = System.getenv("PHOTOSYNC_E2E_HOST")
-    private val port = System.getenv("PHOTOSYNC_E2E_PORT")?.toInt() ?: 8765
-    private val code = System.getenv("PHOTOSYNC_E2E_CODE") ?: "123456"
+    private val host = System.getenv("DROIDDROP_E2E_HOST")
+    private val port = System.getenv("DROIDDROP_E2E_PORT")?.toInt() ?: 8765
+    private val code = System.getenv("DROIDDROP_E2E_CODE") ?: "123456"
     private val run = System.currentTimeMillis()
 
     private fun png(seed: Int): ByteArray {
@@ -33,7 +33,7 @@ class RealMacE2ETest {
     }
 
     @Test fun phoneAndMacTalk() {
-        assumeTrue("Set PHOTOSYNC_E2E_HOST to run", host != null)
+        assumeTrue("Set DROIDDROP_E2E_HOST to run", host != null)
         val anon = MacClient(host!!, port)
 
         // Discovery check

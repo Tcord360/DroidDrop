@@ -1,6 +1,6 @@
 # DroidDrop — Android → Mac → iCloud Photos
 
-DroidDrop used to be called PhotoSync, and briefly DropDroid. Only the name on screen changed: file names, folders and network names still say PhotoSync, so installed apps keep updating and stay paired.
+DroidDrop used to be called PhotoSync, and briefly DropDroid. A few hidden names still say PhotoSync, because changing them would lose your settings, pairing or permissions: the app IDs (`com.photosync.…`), the Mac's settings folder in `~/Library/Application Support`, the sleep helper's log and what the phone and Mac call each other on the network.
 
 Two small apps:
 
@@ -21,7 +21,7 @@ cd mac
 ./build_app.sh
 ```
 
-Move the resulting `PhotoSync.app` to Applications and open it. A camera icon appears in the menu bar.
+Move the resulting `DroidDrop.app` to Applications and open it. A camera icon appears in the menu bar.
 
 - When asked, **allow access to Photos** and **allow incoming network connections**.
 - In the **Photos** app, open Settings › iCloud and turn on **iCloud Photos**. Choose **Optimize Mac Storage** there too, otherwise Photos keeps a full-size copy of every photo on your Mac and you won't save space.
@@ -33,12 +33,12 @@ Menu bar options:
 | Add received photos to Photos | Imports each received file into the Photos library |
 | Album | Also puts them in this album (default "From Android"; leave empty for none) |
 | After adding | **Keep the file**, **Move file to Trash**, or **Delete file**. This only ever happens *after* Photos has accepted the photo |
-| Inbox | Where received files land (default `~/Pictures/PhotoSync Inbox`) |
+| Inbox | Where received files land (default `~/Pictures/DroidDrop Inbox`) |
 | Clean Up N | Applies the "After adding" setting to files that were imported earlier |
 
 ## 2. Android app
 
-Install `PhotoSync-android.apk` on the phone (Android 8 or newer; you'll need to allow installing apps from your browser or file manager). To build it yourself instead, open the `android` folder in Android Studio and press Run.
+Install `DroidDrop-android.apk` on the phone (Android 8 or newer; you'll need to allow installing apps from your browser or file manager). To build it yourself instead, open the `android` folder in Android Studio and press Run.
 
 1. Open DroidDrop and allow access to **all** photos and videos (and notifications, for the progress bar).
 2. Your Mac appears in the list. Tap it and enter the 6-digit code from the Mac's menu bar.
@@ -78,7 +78,7 @@ Rough cost: about 2–5 minutes awake per wake-up, so roughly 0.5–1% battery p
 
 ## Updates
 
-Both apps have an **Update** button: at the bottom of the Mac menu, and at the bottom of the Android app, or at the top of either when a newer version is ready. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/photosync/releases/tag/latest).
+Both apps have an **Update** button: at the bottom of the Mac menu, and at the bottom of the Android app, or at the top of either when a newer version is ready. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/DroidDrop/releases/tag/latest).
 
 - **Your settings are kept.** On the Mac, preferences, paired phones and sync history live outside the app (`~/Library/Preferences/com.photosync.mac.plist`, `~/Library/Application Support/PhotoSync`). Only the app itself is replaced, and a backup goes into `Application Support/PhotoSync/Backups` first. On Android, the system keeps an app's data when an update is signed with the same key.
 - **A new version is built automatically** every time code is pushed to `main`, through GitHub Actions (`.github/workflows/build.yml`).

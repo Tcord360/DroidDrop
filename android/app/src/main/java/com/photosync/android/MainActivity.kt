@@ -305,7 +305,7 @@ private class UpdateState(private val context: Context, private val scope: Corou
             }
             Updater.saveToDownloads(context, apk) -> {
                 status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
-                    "1. Uninstall DroidDrop.\n2. Open PhotoSync-android.apk from Downloads.\n" +
+                    "1. Uninstall DroidDrop.\n2. Open DroidDrop-android.apk from Downloads.\n" +
                     "3. Pair with your Mac and choose Restore: your settings and history come back."
             }
             else -> {

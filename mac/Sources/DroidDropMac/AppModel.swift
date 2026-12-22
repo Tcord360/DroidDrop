@@ -174,8 +174,9 @@ final class AppModel: ObservableObject {
     init(preview: Bool = false) {
         isPreview = preview
         let d = AppDefaults.store
-        let defaultInbox = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PhotoSync Inbox", isDirectory: true)
+        let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+        let defaultInbox = pictures.appendingPathComponent("DroidDrop Inbox", isDirectory: true)
+        let oldInbox = pictures.appendingPathComponent("PhotoSync Inbox", isDirectory: true) // its name until the app was renamed
         d.register(defaults: [
             "importToPhotos": true,
             "albumName": "From Android",
@@ -189,6 +190,7 @@ final class AppModel: ObservableObject {
             "customMacCharging": false, "customMacMinOn": true, "customMacMin": 20,
             "customPhoneCharging": false, "customPhoneMinOn": false, "customPhoneMin": 30,
         ])
+        if !preview { Self.renameInbox(oldInbox, to: defaultInbox, d) }
         let inbox = URL(fileURLWithPath: d.string(forKey: "inbox") ?? defaultInbox.path, isDirectory: true)
         importToPhotos = d.bool(forKey: "importToPhotos")
         albumName = d.string(forKey: "albumName") ?? ""
@@ -208,13 +210,13 @@ final class AppModel: ObservableObject {
         customPhoneMin = d.integer(forKey: "customPhoneMin")
         if preview {
             store = Store(inboxURL: inbox, directory: FileManager.default.temporaryDirectory
-                .appendingPathComponent("PhotoSyncPreview-\(UUID().uuidString)"))
+                .appendingPathComponent("DroidDropPreview-\(UUID().uuidString)"))
             link = LinkModel(preview: true)
             phoneMenu = PhoneMenu(link: link, preview: true)
             return
         }
         let env = ProcessInfo.processInfo.environment
-        store = Store(inboxURL: inbox, pairingCode: env["PHOTOSYNC_PAIRING_CODE"])
+        store = Store(inboxURL: inbox, pairingCode: env["DROIDDROP_PAIRING_CODE"], renamedInbox: (oldInbox, defaultInbox))
         let macName = Host.current().localizedName ?? "Mac"
         link = LinkModel(preview: false, macName: macName)
         phoneMenu = PhoneMenu(link: link, preview: false)
@@ -239,8 +241,8 @@ final class AppModel: ObservableObject {
         refresh(scanDisk: true)
         startImports() // anything left over from last time
         // For the automatic test of the Update button.
-        if env["PHOTOSYNC_UPDATE_NOW"] == "1" { Task { await updateNow() } }
-        else if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil { checkForUpdatesNowAndThen() }
+        if env["DROIDDROP_UPDATE_NOW"] == "1" { Task { await updateNow() } }
+        else if env["DROIDDROP_NO_UPDATE_CHECK"] == nil { checkForUpdatesNowAndThen() }
     }
 
     /// Lets a sleeping Mac go back to sleep once the phone is done and Photos has everything.
@@ -248,6 +250,15 @@ final class AppModel: ObservableObject {
         guard phoneDonePending, !isImporting, !store.hasPending() || !importToPhotos else { return }
         phoneDonePending = false
         SleepHelper.release()
+    }
+
+    /// Gives the inbox its new name, photos and all. An inbox somewhere else stays where it is.
+    static func renameInbox(_ old: URL, to new: URL, _ d: UserDefaults) {
+        let fm = FileManager.default
+        let current = d.string(forKey: "inbox")
+        guard current == old.path || current == new.path, fm.fileExists(atPath: old.path), !fm.fileExists(atPath: new.path) else { return }
+        let moved = (try? fm.moveItem(at: old, to: new)) != nil
+        d.set(moved ? new.path : old.path, forKey: "inbox")
     }
 
     // MARK: Albums
