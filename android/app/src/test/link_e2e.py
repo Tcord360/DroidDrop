@@ -260,6 +260,12 @@ def alarms():
     id = ring("Onphone"); adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
     print("ok  Samsung's clock: dismiss, snooze, and stopping it on the phone")
 
+    id = ring("Slow", "--ei late 9000")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    wait("this app to snooze for now", pending)
+    wait("this app to leave it to the clock", lambda: not pending())
+    print("ok  doesn't ring twice when the clock snoozes late")
+
     id = ring("Deaf", "--ez deaf true")
     tell(t="alarm-dismiss", id=id)
     wait("word that it still rings", lambda: said("alarm-stuck", id=id))

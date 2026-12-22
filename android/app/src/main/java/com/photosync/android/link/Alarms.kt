@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import org.json.JSONObject
@@ -74,16 +75,23 @@ object Alarms {
     private val main = Handler(Looper.getMainLooper())
     /** By notification key. A clock app can have two for one alarm; those share an id. */
     private val live = LinkedHashMap<String, Ringing>()
+    /** When each clock app last showed a snoozed alarm, on a clock that doesn't jump when the time is set. */
     private val snoozedAt = HashMap<String, Long>()
+    /** What was set here because the clock app didn't seem to snooze, for as long as it may still turn out that it did. */
+    private var backup: Backup? = null
+    private class Backup(val pkg: String, val before: Set<String>, val alarm: SnoozeAlarm.Change)
     private val busy = HashSet<String>()
 
     /** True for an alarm that rings; that never goes to the Mac as an ordinary notification. */
     fun posted(context: Context, sbn: StatusBarNotification): Boolean {
         val n = sbn.notification
-        val kind = if (sbn.packageName != context.packageName)
-            AlarmNote.of(sbn.packageName, n.category, n.flags, n.channelId, n.fullScreenIntent != null)
+        val kind = if (sbn.packageName != context.packageName) kindOf(sbn)
         else if (SnoozeAlarm.isRinging(sbn)) AlarmNote.RINGING else AlarmNote.OTHER
-        if (kind == AlarmNote.SNOOZED) synchronized(live) { snoozedAt[sbn.packageName] = System.currentTimeMillis() }
+        if (kind == AlarmNote.SNOOZED) {
+            synchronized(live) { snoozedAt[sbn.packageName] = SystemClock.elapsedRealtime() }
+            Log.i(TAG, "A snoozed alarm shows (${sbn.packageName})")
+            main.post { dropBackup(context, sbn.packageName, setOf(sbn.key)) }
+        }
         if (kind != AlarmNote.RINGING) { removed(sbn.key); return false }
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty().ifEmpty { "Alarm" }.take(200)
         val time = n.`when`.takeIf { it > 0 } ?: 0
@@ -97,6 +105,27 @@ object Alarms {
         gone?.let { say("alarm-gone", it) }
         if (isNew) { Log.i(TAG, "An alarm rings (${sbn.packageName})"); tell(context, alarm) }
         return true
+    }
+
+    private fun kindOf(sbn: StatusBarNotification) = sbn.notification.let {
+        AlarmNote.of(sbn.packageName, it.category, it.flags, it.channelId, it.fullScreenIntent != null)
+    }
+
+    /** The snoozed alarms a clock app shows right now, by notification key. */
+    private fun snoozed(pkg: String): Set<String> =
+        PhoneNotifications.active().filter { it.packageName == pkg && kindOf(it) == AlarmNote.SNOOZED }.map { it.key }.toSet()
+
+    /**
+     * The clock app did snooze, only later than expected: then it shouldn't ring twice. Only for Samsung's, which says
+     * for sure that an alarm is snoozed, and only for one that wasn't there before. When in doubt, ringing twice is
+     * better than not at all.
+     */
+    private fun dropBackup(context: Context, pkg: String, shown: Set<String>) {
+        val b = backup ?: return
+        if (pkg != AlarmNote.SAMSUNG || b.pkg != pkg || shown.all { it in b.before }) return
+        Log.i(TAG, "The clock app ($pkg) snoozed after all")
+        backup = null
+        SnoozeAlarm.undo(context, b.alarm)
     }
 
     fun removed(key: String) {
@@ -136,7 +165,8 @@ object Alarms {
         }
         val own = snooze && minutes > 0 && SnoozeAlarm.isPossible(context)
         if (own) SnoozeAlarm.set(context, alarm.title, minutes)
-        val pressed = System.currentTimeMillis()
+        val pressed = SystemClock.elapsedRealtime()
+        val before = snoozed(alarm.pkg)
         press(context, alarm, dismiss = !snooze || own)
         main.postDelayed({
             if (find(id) != null) {
@@ -144,10 +174,13 @@ object Alarms {
                 Log.w(TAG, "The clock app (${alarm.pkg}) didn't react")
                 say("alarm-stuck", id)
             } else if (snooze && !own && AlarmNote.showsSnoozed(alarm.pkg) &&
-                synchronized(live) { (snoozedAt[alarm.pkg] ?: 0) < pressed }) {
+                synchronized(live) { (snoozedAt[alarm.pkg] ?: 0) < pressed } && (snoozed(alarm.pkg) - before).isEmpty()) {
                 // Stopped, but not snoozed: snoozing can be off for this alarm. Nobody should oversleep because of that.
                 Log.w(TAG, "The clock app (${alarm.pkg}) didn't snooze; doing that here")
-                SnoozeAlarm.set(context, alarm.title, SNOOZE_MINUTES)
+                val mine = Backup(alarm.pkg, before, SnoozeAlarm.set(context, alarm.title, SNOOZE_MINUTES))
+                backup = mine
+                main.postDelayed({ dropBackup(context, alarm.pkg, snoozed(alarm.pkg)) }, 10_000)
+                main.postDelayed({ if (backup === mine) backup = null }, 60_000)
             }
         }, 3_500)
     }

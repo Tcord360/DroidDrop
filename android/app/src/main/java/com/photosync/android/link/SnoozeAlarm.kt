@@ -67,18 +67,31 @@ object SnoozeAlarm {
     private fun broadcast(context: Context, action: String) = PendingIntent.getBroadcast(context, 0,
         Intent(context, SnoozeAlarmReceiver::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    fun set(context: Context, title: String, minutes: Int) {
+    /** What [set] did, for [undo]. */
+    class Change(val oldAt: Long, val oldTitle: String, val at: Long, val title: String)
+
+    fun set(context: Context, title: String, minutes: Int): Change {
         var at = System.currentTimeMillis() + minutes * 60_000L
         var name = title
         // Two at once: both ring at the earliest time.
         val before = prefs(context).getLong("at", 0)
+        val nameBefore = title(context)
         if (before > 0) {
             at = minOf(at, before)
-            title(context).let { if (it != title) name = "$it, $title" }
+            if (nameBefore != title) name = "$nameBefore, $title"
         }
         // commit: the process may be gone right after this.
         prefs(context).edit().putString("title", name).putLong("at", at).commit()
         schedule(context, name, at)
+        return Change(before, nameBefore, at, name)
+    }
+
+    /** Back to how it was before, unless something else changed it since. */
+    fun undo(context: Context, change: Change) {
+        if (prefs(context).getLong("at", 0) != change.at || title(context) != change.title) return
+        if (change.oldAt == 0L) return cancel(context)
+        prefs(context).edit().putString("title", change.oldTitle).putLong("at", change.oldAt).commit()
+        schedule(context, change.oldTitle, change.oldAt)
     }
 
     private fun schedule(context: Context, title: String, at: Long) {

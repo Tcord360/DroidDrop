@@ -45,6 +45,9 @@ class PhoneNotifications : NotificationListenerService() {
         /** Closed on the Mac: close it here too. */
         fun dismiss(key: String) { running?.let { l -> runCatching { l.cancelNotification(key) } } }
 
+        /** All notifications that show now, or none when we may not know. */
+        fun active(): List<StatusBarNotification> = running?.let { l -> runCatching { l.activeNotifications.toList() }.getOrNull() }.orEmpty()
+
         fun reply(key: String, text: String) { running?.answer(key, text) }
 
         /**

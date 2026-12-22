@@ -9,11 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 
 /**
  * Rings like Samsung's Clock does, as far as other apps can tell: a notification without buttons, and a message that
- * stops it. "deaf" makes it ignore that message, "nosnooze" is an alarm that has snoozing turned off.
+ * stops it. "deaf" makes it ignore that message, "nosnooze" is an alarm that has snoozing turned off,
+ * and "late" is after how many milliseconds it shows that it snoozed.
  */
 class AlarmService : Service() {
     private lateinit var alarm: Intent
@@ -22,7 +25,10 @@ class AlarmService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (alarm.getBooleanExtra("deaf", false)) return
             val dismiss = intent.getBooleanExtra("bDismiss", false)
-            if (!dismiss && !alarm.getBooleanExtra("nosnooze", false)) manager.notify(2, note("notification_channel_snoozed_alarm", "Snoozed"))
+            if (!dismiss && !alarm.getBooleanExtra("nosnooze", false)) {
+                val snoozed = note("notification_channel_snoozed_alarm", "Snoozed")
+                Handler(Looper.getMainLooper()).postDelayed({ manager.notify(2, snoozed) }, alarm.getIntExtra("late", 0).toLong())
+            }
             stopSelf()
         }
     }
