@@ -2,6 +2,7 @@ package com.photosync.android
 
 import android.Manifest
 import android.content.ContentUris
+import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
@@ -41,10 +42,12 @@ class CalendarTest {
 
     @Before fun make() { calendar = phone.make(NAME).getString("id") }
 
+    /** As the account of the test's calendar, which may do more than apps. */
+    private fun asAccount(uri: Uri) = uri.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+        .appendQueryParameter(Calendars.ACCOUNT_NAME, "DroidDrop").appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL).build()
+
     @After fun remove() {
-        val own = Calendars.CONTENT_URI.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
-            .appendQueryParameter(Calendars.ACCOUNT_NAME, "DroidDrop").appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL).build()
-        assertEquals(1, resolver.delete(own, "${Calendars._ID}=? AND ${Calendars.NAME}=?", arrayOf(calendar, NAME)))
+        assertEquals(1, resolver.delete(asAccount(Calendars.CONTENT_URI), "${Calendars._ID}=? AND ${Calendars.NAME}=?", arrayOf(calendar, NAME)))
     }
 
     private fun event(title: String, start: Long = today + 9 * hour, minutes: Long = 60) = JSONObject().put("id", "mac").put("cal", "mac").put("title", title)
@@ -86,8 +89,18 @@ class CalendarTest {
         assertEquals(e.toString(), read.toString())
     }
 
+    @Test fun gapsInWholeDaysAndMoreOfThemLater() {
+        fun at(vararg days: Int) = days.map { today + it * day }
+        val e = phone.add(event("Bins").put("allDay", true).put("start", today).put("end", today + day).put("zone", "UTC").put("rule", "FREQ=DAILY;COUNT=5")
+            .put("dates", JSONArray(at(0, 1, 3, 4))), calendar, from, to)
+        assertEquals(at(0, 1, 3, 4), e.times("dates"))
+        assertEquals(at(0, 3, 4), phone.change(e, emptyList(), at(1), from, to).times("dates"))
+    }
+
     @Test fun oneMovedTimeIsAnEventByItself() {
         val id = phone.add(event("Class").put("rule", "FREQ=WEEKLY;COUNT=4").put("dates", JSONArray(dates(0, 7, 14, 21))), calendar, from, to).getString("id")
+        // Android only counts exceptions of events that an account has sent to its server.
+        assertEquals(1, resolver.update(asAccount(ContentUris.withAppendedId(Events.CONTENT_URI, id.toLong())), contentValuesOf(Events._SYNC_ID to "abc"), null, null))
         // As a calendar app does it.
         resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id.toLong()),
             contentValuesOf(Events.ORIGINAL_INSTANCE_TIME to dates(7)[0], Events.DTSTART to dates(8)[0]))

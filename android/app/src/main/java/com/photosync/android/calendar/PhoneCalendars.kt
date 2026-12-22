@@ -15,6 +15,9 @@ import androidx.core.content.contentValuesOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.TimeZone
 
 /** What's wrong, in words for the person. */
@@ -131,11 +134,11 @@ class PhoneCalendars(context: Context) {
         val id = ContentUris.parseId(resolver.insert(Events.CONTENT_URI, values) ?: throw CalendarProblem("The phone didn't save it"))
         for (minutes in alerts) resolver.insert(Reminders.CONTENT_URI, contentValuesOf(Reminders.EVENT_ID to id,
             Reminders.MINUTES to minutes, Reminders.METHOD to Reminders.METHOD_ALERT))
-        if (event.optString("rule").isNotEmpty()) {
-            val dates = event.optJSONArray("dates") ?: JSONArray()
+        val dates = event.optJSONArray("dates") ?: JSONArray()
+        if (event.optString("rule").isNotEmpty() && dates.length() > 0) {
             val wanted = (0 until dates.length()).map(dates::getLong).toSet()
             // Not at the very edges: which days still count there depends on the time zone.
-            instances(from + 2 * DAY, to - 2 * DAY, id).map { it.second }.filter { it !in wanted }.forEach { takeOut(id, it) }
+            takeOut(id, instances(from + 2 * DAY, to - 2 * DAY, id).map { it.second }.filter { it !in wanted })
         }
         return one(id, from, to)
     }
@@ -146,7 +149,7 @@ class PhoneCalendars(context: Context) {
         if (one(id, from, to).optBoolean("people")) throw CalendarProblem("Other people are in this event")
         if (fields.isNotEmpty() && resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values(event, fields), null, null) != 1)
             throw CalendarProblem("The phone didn't save it")
-        without.forEach { takeOut(id, it) }
+        takeOut(id, without)
         return one(id, from, to)
     }
 
@@ -177,10 +180,24 @@ class PhoneCalendars(context: Context) {
     private fun one(id: Long, from: Long, to: Long): JSONObject =
         events("${Events._ID}=$id", mapOf(id to instances(from, to, id).map { it.second })).firstOrNull() ?: throw CalendarProblem("The event is gone")
 
-    private fun takeOut(id: Long, time: Long) {
-        resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id),
-            contentValuesOf(Events.ORIGINAL_INSTANCE_TIME to time, Events.STATUS to Events.STATUS_CANCELED))
-            ?: throw CalendarProblem("The phone couldn't leave out one of the times")
+    /**
+     * Leaves single times out of a repeating event. Android's way is an exception for each, but it ignores those until the
+     * account has sent the event to its server, which never happens in a calendar that's only on this phone.
+     */
+    private fun takeOut(id: Long, times: List<Long>) {
+        if (times.isEmpty()) return
+        val uri = ContentUris.withAppendedId(Events.CONTENT_URI, id)
+        val (sync, before, allDay) = query(uri, arrayOf(Events._SYNC_ID, Events.EXDATE, Events.ALL_DAY)) {
+            Triple(it.getString(0).orEmpty(), it.getString(1).orEmpty(), it.getInt(2) == 1)
+        }.firstOrNull() ?: throw CalendarProblem("The event is gone")
+        if (sync.isEmpty()) {
+            val format = DateTimeFormatter.ofPattern(if (allDay) "yyyyMMdd" else "yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
+            // Lists in another time zone are on lines of their own.
+            val all = (listOf(before).filter { it.isNotEmpty() } + times.joinToString(",") { format.format(Instant.ofEpochMilli(it)) }).joinToString("\n")
+            if (resolver.update(uri, contentValuesOf(Events.EXDATE to all), null, null) == 1) return
+        } else if (times.all { resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id),
+                contentValuesOf(Events.ORIGINAL_INSTANCE_TIME to it, Events.STATUS to Events.STATUS_CANCELED)) != null }) return
+        throw CalendarProblem("The phone couldn't leave out one of the times")
     }
 
     private fun values(e: JSONObject, fields: List<String>) = ContentValues().apply {

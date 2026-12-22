@@ -154,7 +154,7 @@ actor MacCalendars: CalStore {
         e.alarms = event.alerts.map { EKAlarm(relativeOffset: Double(-$0 * 60)) }
         try store.save(e, span: event.repeats ? .futureEvents : .thisEvent, commit: true)
         let key = e.calendarItemIdentifier
-        if event.repeats {
+        if event.repeats, !event.dates.isEmpty {
             let wanted = Set(event.dates)
             // Not at the very edges: which days still count there depends on the time zone.
             let edge = CalTime.dayMs * 2
