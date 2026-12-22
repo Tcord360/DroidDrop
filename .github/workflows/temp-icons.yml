@@ -1,0 +1,15 @@
+name: Temp icons
+on:
+  push:
+    branches: ["claude/project-thread-ca2d8l"]
+    paths: [".github/workflows/temp-icons.yml", ".github/temp/icons.sh"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { os: [macos-26, xcode-27] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/temp/icons.sh
