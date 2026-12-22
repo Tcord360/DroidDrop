@@ -218,7 +218,7 @@ def apps():
     adb("input keyevent KEYCODE_BACK")
     wait("the Mac to hear about it", lambda: len(said("apps")) > n)
     if [k for k, on in listed().items() if not on] != [k for k in all if "calendar" in k][:1]: fail(f"chosen on the phone: {listed()}")
-    wait("the summary", lambda: find("All except 1") is not None)
+    find_scrolling("All except 1")  # the summary under the row, which can be just below the screen's edge
     ask(t="apps-set", on=True)
     print("ok  so does the phone")
 

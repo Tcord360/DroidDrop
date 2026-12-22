@@ -14,11 +14,24 @@ final class NoteLinkTests: XCTestCase {
             $0.title = "Anna de Vries"; $0.text = "Dinner & \"drinks\"?\nSee you at eight"; $0.account = "me@gmail.com"
         }
         XCTAssertEqual(page?.removingPercentEncoding,
-                       "https://mail.google.com/mail/?authuser=me@gmail.com#search/from:\"Anna de Vries\" subject:\"Dinner &  drinks ?\" after:2026/12/21")
+                       "https://mail.google.com/mail/?authuser=me@gmail.com#search/from:(anna de vries) subject:(dinner drinks) after:2026/12/21")
         XCTAssertFalse(page!.contains(" ") || page!.contains("\""))
         XCTAssertTrue(url("com.google.android.gm") { $0.title = "Bol"; $0.text = "Your order is on its w…" }!.removingPercentEncoding!
-            .contains("mail/#search/from:\"Bol\" subject:\"Your order is on its\" "))
+            .contains("mail/#search/subject:(your order is on its) "))
         XCTAssertEqual(url("com.google.android.gm") { $0.account = "Work label" }, "https://mail.google.com/mail/#inbox")
+    }
+
+    func testGmailFindsShortenedSubjects() {
+        func search(_ subject: String, from: String = "YBT") -> String? {
+            url("com.google.android.gm") { $0.title = from; $0.text = subject }?.removingPercentEncoding?
+                .replacingOccurrences(of: "https://mail.google.com/mail/#search/", with: "")
+        }
+        XCTAssertEqual(search("[Tcord3…] Run failed: Test clipboard sync - claude/project-thread-ca2d8l (15aa358)"),
+                       "subject:(run failed test clipboard sync 15aa358) after:2026/12/21")
+        XCTAssertEqual(search("Re: Hello -secret OR (world… "), "subject:(hello secret or) after:2026/12/21")
+        XCTAssertEqual(search("Hi!", from: "Anna, Bob…"), "from:(anna) subject:(hi) after:2026/12/21")
+        XCTAssertEqual(search("🎉", from: "Zoë"), "from:(zoë) after:2026/12/21")
+        XCTAssertNil(search("…", from: "…")?.range(of: "search"))
     }
 
     func testConversations() {
