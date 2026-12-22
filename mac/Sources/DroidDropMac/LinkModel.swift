@@ -49,6 +49,7 @@ final class LinkModel: ObservableObject {
     let phoneControl: PhoneControl
     let phoneScreen: PhoneScreen
     let macScreen: MacScreen
+    let macFiles: MacFiles
     private let isPreview: Bool
     private let notifier = PhoneNotifier()
     private let panels = LinkPanels()
@@ -58,6 +59,8 @@ final class LinkModel: ObservableObject {
     init(preview: Bool, macName: String = "Mac", folder: URL = Store.supportDir) {
         isPreview = preview
         self.folder = folder
+        let macFiles = MacFiles(preview: preview)
+        self.macFiles = macFiles
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -97,6 +100,13 @@ final class LinkModel: ObservableObject {
         server.onMessage = { [weak self] m, p in MainActor.assumeIsolated { self?.handle(m, from: p) } }
         server.onTransfer = { [weak self] t in MainActor.assumeIsolated { self?.transferChanged(t) } }
         server.onFile = { [weak self] t, url in MainActor.assumeIsolated { self?.save(t, url) } }
+        server.onStream = { name in name == "files" ? macFiles.session() : nil }
+        macFiles.onChange = { [weak self] in
+            guard let self else { return }
+            for id in self.online { self.tellAboutMac(id) }
+            self.panels.closeFiles()
+        }
+        macFiles.ask = { [weak self] phone in self?.panels.askFiles(phone: phone) { self?.macFiles.decide($0) } }
         notifier.onAuthorization = { [weak self] allowed in self?.notificationsDenied = !allowed }
         notifier.onDismiss = { [weak self] phone, key in self?.server?.send(["t": "note-dismiss", "key": key], to: phone) }
         notifier.onReply = { [weak self] phone, key, text in
@@ -181,7 +191,8 @@ final class LinkModel: ObservableObject {
         case "screen-off": phoneScreen.refused(m, from: phone)
         case "mac-screen-start", "mac-screen-stop", "mac-screen-next": macScreen.handle(m, from: phone)
         case "mac-ask":
-            server?.send(MacInfo.message(), to: phone.id)
+            tellAboutMac(phone.id)
+        case "files-ask": macFiles.phoneAsks(phone)
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
@@ -190,6 +201,10 @@ final class LinkModel: ObservableObject {
             if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
         default: break // from a newer phone app
         }
+    }
+
+    private func tellAboutMac(_ phoneID: String) {
+        server?.send(MacInfo.message().merging(["files": macFiles.state]) { a, _ in a }, to: phoneID)
     }
 
     // MARK: Notifications

@@ -41,6 +41,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>DroidDrop connects to your Android phone over your local network, for photos, notifications and files.</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>DroidDrop saves the files you send from your phone in Downloads.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>DroidDrop shows your documents on your own phone when you open your Mac's files there.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>DroidDrop shows your desktop on your own phone when you open your Mac's files there.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>DroidDrop shows your other disks on your own phone when you open your Mac's files there.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string></array>
 </dict>
