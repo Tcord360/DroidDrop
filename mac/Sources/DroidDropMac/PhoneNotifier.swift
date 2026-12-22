@@ -22,7 +22,8 @@ struct PhoneNote {
         canReply = m.header["reply"] as? Bool ?? false
         icon = m.payload
         link = NoteLink(key: key, package: package, title: title, text: text, account: m.header["sub"] as? String,
-                        chat: m.header["chat"] as? String, isGroup: m.header["group"] as? Bool ?? false, site: m.header["site"] as? String,
+                        chat: m.header["chat"] as? String, isGroup: m.header["group"] as? Bool ?? false,
+                        isMessage: m.header["msg"] as? Bool, site: m.header["site"] as? String,
                         posted: (m.header["time"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date())
         if title.isEmpty && text.isEmpty { return nil }
     }

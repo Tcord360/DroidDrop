@@ -160,6 +160,7 @@ def notifications():
     # A real text message, answered from the Mac.
     subprocess.run(["adb", "emu", "sms", "send", "5551234", "Are you coming?"], check=True)
     sms = wait("the text message", lambda: [m for m in said("note") if "Are you coming?" in m["text"]], 60)[-1]
+    if not sms.get("msg"): fail("a text message wasn't marked as a message")
     shot("3-sms")
     if not sms["reply"]: fail(f"no reply button on a text message: {sms}")
     tell(t="note-reply", key=sms["key"], text="On my way")
