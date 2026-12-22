@@ -38,6 +38,9 @@
         android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Turns the screen on when the Mac starts to control this phone -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+
     <!-- The names and icons of the apps whose notifications go to the Mac -->
     <queries>
         <intent>
@@ -186,6 +189,26 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Trackpad and keyboard, both ways (com.photosync.android.control) -->
+        <activity
+            android:name=".control.TrackpadActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".control.PhoneControlService"
+            android:exported="false"
+            android:label="DroidDrop: control from your Mac"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/phone_control" />
+        </service>
 
         <receiver
             android:name=".link.LinkBootReceiver"

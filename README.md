@@ -60,6 +60,8 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **Find my phone.** Click the bell in the Mac menu, and the phone rings at full volume, even on silent. It stops after a minute, or when you tap it.
 - **Battery.** The Mac menu shows how full the phone is.
 - **The phone's storage in Finder.** Click the disk next to your phone in the Mac menu. The first time, the phone asks for access to all files. Turn on **Open the phone's storage automatically** in Settings › Phone to have it there whenever the phone is connected. It disappears about 20 seconds after the phone does. What you delete there is gone at once, not in the Trash. An SD card shows up as a second folder (Android 11 or newer).
+- **The phone as trackpad and keyboard.** In the phone's Mac tab, tap **Trackpad and keyboard**. Tap to click, two fingers to right-click or scroll, tap-then-hold to drag, three fingers for Mission Control and spaces. macOS has to allow DroidDrop (or MacMod's) to control the Mac; it shows the steps the first time. Turn it off in Settings › Phone.
+- **The Mac's trackpad and keyboard on the phone.** Click the pointer next to your phone in the Mac menu, or **Control Phone**. A pointer appears on the phone; Esc or a right-click is Back, ⌘H is Home, ⌘R shows recent apps. Press ⌃⌥ together to get your Mac's pointer back. Android asks for this in Accessibility the first time. Typing needs Android 13 or newer.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 
 ## Receiving while the Mac sleeps
@@ -120,6 +122,12 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height` |
 | `storage-ask` | Mac | shows the question about access to all files on the phone |
 | `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |
+| `control-start`, `control-stop` | phone | its trackpad is open or closed |
+| `control` | Mac | `on` (the person's choice), `allowed` (by macOS) |
+| `input` | phone | `k`: `move` (`x`, `y`), `button` (`b`, `on`), `scroll` (`p`: `begin`, `move`, `end`; at the end `x` and `y` are the speed per second), `text` (`s`), `key` (`key`, `mods`) |
+| `touch-start`, `touch-stop` | Mac | starts and ends control of the phone |
+| `touch-state` | phone | `on`, `allowed` (by Android), `typing` (whether it can take text) |
+| `touch` | Mac | `k`: like `input`, with `key`'s `shift`, and `do` (`back`, `home`, `recents`, `copy`, …) |
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.

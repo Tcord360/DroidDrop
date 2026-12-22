@@ -137,6 +137,61 @@ try:
     wait("both to be done", lambda: output().count("LOG Sent ") == 2)
     print("ok  files to the phone go one by one, and again after a lost connection")
 
+    # ---- The phone as trackpad and keyboard ----
+    def events(): return [l for l in output().splitlines() if l.startswith("EVENT")]
+    def control(k, **m): w.send(dict(m, t="input", k=k))
+
+    control("text", s="nobody asked")
+    tell("control no")
+    w.send({"t": "control-start"})
+    if expect(w, "control")[0]["allowed"] is not False: fail("control without macOS's permission")
+    tell("control yes")
+    if expect(w, "control")[0]["allowed"] is not True: fail("the phone should hear when macOS allows it")
+    if events(): fail(f"input before control started: {events()}")
+    control("move", x=30, y=20)
+    for _ in range(2): control("button", b="left", on=True); control("button", b="left", on=False)
+    control("text", s="Hé 😀\n")
+    control("key", key="c", mods=["cmd"])
+    control("key", key="up", mods=["ctrl"])
+    control("scroll", p="begin"); control("scroll", p="move", x=0, y=-20); control("scroll", p="end", x=0, y=-900)
+    wait("scrolling to roll out", lambda: any("momentum=3" in e for e in events()))
+    text = "\n".join(events())
+    for want in (r"type=5 ", r"type=1 .*clicks=1", r"type=2 .*clicks=2", r"type=10 .*text=Hé 😀", r"type=10 .*code=36",
+                 r"type=10 flags=1048576 code=8 ", r"type=10 flags=\d+ code=126", r"type=22 .*y=-36 phase=2", r"momentum=1"):
+        if not re.search(want, text): fail(f"no {want} in:\n{text}")
+    control("button", b="left", on=True)
+    wait("the button to go down", lambda: events()[-1].startswith("EVENT type=1 "))
+    w.sock.close()
+    wait("the button to come up when the phone is gone", lambda: events()[-1].startswith("EVENT type=2 "))
+    w = phone.connect(); wait("online", lambda: state("online=1"))
+    print("ok  the phone moves, clicks, scrolls and types, and never leaves a button pressed")
+    tell("control-real"); wait("macOS's answer", lambda: "MOVED" in output())
+    said = {l.split(" ", 1)[0]: l for l in output().splitlines() if l.split(" ")[0] in ("PREFLIGHT", "REAL", "MOVED")}
+    print("    on this Mac:", said)
+    if "REAL true" == said["REAL"] and said["MOVED"] == "MOVED 0 0": fail("macOS allows it, but the pointer didn't move")
+    if "REAL false" == said["REAL"] and said["MOVED"] != "MOVED 0 0": fail("the pointer moves, but it says macOS doesn't allow it")
+
+    # ---- The Mac's trackpad and keyboard on the phone ----
+    tell("touch"); expect(w, "touch-start")
+    w.send({"t": "touch-state", "on": False, "allowed": False, "typing": True})
+    wait("the window to explain", lambda: (tell("capture"), time.sleep(0.3), "CAPTURE notAllowed" in output())[-1])
+    w.send({"t": "touch-state", "on": True, "allowed": True, "typing": True})
+    def captured(): tell("capture"); time.sleep(0.3); return "CAPTURE controlling" in output()
+    end = time.time() + 10
+    while not captured() and time.time() < end: pass
+    if captured():
+        for e in ("move", "click", "right", "text"): tell("event " + e)
+        got = []
+        while len(got) < 8: got.append(expect(w, "touch")[0])
+        short = [tuple(v for k, v in sorted(m.items()) if k != "t") for m in got]
+        want = [("move", 7, -3), ("left", "button", True), ("left", "button", False), ("back", "do"), ("text", "a"),
+                ("key", "return", False), ("back", "do"), ("home", "do")]
+        if short != want and [sorted(map(str, a)) for a in short] != [sorted(map(str, a)) for a in want]: fail(f"the phone got {short}")
+        tell("release"); wait("the pointer back", lambda: "CAPTURE ready" in output())
+        print("ok  this Mac's trackpad and keyboard go to the phone, and come back")
+    else:
+        print("--  the window can't get the focus on this test Mac, so catching the pointer wasn't tested:", output().splitlines()[-1])
+
     tell("forget")
     try:
         while True: w.recv()

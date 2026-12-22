@@ -22,7 +22,7 @@ def shot(name):
 
 def fail(what):
     shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
-    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
     raise SystemExit("FAILED: " + what)
 
@@ -66,6 +66,12 @@ def find_scrolling(text):
         adb("input swipe 500 1600 500 1000 300")
         time.sleep(0.7)
     fail(f"no '{text}' on screen")
+
+
+def to_top():
+    """For what's near the top of a page that may still be further down."""
+    for _ in range(4): adb("input swipe 500 700 500 1600 200")
+    time.sleep(1)
 
 
 def tap(text, scroll=False, exact=False):
@@ -268,14 +274,140 @@ def storage():
     time.sleep(2)
     find_scrolling("Storage on your Mac")
     shot("9-storage")
-    adb("input swipe 500 1000 500 1300 300")
-    toggle = next(n for n in nodes() if n.get("checkable") == "true" and abs(top(n) - top(find("Storage on your Mac", exact=True))) < 150)
-    tap_node(toggle)
+    # To the middle, wherever it was: at the edge the switch can be cut off or under the bar.
+    title = wait("the storage's switch", lambda: find("Storage on your Mac"))
+    adb(f"input swipe 500 1000 500 {1000 + max(-500, min(500, 1000 - top(title)))} 1000")
+    time.sleep(1)
+
+    def toggle():
+        all = nodes()
+        title = next((n for n in all if n.get("text") == "Storage on your Mac"), None)
+        return title is not None and next((n for n in all if n.get("checkable") == "true" and abs(top(n) - top(title)) < 150), None)
+    tap_node(wait("the storage's switch", toggle))
     wait("the phone to stop sharing", lambda: said("storage", on=False))
     try: refused = dav("PROPFIND", "/", Depth="0")[0] != 207
     except Exception: refused = True
     if not refused: fail("the storage stayed open after turning it off")
     print("ok  turning it off on the phone closes it")
+
+
+def bounds(n): return list(map(int, re.findall(r"\d+", n.get("bounds"))))
+def inputs(k, **match): return said("input", k=k, **match)
+
+
+def trackpad():
+    """The phone as the Mac's trackpad and keyboard."""
+    open_app()
+    tap("Mac", exact=True)
+    to_top()
+    tap("Trackpad and keyboard", scroll=True, exact=True)
+    wait("the phone to ask for control", lambda: said("control-start"))
+    tell(t="control", on=True, allowed=False)
+    wait("the hint about permission", lambda: find("Follow the steps in the window on your Mac") is not None)
+    tell(t="control", on=True, allowed=True)
+    wait("the hints", lambda: find("Tap to click") is not None)
+    shot("11-trackpad")
+    adb("input swipe 300 900 700 900 400")
+    wait("the pointer to move", lambda: inputs("move"))
+    time.sleep(1)
+    x, y = (sum(m[k] for m in inputs("move")) for k in "xy")
+    if x < 100 or abs(y) > 20 or inputs("button"): fail(f"a slide moved the pointer by {x}, {y}, {inputs('button')}")
+    adb("input tap 500 900")
+    wait("a click", lambda: [m["on"] for m in inputs("button", b="left")] == [True, False])
+    tap_desc("Keyboard")
+    time.sleep(3)
+    adb("input text hey")
+    wait("the text", lambda: "".join(m["s"] for m in inputs("text")) == "hey")
+    adb("input keyevent KEYCODE_DEL")
+    wait("Delete", lambda: inputs("key", key="delete"))
+    shot("12-keyboard")
+    tap_desc("Command"); time.sleep(0.5)
+    adb("input text c")
+    wait("a shortcut", lambda: inputs("key", key="c", mods=["cmd"]))
+    tap_desc("Escape")
+    wait("Escape without the used modifier", lambda: inputs("key", key="escape", mods=[]))
+    adb("input keyevent KEYCODE_BACK"); time.sleep(1.5)
+    adb("input keyevent KEYCODE_BACK")
+    wait("control to end", lambda: said("control-stop"))
+    print("ok  the phone moves, clicks and types on the Mac")
+
+
+def tap_desc(what):
+    tap_node(wait(f"'{what}'", lambda: next((n for n in nodes() if n.get("content-desc") == what), None)))
+
+
+def controlled():
+    """The Mac's trackpad and keyboard on the phone. uiautomator stops accessibility services while it looks,
+    so everything is looked up before the Mac starts and checked after it's done."""
+    density = int(re.findall(r"\d+", adb("wm density"))[-1]) / 160
+    states = lambda **m: said("touch-state", **m)
+
+    def begin():
+        n = len(states(on=True))
+        tell(t="touch-start")
+        wait("the phone to be under control", lambda: len(states(on=True)) > n)
+        tell(t="touch", k="move", x=-5000, y=-5000)
+
+    def point(n, dy=0):
+        x1, y1, x2, y2 = bounds(n)
+        tell(t="touch", k="move", x=-5000, y=-5000)
+        tell(t="touch", k="move", x=(x1 + x2) / 2 / density, y=((y1 + y2) / 2 + dy) / density)
+
+    def click(): tell(t="touch", k="button", b="left", on=True); tell(t="touch", k="button", b="left", on=False)
+
+    open_app()
+    tap("Mac", exact=True)
+    photos = find("Photos", exact=True)
+    tell(t="touch-start")
+    wait("the phone to say it isn't allowed", lambda: states(on=False, allowed=False))
+    adb("cmd statusbar expand-notifications")
+    wait("the question", lambda: find("control this phone?") is not None)
+    shot("13-control-question")
+    adb("cmd statusbar collapse")
+    adb(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.control.PhoneControlService; settings put secure accessibility_enabled 1")
+    wait("control to start once it's allowed", lambda: states(on=True))
+    begin(); point(photos)
+    time.sleep(0.5); shot("14-pointer"); click(); time.sleep(2)
+    if find("Sync now", exact=True) is None: fail("a click didn't open the Photos tab")
+    print("ok  the Mac's pointer taps where it points")
+
+    adb("am start -W -a android.settings.SETTINGS")
+    time.sleep(3)
+    before = [n.get("text") for n in nodes() if n.get("text")]
+    begin()
+    tell(t="touch", k="move", x=200, y=500)
+    tell(t="touch", k="scroll", p="begin", x=0, y=0)
+    for _ in range(25): tell(t="touch", k="scroll", p="move", x=0, y=-14); time.sleep(0.016)
+    tell(t="touch", k="scroll", p="end", x=0, y=0)
+    time.sleep(2)
+    after = [n.get("text") for n in nodes() if n.get("text")]
+    if before == after: fail(f"scrolling did nothing: {before}")
+    begin(); tell(t="touch", k="do", do="home"); time.sleep(2)
+    if "com.android.settings" in adb("dumpsys activity activities | grep -i topResumedActivity"): fail("Home did nothing")
+    print("ok  scrolling and Home")
+
+    open_app()
+    tap("Mac", exact=True)
+    tap("Set up clipboard sync", scroll=True)
+    time.sleep(12)  # it looks for Macs first, and what it finds moves the field
+    find_scrolling("Or type the Mac")
+    adb("input swipe 500 1500 500 1100 300"); time.sleep(1)
+    field = find("Or type the Mac")
+    begin(); point(field); click(); time.sleep(2.5)
+    shot("15-typing")
+    for c in ("héllo", "xy"): tell(t="touch", k="text", s=c)
+    tell(t="touch", k="key", key="delete")
+    tell(t="touch", k="key", key="left"); tell(t="touch", k="text", s="-")
+    time.sleep(2)
+    typed = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
+    if typed != ["héllo-x"]:
+        begin()
+        for m in (dict(k="key", key="left"), dict(k="key", key="left"), dict(k="text", s="+")): tell(t="touch", **m); time.sleep(1)
+        slowly = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
+        fail(f"typing gave {typed}, and two slow arrows and a + after that {slowly}")
+    begin(); tell(t="touch-stop"); time.sleep(1)
+    adb("settings delete secure enabled_accessibility_services")
+    print("ok  typing from the Mac, with accents, Delete and arrows")
 
 
 def update():
@@ -294,7 +426,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, ringing, files, storage, update):
+for part in (battery, notifications, ringing, files, storage, trackpad, controlled, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

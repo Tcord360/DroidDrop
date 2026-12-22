@@ -20,6 +20,7 @@ import com.photosync.android.UnauthorizedException
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.PairedMac
 import com.photosync.android.clip.RefusedException
+import com.photosync.android.control.ControlCard
 import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,6 +67,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             state.event?.let { Detail(it) }
         }
     }
+    ControlCard(connected = on && state.connected)
     Group("Phone and Mac") {
         SwitchItem(R.drawable.sym_notifications, "Notifications on your Mac",
             if (allowed) "Close them or reply from the Mac" else "Allow access to see and answer them there",

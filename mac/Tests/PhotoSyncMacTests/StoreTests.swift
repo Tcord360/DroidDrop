@@ -84,8 +84,8 @@ final class StoreTests: XCTestCase {
     }
 
     func testIntelMacsGetTheirFamilyName() {
-        XCTAssertEquals(MacInfo.family(of: "MacBookAir9,1"), "MacBook Air")
-        XCTAssertEquals(MacInfo.family(of: "iMac20,2"), "iMac")
-        XCTAssertEquals(MacInfo.family(of: "VirtualMac2,1"), "Mac")
+        XCTAssertEqual(MacInfo.family(of: "MacBookAir9,1"), "MacBook Air")
+        XCTAssertEqual(MacInfo.family(of: "iMac20,2"), "iMac")
+        XCTAssertEqual(MacInfo.family(of: "VirtualMac2,1"), "Mac")
     }
 }

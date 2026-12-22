@@ -79,6 +79,9 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 let storage = ModMenu.item("Open \(phone.name)'s Storage", target: self, action: #selector(openStorage))
                 storage.representedObject = phone.id
                 menu.addItem(storage)
+                let control = ModMenu.item("Control \(phone.name)", target: self, action: #selector(controlPhone))
+                control.representedObject = phone.id
+                menu.addItem(control)
             }
         }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
@@ -92,6 +95,12 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     @objc private func openStorage(_ item: NSMenuItem) {
         guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
         link.storage.open(phone)
+    }
+
+    @objc private func controlPhone(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        // The menu has to be gone before the window takes the pointer.
+        DispatchQueue.main.async { MainActor.assumeIsolated { link.phoneControl.start(phone) } }
     }
 
     @objc private func openInbox() { model?.openInbox() }

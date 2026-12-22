@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">DroidDrop</string>
     <string name="copy_watcher_description">Lets DroidDrop notice when you tap Copy, so it can send what you copied to your paired Mac. It only looks for copy buttons and \"copied\" messages, keeps nothing, and can\'t see passwords you type.</string>
+    <string name="phone_control_description">Lets the trackpad and keyboard of your paired Mac control this phone while you choose Control Phone there. It shows a pointer, touches the screen where it points and types what you type. It doesn\'t read the screen.</string>
 </resources>

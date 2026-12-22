@@ -35,6 +35,9 @@ final class LinkModel: ObservableObject {
 
     let server: LinkServer?
     let storage: PhoneStorage
+    /// The phone as this Mac's trackpad and keyboard, and the other way around.
+    let macControl: MacControl
+    let phoneControl: PhoneControl
     private let isPreview: Bool
     private let notifier = PhoneNotifier()
     private let panels = LinkPanels()
@@ -47,7 +50,13 @@ final class LinkModel: ObservableObject {
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
-        guard !preview else { server = nil; storage = PhoneStorage(server: nil); return }
+        guard !preview else {
+            server = nil
+            storage = PhoneStorage(server: nil)
+            macControl = MacControl(preview: true) { _, _ in }
+            phoneControl = PhoneControl(preview: true) { _, _ in }
+            return
+        }
 
         if let data = d.data(forKey: "mutedPhoneApps"),
            let apps = try? JSONDecoder().decode([MutedApp].self, from: data) { mutedApps = apps }
@@ -61,6 +70,8 @@ final class LinkModel: ObservableObject {
                                 tempDir: folder.appendingPathComponent("incoming-link", isDirectory: true))
         self.server = server
         storage = PhoneStorage(server: server, folder: folder)
+        macControl = MacControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
+        phoneControl = PhoneControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phones = saved
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
@@ -86,6 +97,8 @@ final class LinkModel: ObservableObject {
         online = ids
         ringing.formIntersection(ids)
         storage.onlineChanged(ids, phones: phones)
+        macControl.onlineChanged(ids)
+        phoneControl.onlineChanged(ids)
     }
 
     private func pairRequestChanged(_ request: LinkRequest?) {
@@ -110,6 +123,7 @@ final class LinkModel: ObservableObject {
 
     func disconnect(_ phone: LinkedPhone) {
         storage.forget(phone.id)
+        if phoneControl.phone?.id == phone.id { phoneControl.stop() }
         server?.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
@@ -140,6 +154,8 @@ final class LinkModel: ObservableObject {
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
             storage.phoneSaid(m, phone)
+        case "control-start", "control-stop", "input": macControl.handle(m, from: phone)
+        case "touch-state": phoneControl.heard(m, from: phone)
         case "mac-ask":
             server?.send(MacInfo.message(), to: phone.id)
         case "note":
