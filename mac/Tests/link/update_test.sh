@@ -5,6 +5,11 @@
 set -euo pipefail
 [ -n "${CI:-}" ] || { echo "This overwrites DroidDrop's settings; it only runs in the cloud build."; exit 1; }
 WORK=$(mktemp -d)
+if [ "$(basename "$1")" = DroidDrop.app ]; then
+  # Only until the first release after the rename.
+  DMG=https://github.com/Tcord360/DroidDrop/releases/download/latest/DroidDrop-mac.dmg
+  curl -sfIL -o /dev/null "$DMG" || { echo "::warning::NOT TESTED: no release has the new file names yet"; exit 0; }
+fi
 APP="$WORK/$(basename "$1")"
 SUPPORT="$HOME/Library/Application Support/PhotoSync"
 ditto "$1" "$APP"
