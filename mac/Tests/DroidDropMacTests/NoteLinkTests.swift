@@ -26,8 +26,23 @@ final class NoteLinkTests: XCTestCase {
         XCTAssertEqual(url("com.whatsapp") { $0.chat = "123456@lid" }, "https://web.whatsapp.com/")
         XCTAssertEqual(url("org.telegram.messenger") { $0.chat = "ndid_4242" }, "https://web.telegram.org/a/#4242")
         XCTAssertEqual(url("org.telegram.messenger") { $0.chat = "ndid_-4242" }, "https://web.telegram.org/a/")
-        XCTAssertEqual(url("com.discord") { $0.chat = "99" }, "https://discord.com/channels/@me/99")
-        XCTAssertEqual(url("com.discord") { $0.chat = "99"; $0.isGroup = true }, "https://discord.com/channels/@me")
+    }
+
+    func testDiscord() {
+        let id = "1122334455667788990"
+        XCTAssertEqual(url("com.discord") { $0.chat = id }, "https://discord.com/channels/@me/\(id)")
+        XCTAssertEqual(url("com.discord") { $0.chat = "channel_\(id)" }, "https://discord.com/channels/@me/\(id)")
+        XCTAssertEqual(url("com.discord") { $0.chat = id; $0.isGroup = true; $0.title = "Weekend plans" }, "https://discord.com/channels/@me/\(id)")
+        XCTAssertEqual(url("com.discord") { $0.chat = id; $0.isGroup = true; $0.title = "Anna (#general, My server)" }, "https://discord.com/channels/@me")
+        XCTAssertEqual(url("com.discord") { $0.chat = "99" }, "https://discord.com/channels/@me")
+        XCTAssertEqual(url("com.discord"), "https://discord.com/channels/@me")
+    }
+
+    func testMessagesOpenTheInbox() {
+        XCTAssertEqual(url("com.instagram.android") { $0.isMessage = true }, "https://www.instagram.com/direct/inbox/")
+        XCTAssertEqual(url("com.instagram.android") { $0.isMessage = false }, "https://www.instagram.com/")
+        XCTAssertEqual(url("com.twitter.android"), "https://x.com/notifications")
+        XCTAssertNil(url("org.thoughtcrime.securesms") { $0.site = "signal.org"; $0.isMessage = true })
     }
 
     func testOtherApps() {
@@ -39,9 +54,12 @@ final class NoteLinkTests: XCTestCase {
     }
 
     func testSurvivesTheNotification() throws {
-        let note = try XCTUnwrap(PhoneNote(LinkMessage(["t": "note", "key": "k", "pkg": "p", "title": "a", "sub": "me@x.nl", "time": 1_000_000.0, "group": true])))
+        let note = try XCTUnwrap(PhoneNote(LinkMessage(["t": "note", "key": "k", "pkg": "p", "title": "a", "sub": "me@x.nl", "time": 1_000_000.0, "group": true, "msg": true])))
         XCTAssertEqual(try JSONDecoder().decode(NoteLink.self, from: JSONEncoder().encode(note.link)), note.link)
         XCTAssertEqual(note.link.posted, Date(timeIntervalSince1970: 1000))
-        XCTAssertTrue(note.link.isGroup && note.link.account == "me@x.nl")
+        XCTAssertTrue(note.link.isGroup && note.link.account == "me@x.nl" && note.link.isMessage == true)
+        // Left on screen by the version before, without isMessage.
+        let old = #"{"key":"k","package":"com.discord","title":"a","text":"b","isGroup":false,"posted":0}"#
+        XCTAssertNil(try JSONDecoder().decode(NoteLink.self, from: Data(old.utf8)).isMessage)
     }
 }

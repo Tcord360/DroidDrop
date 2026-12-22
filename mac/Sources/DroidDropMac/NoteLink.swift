@@ -33,6 +33,8 @@ struct NoteLink: Codable, Equatable {
     /// The app's own name for the conversation (Android's shortcut id).
     var chat: String?
     var isGroup = false
+    /// A chat message, not a like or a reminder. Optional, for notifications an older version left on screen.
+    var isMessage: Bool?
     /// The app's website, as the app itself told Android.
     var site: String?
     var posted = Date()
@@ -40,7 +42,8 @@ struct NoteLink: Codable, Equatable {
     /// The closest page to this notification, or nil when the app has none.
     var url: URL? {
         if package == "com.google.android.gm" { return gmail }
-        if let page = conversation ?? Self.pages[package] { return URL(string: page) }
+        if Self.phoneOnly.contains(package) { return nil }
+        if let page = conversation ?? (isMessage == true ? Self.inboxes[package] : nil) ?? Self.pages[package] { return URL(string: page) }
         // A website's own notification; the browser puts the site in the notification's name.
         if Self.browsers.contains(package) {
             guard let r = key.range(of: #"https://[A-Za-z0-9.-]+"#, options: .regularExpression) else { return nil }
@@ -86,7 +89,11 @@ struct NoteLink: Codable, Equatable {
         case "org.telegram.messenger", "org.telegram.messenger.web":
             return digits(after: "ndid_").map { "https://web.telegram.org/a/#\($0)" }
         case "com.discord":
-            return isGroup ? nil : digits().map { "https://discord.com/channels/@me/\($0)" }
+            // A channel in a server also needs the server's id, which the notification doesn't have.
+            if isGroup && title.contains("#") { return nil }
+            let numbers: [Substring] = chat.split(whereSeparator: { !($0.isASCII && $0.isNumber) })
+            let ids = numbers.map(String.init).filter { (17...20).contains($0.count) }
+            return ids.count == 1 ? "https://discord.com/channels/@me/\(ids[0])" : nil
         default: return nil
         }
     }
@@ -98,6 +105,20 @@ struct NoteLink: Codable, Equatable {
 
     private static let browsers: Set = ["com.android.chrome", "com.chrome.beta", "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta",
                                         "com.microsoft.emmx", "com.brave.browser", "com.vivaldi.browser", "com.opera.browser", "org.mozilla.firefox"]
+
+    /// Chat apps without a web version. Their websites are only about the app, so the phone's screen is more use.
+    private static let phoneOnly: Set = ["org.thoughtcrime.securesms", "com.viber.voip", "jp.naver.line.android", "com.tencent.mm",
+                                         "com.kakao.talk", "com.bereal.ft", "com.samsung.android.messaging"]
+
+    /// Where messages are, for apps that also send other notifications.
+    private static let inboxes = [
+        "com.instagram.android": "https://www.instagram.com/direct/inbox/",
+        "com.facebook.katana": "https://www.facebook.com/messages/",
+        "com.twitter.android": "https://x.com/messages",
+        "com.linkedin.android": "https://www.linkedin.com/messaging/",
+        "com.reddit.frontpage": "https://www.reddit.com/chat",
+        "com.zhiliaoapp.musically": "https://www.tiktok.com/messages",
+    ]
 
     /// Apps whose website isn't simply the address they open links from.
     private static let pages = [
@@ -148,6 +169,23 @@ struct NoteLink: Codable, Equatable {
         "com.yahoo.mobile.client.android.mail": "https://mail.yahoo.com/",
         "ch.protonmail.android": "https://mail.proton.me/",
         "com.strava": "https://www.strava.com/dashboard",
+        "xyz.blueskyweb.app": "https://bsky.app/notifications",
+        "com.tumblr": "https://www.tumblr.com/",
+        "com.valvesoftware.android.steam.community": "https://store.steampowered.com/",
+        "com.valvesoftware.android.steam.friendsui": "https://steamcommunity.com/chat/",
+        "com.roblox.client": "https://www.roblox.com/home",
+        "im.vector.app": "https://app.element.io/",
+        "us.zoom.videomeetings": "https://app.zoom.us/wc",
+        "com.google.android.apps.classroom": "https://classroom.google.com/",
+        "com.google.android.apps.tasks": "https://tasks.google.com/",
+        "com.google.android.apps.bard": "https://gemini.google.com/app",
+        "com.android.vending": "https://play.google.com/store/apps",
+        "com.microsoft.todos": "https://to-do.live.com/",
+        "com.trello": "https://trello.com/",
+        "com.asana.app": "https://app.asana.com/",
+        "com.ticktick.task": "https://ticktick.com/webapp/",
+        "com.duolingo": "https://www.duolingo.com/learn",
+        "com.patreon.android": "https://www.patreon.com/home",
     ]
 
     /// macOS itself picks the web app from the Dock when one covers the address (since macOS 15).

@@ -22,6 +22,7 @@ def fail(what):
     shot("FAILED")
     print("On screen:", [n.get("text") for n in nodes() if n.get("text")])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V", "AndroidRuntime:E", "ActivityManager:E"], capture_output=True, text=True).stdout)
+    print("Reading the screen:", adb("uiautomator", "dump", "/sdcard/ui.xml", "2>&1"))
     print(adb("dumpsys", "accessibility")[:3000])
     raise SystemExit("FAILED: " + what)
 
@@ -95,6 +96,9 @@ def search_field(text=None):
 def sent(text): return any(c["text"] == text for c in mac()["clips"])
 
 
+# A slow emulator's launcher can stop responding again and again, and the message about it covers our app.
+adb("settings", "put", "global", "hide_error_dialogs", "1")
+
 # ---- Pair ----
 adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
@@ -108,8 +112,15 @@ for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
 if find("Or type the Mac") is None: adb("input", "swipe", "500", "900", "500", "1500", "300")  # scrolled past it
 tap("Or type the Mac")
 time.sleep(2)  # the keyboard slides in
-type_text("10.0.2.2")
-if find("10.0.2.2", "android.widget.EditText") is None: fail("the address field lost a letter")
+for _ in range(3):
+    type_text("10.0.2.2")
+    time.sleep(0.5)
+    if find("10.0.2.2", "android.widget.EditText") is not None: break
+    # The first letter can still get lost while the keyboard opens. Start over.
+    adb("input", "keyevent", "KEYCODE_MOVE_END")
+    adb("input", "keyevent", *["KEYCODE_DEL"] * len("10.0.2.2"))
+    time.sleep(1)
+else: fail("the address field lost a letter")
 adb("input", "keyevent", "KEYCODE_BACK")  # hides the keyboard
 time.sleep(1)
 shot("1-setup")

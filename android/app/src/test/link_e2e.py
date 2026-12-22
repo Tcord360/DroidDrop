@@ -89,12 +89,22 @@ def tap(text, scroll=False, exact=False):
 def type_in(label, text):
     tap(label)
     time.sleep(1.5)
-    for c in text: adb(f"input text {c}")  # all at once, a slow emulator drops some
-    if find(text) is None: fail(f"'{label}' lost a letter")
+    for _ in range(3):
+        for c in text: adb(f"input text {c}")  # all at once, a slow emulator drops some
+        time.sleep(0.5)
+        if find(text) is not None: return
+        # The first letter can still get lost while the keyboard opens. Start over.
+        adb("input keyevent KEYCODE_MOVE_END")
+        adb("input keyevent " + " ".join(["KEYCODE_DEL"] * len(text)))
+        time.sleep(1)
+    fail(f"'{label}' lost a letter")
 
 
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
 
+
+# A slow emulator's launcher can stop responding again and again, and the message about it covers our app.
+adb("settings put global hide_error_dialogs 1")
 
 # ---- Pair for photos, then connect ----
 for p in ("POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"):
@@ -160,6 +170,7 @@ def notifications():
     # A real text message, answered from the Mac.
     subprocess.run(["adb", "emu", "sms", "send", "5551234", "Are you coming?"], check=True)
     sms = wait("the text message", lambda: [m for m in said("note") if "Are you coming?" in m["text"]], 60)[-1]
+    if not sms.get("msg"): fail("a text message wasn't marked as a message")
     shot("3-sms")
     if not sms["reply"]: fail(f"no reply button on a text message: {sms}")
     tell(t="note-reply", key=sms["key"], text="On my way")

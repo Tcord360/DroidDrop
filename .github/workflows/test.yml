@@ -22,7 +22,7 @@ jobs:
 
       - name: Swift unit + HTTP tests
         working-directory: mac
-        run: swift test 2>&1 | tail -40
+        run: swift test 2>&1 | tail -40; exit ${PIPESTATUS[0]}
 
       - name: Build DroidDrop.app
         working-directory: mac
