@@ -61,16 +61,20 @@ actor MacCalendars: CalStore {
         let calendars = own()
         guard !calendars.isEmpty else { return [] }
         let found = store.events(matching: store.predicateForEvents(withStart: date(window.from), end: date(window.to), calendars: calendars))
-        var singles: [EKEvent] = [], series: [String: [EKEvent]] = [:], moved: [String: [Int64]] = [:]
-        for e in found {
-            if e.isDetached {
-                singles.append(e)
-                if let was = e.occurrenceDate { moved[e.calendarItemIdentifier, default: []].append(e.isAllDay ? CalTime.day(of: was) : ms(was)) }
-            } else if e.hasRecurrenceRules {
-                series[e.calendarItemIdentifier, default: []].append(e)
-            } else { singles.append(e) }
+        var singles: [EKEvent] = [], series: [String: [EKEvent]] = [:], moved: [String: [Int64]] = [:], keys: [String: String] = [:]
+        for e in found where e.hasRecurrenceRules && !e.isDetached {
+            series[e.calendarItemIdentifier, default: []].append(e)
+            for name in sharedNames(e) { keys[name] = e.calendarItemIdentifier }
         }
-        var result = singles.map { read($0, id: id($0)) }
+        var result: [CalEvent] = []
+        for e in found {
+            if e.isDetached, let was = e.occurrenceDate {
+                let key = sharedNames(e).lazy.compactMap { keys[$0] }.first ?? e.calendarItemIdentifier
+                moved[key, default: []].append(e.isAllDay ? CalTime.day(of: was) : ms(was))
+                result.append(read(e, id: "\(key)/\(ms(was))"))
+            } else if e.isDetached || !e.hasRecurrenceRules { singles.append(e) }
+        }
+        result += singles.map { read($0, id: $0.calendarItemIdentifier) }
         for (key, times) in series {
             guard let first = first(key) ?? times.min(by: { $0.startDate < $1.startDate }) else { continue }
             var e = read(first, id: key)
@@ -90,9 +94,11 @@ actor MacCalendars: CalStore {
     /// The event itself; for a repeating one its first time.
     private func first(_ key: String) -> EKEvent? { store.calendarItem(withIdentifier: key) as? EKEvent }
 
-    private func id(_ e: EKEvent) -> String {
-        guard e.isDetached, let was = e.occurrenceDate else { return e.calendarItemIdentifier }
-        return "\(e.calendarItemIdentifier)/\(ms(was))"
+    /// What a repeating event has in common with a time of it that was moved. That has an identifier of its own,
+    /// but its other names are those of the repeating event with "/RID=" and a number after it.
+    private func sharedNames(_ e: EKEvent) -> [String] {
+        [e.calendarItemExternalIdentifier, e.eventIdentifier].compactMap { $0?.components(separatedBy: "/RID=").first }
+            .filter { !$0.isEmpty }.map { "\(e.calendar?.calendarIdentifier ?? "") \($0)" }
     }
 
     private func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }

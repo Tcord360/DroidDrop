@@ -63,6 +63,9 @@ func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> Any = "") {
     let one = times.first { $0.title == "Class" && Int64($0.startDate.timeIntervalSince1970) * 1000 == weeks[1] }!
     one.startDate += 86_400; one.endDate += 86_400
     try store.save(one, span: .thisEvent, commit: true)
+    for e in [one, times.first { $0.title == "Class" && !$0.isDetached }!] {
+        print("names:", e.isDetached, e.calendarItemIdentifier, e.calendarItemExternalIdentifier ?? "-", e.eventIdentifier ?? "-")
+    }
     read = try await all()
     let moved = read.first { $0.title == "Class" && !$0.repeats }, rest = read.first { $0.title == "Class" && $0.repeats }
     check("one moved time is an event by itself", moved?.start == weeks[1] + day && moved?.id.hasPrefix(copy.id + "/") == true, read)
