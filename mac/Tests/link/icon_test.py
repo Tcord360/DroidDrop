@@ -3,11 +3,12 @@
 
     icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots>
 """
-import json, os, re, struct, subprocess, sys, time, zlib
+import os, re, struct, subprocess, sys, time, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
 from clip_peer import Phone
+import Quartz  # pip install pyobjc-framework-Quartz
 
 binary, folder, shots = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
 os.makedirs(folder, exist_ok=True); os.makedirs(shots, exist_ok=True)
@@ -22,50 +23,27 @@ def tell(line): mac.stdin.write(line + "\n"); mac.stdin.flush()
 def shot(name): subprocess.run(["screencapture", "-x", os.path.join(shots, name + ".png")])
 
 
-def centre(what, words=""):
-    """Runs through everything Notification Center has on screen: "list" it, "allow", or "press" the one with these words."""
-    script = f'''
-    set r to ""
-    tell application "System Events"
-      repeat with p in (every process whose bundle identifier is "com.apple.notificationcenterui")
-        repeat with w in windows of p
-          repeat with e in (entire contents of w)
-            try
-              set t to (role of e) & " | " & (subrole of e as text)
-              try
-                set t to t & " | " & (description of e as text)
-              end try
-              try
-                set t to t & " | " & (value of e as text)
-              end try
-              set isIt to "{what}" is "press" and t contains "{words}" and t contains "AXNotificationCenter"
-              repeat with a in actions of e
-                set d to description of a
-                set t to t & " [" & d & "]"
-                if "{what}" is "allow" and d contains "Allow" and d does not contain "Don" then
-                  perform a
-                  return "done"
-                end if
-                if isIt and (name of a) is "AXPress" then
-                  perform a
-                  return "done"
-                end if
-              end repeat
-              set r to r & t & linefeed
-            end try
-          end repeat
-        end repeat
-      end repeat
-    end tell
-    return r'''
-    try: p = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=40)
-    except subprocess.TimeoutExpired: return "too slow"
-    return (p.stdout + p.stderr).strip()
+def mouse(x, y, click=True):
+    """Moves there like a hand would, because macOS only shows a notification's buttons under the pointer."""
+    at = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+    def send(kind, px, py):
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, kind, (px, py), Quartz.kCGMouseButtonLeft)); time.sleep(0.02)
+    for i in range(1, 21): send(Quartz.kCGEventMouseMoved, at.x + (x - at.x) * i / 20, at.y + (y - at.y) * i / 20)
+    time.sleep(0.8)
+    if click: send(Quartz.kCGEventLeftMouseDown, x, y); time.sleep(0.05); send(Quartz.kCGEventLeftMouseUp, x, y)
+
+
+def key(code):
+    for down in (True, False): Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateKeyboardEvent(None, code, down)); time.sleep(0.05)
+
+
+# The newest notification is at the top right of the screen.
+WIDTH = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID()).size.width
+MIDDLE, OPTIONS = (WIDTH - 200, 70), (WIDTH - 50, 95)
 
 
 def fail(what):
     shot("FAILED")
-    print(centre("list"))
     for root, _, files in os.walk(os.path.join(folder, "Notification Apps")): print(root, files)
     raise SystemExit(f"FAILED: {what}\n--- Mac log ---\n{output()}")
 
@@ -123,14 +101,16 @@ try:
     wait("its own app", lambda: os.path.isdir(os.path.join(home, "Test Mail.app")))
     subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], check=True)
     time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
-    wait("macOS to ask, and Allow", lambda: centre("allow") == "done", 60)
+    mouse(*MIDDLE, click=False); time.sleep(1); shot("1-hover")
+    mouse(*OPTIONS); time.sleep(1); shot("1-options")
+    key(125); time.sleep(0.3); key(36)  # down to Allow, and return
     wait("the answer", lambda: read("allowed") == "yes")
     print("ok  makes an app with the phone app's name and icon, and macOS asks about it")
 
     note(2, "Lunch tomorrow?")
     wait("it to be posted", lambda: not waiting())
     time.sleep(2); shot("2-notification")
-    wait("the notification, and a click", lambda: centre("press", "Lunch tomorrow?") == "done", 60)
+    mouse(*MIDDLE)
     wait("the website", lambda: "OPEN any https://example.com/" in output())
     print("ok  a click on it opens the app's website")
 
@@ -145,7 +125,7 @@ try:
     note(5, "After it quit")
     wait("it to be posted", lambda: not waiting())
     time.sleep(1.5); subprocess.run(["pkill", "-x", "NoteApp"])
-    wait("a click after it quit", lambda: centre("press", "After it quit") == "done", 60)
+    mouse(*MIDDLE)
     wait("the website again", lambda: output().count("OPEN any") > before)
     print("ok  a click also works when the small app isn't running")
     print("ALL PASSED")
