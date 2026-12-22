@@ -22,6 +22,14 @@ enum NoteOpening: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where a click on a Gmail notification leads. Gmail doesn't say which mail it is.
+enum GmailOpening: String, CaseIterable, Identifiable {
+    case search, phone
+    var id: String { rawValue }
+
+    var label: String { self == .search ? "A search for that email" : "The email on the phone's screen" }
+}
+
 /// Where a phone notification leads. It travels inside the Mac's notification, so a click still works after a restart.
 struct NoteLink: Codable, Equatable {
     var key: String
@@ -38,6 +46,8 @@ struct NoteLink: Codable, Equatable {
     /// The app's website, as the app itself told Android.
     var site: String?
     var posted = Date()
+    /// The time the app itself put on it. For mail that can be when the mail came in.
+    var time: Date?
 
     /// The closest page to this notification, or nil when the app has none.
     var url: URL? {
@@ -57,6 +67,10 @@ struct NoteLink: Codable, Equatable {
     private var gmail: URL? {
         var page = "https://mail.google.com/mail/"
         if let account, account.contains("@"), !account.contains(" ") { page += "?authuser=\(Self.escape(account))" }
+        // By time when that's possible: Gmail marks every word of a search in the mail.
+        if let (from, to) = mailTime {
+            return URL(string: page + "#search/" + Self.escape("-in:sent after:\(Int(from.timeIntervalSince1970)) before:\(Int(to.timeIntervalSince1970))"))
+        }
         let subject = Self.searchWords(text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
         // A few words of the subject are enough. Every condition more is another chance to find nothing.
         let sender = subject.count >= 3 ? [] : Self.searchWords(title)
@@ -68,6 +82,15 @@ struct NoteLink: Codable, Equatable {
         day.dateFormat = "yyyy/MM/dd"
         search.append("after:\(day.string(from: posted.addingTimeInterval(-86400)))")
         return URL(string: page + "#search/" + Self.escape(search.joined(separator: " ")))
+    }
+
+    /// When the mail came in, with some room. Nil if the phone doesn't say (an older DroidDrop there) or it makes no sense.
+    private var mailTime: (Date, Date)? {
+        guard let time else { return nil }
+        let late = posted.timeIntervalSince(time)
+        guard late > -60, late < 7 * 86400 else { return nil }
+        // Right at the notification it may be the notification's own time, and the mail came in somewhat earlier.
+        return (time.addingTimeInterval(late > 5 ? -60 : -600), time.addingTimeInterval(60))
     }
 
     /// The words that are surely whole in the mail itself. Gmail shortens names and subjects with "…", also in the

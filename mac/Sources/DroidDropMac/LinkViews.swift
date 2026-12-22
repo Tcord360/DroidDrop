@@ -130,6 +130,15 @@ struct LinkSettings: View {
                 ForEach(NoteOpening.allCases) { Text($0.label).tag($0) }
             }
             .disabled(!link.showNotifications)
+            Picker("For Gmail, open", selection: $link.gmailOpening) {
+                ForEach(GmailOpening.allCases) { Text($0.label).tag($0) }
+            }
+            .disabled(!link.showNotifications || link.noteOpening == .phone)
+            Toggle(isOn: $link.ownIcons) {
+                Text("Show the phone app's own icon")
+                Text("macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's icon.")
+            }
+            .disabled(!link.showNotifications)
             ForEach(link.phones.filter { link.apps[$0.id] != nil }) { phone in
                 LabeledContent {
                     Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
