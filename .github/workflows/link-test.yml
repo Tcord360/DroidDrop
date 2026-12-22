@@ -57,6 +57,26 @@ jobs:
         if: always()
         with: { name: "screens-link-${{ matrix.os }}", path: screens, if-no-files-found: ignore }
 
+  icons:
+    name: Notifications with their own icon
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow, click and close one like a person would
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography pyobjc-framework-Quartz
+          mac/Tests/link/build.sh
+          # GitHub's Macs don't show notifications unless this runs.
+          launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
+          launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.apple.notificationcenterui.plist || true
+          launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
+          sleep 3
+          "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/icon_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/icons" screens-icons
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-icons, path: screens-icons, if-no-files-found: ignore }
+
   phone:
     name: Android ${{ matrix.api }}
     runs-on: ubuntu-latest

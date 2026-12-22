@@ -39,7 +39,7 @@ def key(code):
 
 # The newest notification is at the top right of the screen.
 WIDTH = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID()).size.width
-MIDDLE, OPTIONS = (WIDTH - 200, 70), (WIDTH - 50, 95)
+MIDDLE, OPTIONS, CLOSE = (WIDTH - 200, 70), (WIDTH - 50, 95), (WIDTH - 356, 46)
 
 
 def fail(what):
@@ -86,11 +86,14 @@ def waiting(): return [n for n in os.listdir(os.path.join(home, "in")) if n.ends
 
 
 try:
+    # GitHub's Macs start with a message about their own background item.
+    mouse(*MIDDLE, click=False); mouse(*CLOSE); mouse(WIDTH / 2, 500, click=False); time.sleep(1)
     port = int(wait("the port", lambda: state(r"port=([1-9]\d*)")).group(1))
     phone = Phone(port=port, name="Test Phone")
     tell(f"invite {phone.id}"); time.sleep(0.5)
     phone.pair(lambda code: None)
     w = phone.connect()
+    w.sock.settimeout(60)
     wait("online", lambda: state("online=1"))
     tell("opens webApp"); tell("icons on"); time.sleep(0.3)
     def note(n, text): w.send({"t": "note", "key": f"0|{PKG}|{n}|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Anna", "text": text,
@@ -110,7 +113,7 @@ try:
     note(2, "Lunch tomorrow?")
     wait("it to be posted", lambda: not waiting())
     time.sleep(2); shot("2-notification")
-    mouse(*MIDDLE)
+    mouse(*MIDDLE); time.sleep(1); shot("2-clicked")
     wait("the website", lambda: "OPEN any https://example.com/" in output())
     print("ok  a click on it opens the app's website")
 
@@ -128,6 +131,14 @@ try:
     mouse(*MIDDLE)
     wait("the website again", lambda: output().count("OPEN any") > before)
     print("ok  a click also works when the small app isn't running")
+
+    note(6, "Closed here")
+    wait("it to be posted", lambda: not waiting())
+    time.sleep(1.5); mouse(*MIDDLE, click=False); mouse(*CLOSE)
+    if expect(w, "note-dismiss")[0]["key"] != f"0|{PKG}|6|null|10123": fail("closed another one on the phone")
+    print("ok  closing one here clears it on the phone")
+    tell("icons off"); time.sleep(3); shot("3-off")
+    if waiting(): fail("turning it off leaves notifications")
     print("ALL PASSED")
 finally:
     mac.kill()
