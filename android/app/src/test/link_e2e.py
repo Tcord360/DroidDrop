@@ -81,7 +81,7 @@ def tap(text, scroll=False, exact=False):
     for _ in range(14):
         n = find(text, exact)
         if n is not None: return tap_node(n)
-        if scroll: adb("input swipe 500 1600 500 1000 300")
+        if scroll: adb("input swipe 500 1600 500 1000 1000")  # slowly: a quick one glides past almost a whole page
         time.sleep(0.7)
     fail(f"no '{text}' on screen")
 
