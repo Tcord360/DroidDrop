@@ -114,13 +114,10 @@ final class PhoneMedia: ObservableObject {
         let now = Date()
         let candidates = tracks.filter { $0.value.playing || now.timeIntervalSince(lastPlayed[$0.key] ?? .distantPast) < Self.patience }
         // Stay with the same phone unless another one is the only one that plays.
-        let best = candidates.max { a, b in
-            func rank(_ c: (key: String, value: MediaTrack)) -> (Int, Int, Date) {
-                (c.value.playing ? 1 : 0, c.key == shown?.phone ? 1 : 0, lastPlayed[c.key] ?? .distantPast)
-            }
-            return rank(a) < rank(b)
+        let ranked = candidates.map { phone, track in
+            (phone: phone, track: track, rank: (track.playing ? 1 : 0, phone == shown?.phone ? 1 : 0, lastPlayed[phone] ?? .distantPast))
         }
-        shown = best.map { ($0.key, $0.value) }
+        shown = ranked.max { $0.rank < $1.rank }.map { ($0.phone, $0.track) }
         onNeed?(shown != nil)
         system.show(macPlays ? nil : shown?.track)
         activity.show(inMenuBar ? shown?.track : nil)
