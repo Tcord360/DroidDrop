@@ -132,7 +132,6 @@ class ScreenService : Service() {
     @Volatile private var id = ""
     @Volatile private var link: ClipLink? = null
     @Volatile private var stopped = false
-    @Volatile private var turned = false
     @Volatile private var wantsKeyFrame = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -153,7 +152,6 @@ class ScreenService : Service() {
                 override fun onStop() { if (projection === p) stopSelf() }
             }, main)
             projection = p
-            getSystemService(DisplayManager::class.java).registerDisplayListener(display, main)
             if (worker == null) worker = Thread({ run(p) }, "screen").apply { start() }
         } catch (e: Exception) {
             Log.w(PhoneScreen.TAG, "Couldn't start: $e")
@@ -164,7 +162,6 @@ class ScreenService : Service() {
 
     override fun onDestroy() {
         stopped = true
-        getSystemService(DisplayManager::class.java).unregisterDisplayListener(display)
         worker?.interrupt()
         val open = link
         Thread { open?.close() }.start()
@@ -179,17 +176,6 @@ class ScreenService : Service() {
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_link)
             .setContentTitle("${LinkPrefs(this).macName} shows this screen").setContentText("Encrypted, and only on your Mac")
             .setOngoing(true).addAction(0, "Stop", stop).build()
-    }
-
-    private val display = object : DisplayManager.DisplayListener {
-        private var before = Point()
-        override fun onDisplayAdded(id: Int) {}
-        override fun onDisplayRemoved(id: Int) {}
-        override fun onDisplayChanged(id: Int) {
-            if (id != Display.DEFAULT_DISPLAY) return
-            val now = screenSize()
-            if (now != before) { before = now; turned = true }
-        }
     }
 
     private fun screenSize() = Point().also {
@@ -212,8 +198,8 @@ class ScreenService : Service() {
             }, "screen-answers").apply { isDaemon = true; start() }
 
             while (!stopped) {
-                turned = false
-                val size = VideoSize.fit(screenSize().x, screenSize().y, LONGEST)
+                val screen = screenSize()
+                val size = VideoSize.fit(screen.x, screen.y, LONGEST)
                 Log.i(PhoneScreen.TAG, "Sending ${size.width}x${size.height}")
                 val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 try {
@@ -225,7 +211,7 @@ class ScreenService : Service() {
                     picture?.run { resize(size.width, size.height, density); this.surface = surface }
                         ?: run { picture = projection.createVirtualDisplay("DroidDrop", size.width, size.height, density,
                             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main) }
-                    send(codec, open, size)
+                    send(codec, open, size, screen)
                     picture?.surface = null
                     surface.release()
                 } finally {
@@ -256,9 +242,15 @@ class ScreenService : Service() {
     }
 
     /** Until the screen turns. When the network is slow, sending waits and Android skips pictures. */
-    private fun send(codec: MediaCodec, open: ClipLink, size: VideoSize) {
+    private fun send(codec: MediaCodec, open: ClipLink, size: VideoSize, screen: Point) {
         val info = MediaCodec.BufferInfo()
-        while (!stopped && !turned) {
+        var looked = SystemClock.elapsedRealtime()
+        while (!stopped) {
+            // Looking beats waiting for Android to tell: that can come before the new size is there, and only once.
+            if (SystemClock.elapsedRealtime() - looked > 200) {
+                if (screenSize() != screen) return
+                looked = SystemClock.elapsedRealtime()
+            }
             if (wantsKeyFrame) {
                 wantsKeyFrame = false
                 codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
