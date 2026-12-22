@@ -2,6 +2,7 @@
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
+// "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
@@ -142,6 +143,14 @@ MainActor.assumeIsolated {
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "files": print("FILES", link.macFiles.state); if parts.count > 1 { link.macFiles.decide(parts[1] == "on") }
         case "versions": print("VERSIONS", (NSFileVersion.otherVersionsOfItem(at: URL(fileURLWithPath: parts[1])) ?? []).map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "-" })
+        case "media": // what this Mac thinks is playing, on both sides
+            func say(_ t: MediaTrack?) -> String { t.map { "\($0.title)/\($0.playing ? "playing" : "paused")/\(Int($0.position()))/\($0.picture?.count ?? 0)" } ?? "-" }
+            print("MEDIA mac=\(say(link.macMedia.track)) phone=\(say(link.phoneMedia.shown?.track)) broken=\(link.macMedia.isBroken)",
+                  "bar=\(link.phoneMedia.activity.way),\(NSApp.windows.filter { $0.className.contains("StatusBar") }.count)")
+        case "media-tell": link.phoneMedia.tell(MediaCommand(rawValue: parts[1])!)
+        case "media-mac": link.macMedia.isOn = parts[1] == "on"
+        case "media-phone": link.phoneMedia.isOn = parts[1] == "on"
+        case "media-bar": link.phoneMedia.inMenuBar = parts[1] == "on"
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",

@@ -1,0 +1,35 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2730; }; buildConfigurationList = A00000000000000000000002; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000004; preferredProjectObjectVersion = 77; productRefGroup = A00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000001, C00000000000000000000001); };
+		A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000003); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A00000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; COPY_PHASE_STRIP = NO; DEVELOPMENT_TEAM = ""; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = NO; MACOSX_DEPLOYMENT_TARGET = 27.3; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_VERSION = 5.0; }; name = Release; };
+		A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000008, A00000000000000000000005); sourceTree = "<group>"; };
+		A00000000000000000000005 = {isa = PBXGroup; children = (B00000000000000000000002, C00000000000000000000002); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		A00000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = Extension; sourceTree = "<group>"; };
+		A00000000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+
+		B00000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = B00000000000000000000003; buildPhases = (B00000000000000000000005, B00000000000000000000006, B00000000000000000000007); buildRules = (); dependencies = (B00000000000000000000009); fileSystemSynchronizedGroups = (A00000000000000000000006, A00000000000000000000008); name = "DroidDrop Now Playing"; productName = "DroidDrop Now Playing"; productReference = B00000000000000000000002; productType = "com.apple.product-type.application"; };
+		B00000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "DroidDrop Now Playing.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B00000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = App.plist; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = com.photosync.mac.nowplaying; PRODUCT_MODULE_NAME = DroidDropNowPlaying; PRODUCT_NAME = "$(TARGET_NAME)"; }; name = Release; };
+		B00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000007 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B00000000000000000000008); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000008 = {isa = PBXBuildFile; fileRef = C00000000000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy); }; };
+		B00000000000000000000009 = {isa = PBXTargetDependency; target = C00000000000000000000001; targetProxy = B0000000000000000000000A; };
+		B0000000000000000000000A = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = C00000000000000000000001; remoteInfo = NowPlayingActivity; };
+
+		C00000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = C00000000000000000000003; buildPhases = (C00000000000000000000005, C00000000000000000000006); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A00000000000000000000007, A00000000000000000000008); name = NowPlayingActivity; productName = NowPlayingActivity; productReference = C00000000000000000000002; productType = "com.apple.product-type.app-extension"; };
+		C00000000000000000000002 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NowPlayingActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C00000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C00000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = Extension.entitlements; INFOPLIST_FILE = Extension.plist; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @executable_path/../../../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = com.photosync.mac.nowplaying.activity; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; }; name = Release; };
+		C00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+	};
+	rootObject = A00000000000000000000001;
+}
