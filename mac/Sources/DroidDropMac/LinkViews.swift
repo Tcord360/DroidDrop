@@ -134,7 +134,6 @@ struct LinkSettings: View {
                 LabeledContent {
                     Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
                         .disabled(!link.online.contains(phone.id))
-                        // Not on the section: that would take the space between its rows.
                         .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
                             NoteAppsView(link: link, phone: $0)
                         }

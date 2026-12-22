@@ -73,7 +73,7 @@ def find_scrolling(text):
 
 def to_top():
     """For what's near the top of a page that may still be further down."""
-    for _ in range(4): adb("input swipe 500 700 500 1600 200")
+    for _ in range(7): adb("input swipe 500 700 500 1600 200")
     time.sleep(1)
 
 
