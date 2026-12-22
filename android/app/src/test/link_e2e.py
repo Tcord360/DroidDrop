@@ -46,6 +46,9 @@ def nodes():
     if any("isn't responding" in (n.get("text") or "") for n in found):  # a slow emulator's launcher
         tap_node(next(n for n in found if n.get("text") == "Wait"))
         return []
+    if any("Viewing full screen" in (n.get("text") or "") for n in found):  # Android explains it the first time, on top of the app
+        tap_node(next(n for n in found if n.get("text") == "Got it"))
+        return []
     return found
 
 
@@ -609,7 +612,7 @@ def mac_screen():
     if len(said("mac-screen-start")) != 1: fail("the phone asked for the picture more than once")
     tap("Try again", exact=True)
     wait("the phone to ask again", lambda: len(said("mac-screen-start")) == 2)
-    tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2)
+    tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2, x=0.5, y=0.5)
     x1, y1, x2, y2 = bounds(wait("the picture's place", lambda: next((n for n in nodes() if n.get("content-desc") == "Your Mac's screen"), None)))
     w, h = map(int, re.findall(r"\d+", adb("wm size"))[-2:])
     middle = (y1 + y2) / 2 / h
@@ -618,16 +621,57 @@ def mac_screen():
         return a[0] > 180 and a[2] < 110 and b[2] > 180 and b[0] < 110
     wait("the picture", red_and_blue)
     shot("16-mac-screen")
-    n = len(inputs("to"))
-    adb(f"input tap {w // 4} {(y1 + y2) // 2}")
-    wait("a click", lambda: len(inputs("to")) > n and inputs("button", b="left", on=False))
-    to = inputs("to")[-1]
-    if abs(to["x"] - 0.25) > 0.02 or abs(to["y"] - 0.5) > 0.03: fail(f"the tap landed at {to}")
+    wait("the phone to confirm pictures", lambda: mac()["seen"] > 30)
+    # The glass is a trackpad: a tap clicks where the pointer is, a slide moves it from there.
+    before = len(said("input"))
+    def new(k, **match): return [m for m in said("input")[before:] if m["k"] == k and all(m.get(a) == b for a, b in match.items())]
+    x, y = w // 4, (y1 + y2) // 2
+    adb(f"input tap {x} {y}")
+    wait("a click", lambda: new("button", b="left", on=False))
+    to = new("to")[-1]
+    if (to["x"], to["y"]) != (0.5, 0.5): fail(f"the tap moved the pointer to {to}")
+    time.sleep(1)
+    adb(f"input swipe {x} {y} {x + w // 6} {y} 300")
+    wait("the pointer to move", lambda: new("to")[-1]["x"] > 0.55)
+    time.sleep(1)
+    to, buttons = new("to")[-1], len(new("button"))
+    if abs(to["y"] - 0.5) > 0.03 or buttons != 2: fail(f"a slide moved the pointer to {to}, with {buttons} button messages")
+    # Holding still first drags.
+    adb(f"input motionevent DOWN {x} {y}"); time.sleep(0.8)
+    for i in range(1, 5): adb(f"input motionevent MOVE {x + i * w // 40} {y}")
+    adb(f"input motionevent UP {x + w // 10} {y}")
+    wait("the drag to end", lambda: new("button", drag=True, on=False))
+    kinds = [m["k"] + str(m.get("on", "")) for m in said("input")[before:]]
+    drag = kinds[len(kinds) - 1 - kinds[::-1].index("buttonTrue"):]
+    if drag[-1] != "buttonFalse" or "to" not in drag: fail(f"the drag went {drag}")
+    if new("to")[-1]["x"] <= to["x"]: fail("the drag didn't move the pointer")
+    stops = len(said("mac-screen-stop"))
+    tap_desc("Full screen")
+    def size(): return map(int, re.findall(r"\d+", adb("wm size"))[-2:])
+    def filled():
+        n = next((n for n in nodes() if n.get("content-desc") == "Your Mac's screen"), None)
+        if n is None or find("Next display") is not None: return False
+        a = bounds(n)
+        return a[2] - a[0] == max(size()) and a[3] - a[1] == min(size())
+    wait("only the picture, on its side", filled)
+    shot("16-full-screen")
+    adb("input keyevent KEYCODE_BACK")
+    wait("the controls to come back", lambda: find("Next display") is not None)
+    if len(said("mac-screen-stop")) != stops: fail("leaving full screen stopped the picture")
+    # Nobody sees it while the phone is locked.
+    starts = len(said("mac-screen-start"))
+    adb("input keyevent KEYCODE_SLEEP")
+    wait("the picture to stop while the phone sleeps", lambda: len(said("mac-screen-stop")) > stops)
+    adb("input keyevent KEYCODE_WAKEUP"); time.sleep(1); adb("wm dismiss-keyguard")
+    wait("the phone to ask again", lambda: len(said("mac-screen-start")) > starts)
+    tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2, x=0.5, y=0.5)
+    wait("the picture to come back", red_and_blue)
+    stops = len(said("mac-screen-stop"))
     tap("Next display", exact=True)
     wait("the other display", lambda: said("mac-screen-next"))
     adb("input keyevent KEYCODE_BACK")
-    wait("the picture to stop", lambda: said("mac-screen-stop"))
-    print("ok  the Mac's screen shows on the phone, and a tap clicks where it lands")
+    wait("the picture to stop", lambda: len(said("mac-screen-stop")) > stops)
+    print("ok  the Mac's screen shows on the phone, also full screen, with the glass as its trackpad")
 
 
 def phone_screen():

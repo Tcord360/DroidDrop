@@ -17,6 +17,7 @@ object MacControl : TouchPad.Out {
     private val lock = Any()
     private var moving: Pending? = null
     private var scrolling: Pending? = null
+    private var going: Pending? = null
 
     fun start() {
         answer.value = Answer.NONE
@@ -37,7 +38,7 @@ object MacControl : TouchPad.Out {
 
     /** Everything but moving and scrolling ends the piece that's being collected, so the order stays right. */
     private fun event(m: JSONObject) {
-        synchronized(lock) { moving = null; scrolling = null }
+        synchronized(lock) { moving = null; scrolling = null; going = null }
         LinkService.send(m)
     }
 
@@ -76,10 +77,21 @@ object MacControl : TouchPad.Out {
 
     override fun click(button: String) { button(button, true); button(button, false) }
 
-    override fun hold(on: Boolean) = button("left", on)
+    /** "drag": the tap that may have come right before isn't the first half of a double click. */
+    override fun hold(on: Boolean) = event(input("button").put("b", "left").put("on", on).put("drag", true))
 
-    /** To a place on the Mac's screen, as fractions of it. */
-    fun moveTo(x: Float, y: Float) = event(input("to").put("x", x.toDouble()).put("y", y.toDouble()))
+    /** To a place on the Mac's screen, as fractions of it. While the network is busy, only the last one counts. */
+    fun moveTo(x: Float, y: Float) = synchronized(lock) {
+        going?.let { it.x = x; it.y = y; return }
+        val mine = Pending(x, y)
+        going = mine
+        LinkService.sendLate {
+            synchronized(lock) {
+                if (going === mine) going = null
+                input("to").put("x", mine.x.toDouble()).put("y", mine.y.toDouble())
+            }
+        }
+    }
 
     override fun swipe(direction: String) = when (direction) {
         "up" -> key("up", listOf("ctrl"))
