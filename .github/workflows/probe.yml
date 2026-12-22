@@ -4,7 +4,7 @@ permissions: { contents: read }
 jobs:
   p:
     runs-on: ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [macos-26, xcode-27, macos-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26, xcode-27] } }
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

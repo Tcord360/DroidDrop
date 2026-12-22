@@ -1,8 +1,9 @@
-import socket, threading
+import socket, threading, time
+T=time.time()
 def pump(a, b, log):
     try:
         while d := a.recv(65536):
-            if log: print(d[:1500].decode("utf8", "replace").replace("\r\n", " | "), flush=True)
+            print(f"{time.time()-T:.1f}", ">" if log else "<", d[:1500].decode("utf8", "replace").replace("\r\n", " | "), flush=True)
             b.sendall(d)
     except OSError: pass
     for s in (a, b):
