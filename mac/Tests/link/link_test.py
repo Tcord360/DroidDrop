@@ -287,6 +287,7 @@ try:
     else:
         s = phone.connect(tunnel=m["id"])
         h, config = s.recv()
+        while h["t"] == "pointer": h, config = s.recv()  # may come before the first picture is ready
         if h["t"] != "format" or h["w"] < 600: fail(f"no format first: {h}")
         if not (0 <= m["x"] <= 1 and 0 <= m["y"] <= 1): fail(f"no place for the pointer: {m}")
         h, p = expect(s, "frame")
