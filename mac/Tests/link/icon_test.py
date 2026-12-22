@@ -122,7 +122,7 @@ try:
     w.send({"t": "app-icon", "pkg": PKG}, icon())
     wait("its own app", lambda: os.path.isdir(os.path.join(home, "Test Mail.app")))
     subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], check=True)
-    time.sleep(4); shot("1-allow")
+    time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
     wait("macOS to ask, and Allow", lambda: centre("allow") == "done", 60)
     wait("the answer", lambda: read("allowed") == "yes")
     print("ok  makes an app with the phone app's name and icon, and macOS asks about it")

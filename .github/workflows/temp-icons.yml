@@ -15,6 +15,11 @@ jobs:
           X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
           python3 -m venv v && v/bin/pip -q install pillow cryptography
           mac/Tests/link/build.sh
+          ps ax | grep -i notificationcenter | grep -v grep || true
+          launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
+          launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.apple.notificationcenterui.plist || true
+          launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
+          sleep 3; ps ax | grep -i notificationcenter | grep -v grep || true
           v/bin/python mac/Tests/link/icon_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/icons" shots
       - if: always()
         run: |

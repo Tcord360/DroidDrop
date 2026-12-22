@@ -29,7 +29,8 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { work(); return false }
 
     private func work() {
-        stayAwhile()
+        // macOS takes its question away when this app quits, so that waits for the answer.
+        quit?.cancel()
         center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async {
                 try? Data((allowed ? "yes" : "no").utf8).write(to: self.folder.appendingPathComponent("allowed"), options: .atomic)
