@@ -28,6 +28,18 @@ final class LinkModel: ObservableObject {
     @Published var noteOpening: NoteOpening {
         didSet { if !isPreview { AppDefaults.store.set(noteOpening.rawValue, forKey: "phoneNoteOpening") } }
     }
+    /// What a click on a Gmail notification opens, unless everything opens on the phone's screen.
+    @Published var gmailOpening: GmailOpening {
+        didSet { if !isPreview { AppDefaults.store.set(gmailOpening.rawValue, forKey: "phoneGmailOpening") } }
+    }
+    /// Notifications with the icon of the phone's app instead of this one's.
+    @Published var ownIcons: Bool {
+        didSet {
+            guard !isPreview else { return }
+            AppDefaults.store.set(ownIcons, forKey: "phoneNoteIcons")
+            notifier.ownIcons = ownIcons
+        }
+    }
     @Published var showNotifications: Bool {
         didSet {
             guard !isPreview else { return }
@@ -65,6 +77,8 @@ final class LinkModel: ObservableObject {
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
         noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
+        gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
+        ownIcons = d.bool(forKey: "phoneNoteIcons")
         guard !preview else {
             server = nil
             storage = PhoneStorage(server: nil)
@@ -114,6 +128,9 @@ final class LinkModel: ObservableObject {
         }
         notifier.onMute = { [weak self] phone, id, name in self?.mute(MutedApp(id: id, name: name), on: phone) }
         notifier.onOpen = { [weak self] phone, link in self?.open(link, from: phone) }
+        notifier.ownIcons = ownIcons
+        notifier.apps.askIcon = { [weak self] package, phone in self?.server?.send(["t": "icon-ask", "pkg": package], to: phone) }
+        notifier.start()
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -196,6 +213,7 @@ final class LinkModel: ObservableObject {
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
+        case "app-icon": if let package = m.header["pkg"] as? String { notifier.apps.iconCame(package, m.payload) }
         case "apps": appsChanged(PhoneApp.list(m), on: phone)
         case "note-gone":
             if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
@@ -227,7 +245,8 @@ final class LinkModel: ObservableObject {
 
     /// A click on a notification.
     func open(_ note: NoteLink, from phoneID: String) {
-        if noteOpening != .phone, let url = note.url { return openPage(url, noteOpening == .browser) }
+        let onPhone = noteOpening == .phone || (note.package == "com.google.android.gm" && gmailOpening == .phone)
+        if !onPhone, let url = note.url { return openPage(url, noteOpening == .browser) }
         guard let phone = phones.first(where: { $0.id == phoneID }) else { return }
         phoneScreen.start(phone, opening: note)
     }

@@ -2,14 +2,13 @@ import AppKit
 import UserNotifications
 
 // A tiny app that shows the notifications of one app on the phone. macOS always shows the icon of the app that posts
-// a notification, so DroidDrop makes a copy of this one per phone app, with that app's name and icon (NoteApps.swift).
+// a notification, so DroidDrop makes a copy of this one per phone app, with that app's name and icon (NoteAppMaker.swift).
 //
 // Next to the app are "in", with what DroidDrop wants done, and "out", with what the person did, one JSON file each.
 // "allowed" says what the person answered when macOS asked about this app's notifications.
 
 final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let folder = Bundle.main.bundleURL.deletingLastPathComponent()
-    private let name = Bundle.main.bundleIdentifier ?? ""
     private lazy var center = UNUserNotificationCenter.current()
     private var quit: DispatchWorkItem?
 
@@ -23,15 +22,13 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             UNNotificationCategory(identifier: "note", actions: [mute], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: "reply", actions: [reply, mute], intentIdentifiers: [], options: [.customDismissAction]),
         ])
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(work), name: .init(name + ".work"), object: nil,
-                                                            suspensionBehavior: .deliverImmediately)
     }
 
     func applicationDidFinishLaunching(_ n: Notification) { work() }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { work(); return false }
 
-    @objc private func work() {
+    private func work() {
         stayAwhile()
         center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async {
@@ -97,6 +94,16 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             try? data.write(to: out.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString).json"), options: .atomic)
         }
         DistributedNotificationCenter.default().postNotificationName(.init("com.photosync.note.out"), object: nil, userInfo: nil, deliverImmediately: true)
+        // DroidDrop, or MacMod's with it inside, may not be running. It reads "out" when it starts.
+        if let host = response.notification.request.content.userInfo["host"] as? String, let id = Bundle(path: host)?.bundleIdentifier {
+            if NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+                let how = NSWorkspace.OpenConfiguration()
+                how.activates = false
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: host), configuration: how)
+            } else if #available(macOS 14.0, *) {
+                NSApp.yieldActivation(toApplicationWithBundleIdentifier: id) // what it opens may come to the front
+            }
+        }
         done()
     }
 }

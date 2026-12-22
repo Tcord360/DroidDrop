@@ -154,6 +154,9 @@ try:
     tell("opens phone"); tell("click " + mail)
     if expect(w, "screen-ask")[0]["note"] != "m1": fail("the phone should open the mail")
     tell("screen-close"); expect(w, "touch-stop")
+    tell("opens webApp"); tell("gmail phone"); tell("click " + mail)
+    if expect(w, "screen-ask")[0]["note"] != "m1": fail("only Gmail should open on the phone")
+    tell("screen-close"); expect(w, "touch-stop"); tell("gmail search")
     if len(opened()) != 2: fail(f"opened too much: {opened()}")
     print("ok  a click opens the website, the browser, or the notification on the phone's screen")
 
