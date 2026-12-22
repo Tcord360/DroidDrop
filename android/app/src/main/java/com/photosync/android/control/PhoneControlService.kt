@@ -277,9 +277,9 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             else -> return
         }
         if (Build.VERSION.SDK_INT < 33) return
-        val field = inputMethod?.takeIf { it.currentInputStarted }
+        val field = inputMethod
         val connection = field?.currentInputConnection
-        if (connection != null) {
+        if (field != null && connection != null) {
             // Return sends, searches or goes on where the keyboard's own Enter key would.
             val options = field.currentInputEditorInfo?.imeOptions ?: 0
             val action = options and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
@@ -291,6 +291,7 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             for (press in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) connection.sendKeyEvent(KeyEvent(now, now, press, code, 0, meta))
             return
         }
+        Log.i(TAG, "No text field for $name")
         // No text field: move through buttons and lists instead.
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> performGlobalAction(GLOBAL_ACTION_DPAD_UP)

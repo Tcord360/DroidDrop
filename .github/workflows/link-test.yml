@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27]  # TEMP: only macOS 27 for now
+        os: [macos-26, xcode-27]  # the second one is macOS 27
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode
