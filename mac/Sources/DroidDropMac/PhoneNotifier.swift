@@ -10,6 +10,7 @@ struct PhoneNote {
     let text: String
     let canReply: Bool
     let icon: Data
+    let link: NoteLink
 
     init?(_ m: LinkMessage) {
         guard let key = m.header["key"] as? String, let package = m.header["pkg"] as? String else { return nil }
@@ -20,6 +21,9 @@ struct PhoneNote {
         text = m.header["text"] as? String ?? ""
         canReply = m.header["reply"] as? Bool ?? false
         icon = m.payload
+        link = NoteLink(key: key, package: package, title: title, text: text, account: m.header["sub"] as? String,
+                        chat: m.header["chat"] as? String, isGroup: m.header["group"] as? Bool ?? false, site: m.header["site"] as? String,
+                        posted: (m.header["time"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date())
         if title.isEmpty && text.isEmpty { return nil }
     }
 }
@@ -30,7 +34,8 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     var onAuthorization: ((Bool) -> Void)?
     var onDismiss: ((_ phoneID: String, _ key: String) -> Void)?
     var onReply: ((_ phoneID: String, _ key: String, _ text: String) -> Void)?
-    var onMute: ((_ package: String, _ name: String) -> Void)?
+    var onMute: ((_ phoneID: String, _ package: String, _ name: String) -> Void)?
+    var onOpen: ((_ phoneID: String, _ link: NoteLink) -> Void)?
 
     private nonisolated static let prefix = "dropdroid."
     private nonisolated static let note = "dropdroid.note", replyNote = "dropdroid.note.reply", file = "dropdroid.file"
@@ -92,6 +97,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.threadIdentifier = "\(Self.prefix)\(phone.id).\(note.package)"
         content.categoryIdentifier = note.canReply ? Self.replyNote : Self.note
         content.userInfo = ["phone": phone.id, "key": note.key, "pkg": note.package, "app": note.app]
+        content.userInfo["link"] = try? JSONEncoder().encode(note.link)
         if let icon = attachment(note.icon) { content.attachments = [icon] }
         // The same identifier replaces the earlier version, as on the phone.
         center?.add(UNNotificationRequest(identifier: identifier(note.key, phone.id), content: content, trigger: nil))
@@ -157,7 +163,12 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
                 case UNNotificationDismissActionIdentifier: self.onDismiss?(phone, key)
                 case "reply": if let text, !text.isEmpty { self.onReply?(phone, key, text) }
                 case "mute":
-                    if let package = info["pkg"] as? String { self.onMute?(package, info["app"] as? String ?? package) }
+                    if let package = info["pkg"] as? String { self.onMute?(phone, package, info["app"] as? String ?? package) }
+                case UNNotificationDefaultActionIdentifier:
+                    // Notifications from before this version only know the app.
+                    let link = (info["link"] as? Data).flatMap { try? JSONDecoder().decode(NoteLink.self, from: $0) }
+                        ?? (info["pkg"] as? String).map { NoteLink(key: key, package: $0) }
+                    if let link { self.onOpen?(phone, link) }
                 default: break
                 }
             }

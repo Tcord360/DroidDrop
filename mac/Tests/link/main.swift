@@ -1,5 +1,6 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
+// "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
@@ -14,6 +15,8 @@ MainActor.assumeIsolated {
     let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     AppDefaults.store = UserDefaults(suiteName: "dropdroid.linktest")!
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
+    // Muted with a version from before the phone kept the choice.
+    AppDefaults.store.set(try! JSONEncoder().encode([MutedApp(id: "org.muted", name: "Muted")]), forKey: "mutedPhoneApps")
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder)
     let menu = PhoneMenu(link: link, preview: false)
     link.macControl.post = { e in
@@ -33,6 +36,8 @@ MainActor.assumeIsolated {
     let real = MacControl(preview: false) { m, _ in print("REAL", m["allowed"] ?? "-") }
     link.onLog = { text, _, isError in print(isError ? "ERROR" : "LOG", text) }
 
+    link.openPage = { print("OPEN", $1 ? "browser" : "any", $0.absoluteString) }
+
     @MainActor func run(_ line: String) {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         switch parts.first {
@@ -48,6 +53,16 @@ MainActor.assumeIsolated {
             print("MENU", m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "|"))
         case "menu-off": menu.set(parts[1], on: false)
         case "menu-up": menu.move(parts[1], by: -1)
+        case "opens": link.noteOpening = NoteOpening(rawValue: parts[1])!
+        case "click":
+            let header = try! JSONSerialization.jsonObject(with: Data(parts[1].utf8)) as! [String: Any]
+            link.open(PhoneNote(LinkMessage(header))!.link, from: link.phones[0].id)
+        case "app":
+            let p = parts[1].split(separator: " ")
+            link.setApp(String(p[0]), p[1] == "on", on: link.phones[0])
+        case "apps": link.setAllApps(parts[1] == "on", on: link.phones[0])
+        case "apps-state":
+            print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
         case "control": allowed = parts[1] == "yes"
         case "control-real":
             // On its own, against macOS itself.

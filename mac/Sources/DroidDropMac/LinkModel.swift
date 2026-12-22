@@ -22,6 +22,12 @@ final class LinkModel: ObservableObject {
     @Published private(set) var transfers: [LinkTransfer] = []
     @Published private(set) var notificationsDenied = false
     @Published private(set) var mutedApps: [MutedApp] = []
+    /// Per phone, its apps and whether their notifications come here. Empty for phones with an older DroidDrop.
+    @Published private(set) var apps: [String: [PhoneApp]] = [:]
+    /// What a click on a phone notification opens.
+    @Published var noteOpening: NoteOpening {
+        didSet { if !isPreview { AppDefaults.store.set(noteOpening.rawValue, forKey: "phoneNoteOpening") } }
+    }
     @Published var showNotifications: Bool {
         didSet {
             guard !isPreview else { return }
@@ -32,6 +38,9 @@ final class LinkModel: ObservableObject {
 
     /// Lines for the menu's Recent list.
     var onLog: ((_ text: String, _ symbol: String, _ isError: Bool) -> Void)?
+
+    /// Opens a website; the tests put something else here.
+    var openPage: (_ url: URL, _ inBrowser: Bool) -> Void = { NoteLink.open($0, inBrowser: $1) }
 
     let server: LinkServer?
     let storage: PhoneStorage
@@ -52,6 +61,7 @@ final class LinkModel: ObservableObject {
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
+        noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
         guard !preview else {
             server = nil
             storage = PhoneStorage(server: nil)
@@ -92,7 +102,8 @@ final class LinkModel: ObservableObject {
         notifier.onReply = { [weak self] phone, key, text in
             self?.server?.send(["t": "note-reply", "key": key, "text": text], to: phone)
         }
-        notifier.onMute = { [weak self] id, name in self?.mute(MutedApp(id: id, name: name)) }
+        notifier.onMute = { [weak self] phone, id, name in self?.mute(MutedApp(id: id, name: name), on: phone) }
+        notifier.onOpen = { [weak self] phone, link in self?.open(link, from: phone) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -100,6 +111,7 @@ final class LinkModel: ObservableObject {
     // MARK: Phones
 
     private func onlineChanged(_ ids: Set<String>) {
+        for id in ids.subtracting(online) { server?.send(["t": "apps-ask"], to: id) }
         online = ids
         ringing.formIntersection(ids)
         storage.onlineChanged(ids, phones: phones)
@@ -136,6 +148,7 @@ final class LinkModel: ObservableObject {
         server?.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
+        apps[phone.id] = nil
         transfers.removeAll { $0.phoneID == phone.id }
         savePhones()
     }
@@ -172,6 +185,7 @@ final class LinkModel: ObservableObject {
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
+        case "apps": appsChanged(PhoneApp.list(m), on: phone)
         case "note-gone":
             if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
         default: break // from a newer phone app
@@ -196,7 +210,43 @@ final class LinkModel: ObservableObject {
         }
     }
 
-    private func mute(_ app: MutedApp) {
+    /// A click on a notification.
+    func open(_ note: NoteLink, from phoneID: String) {
+        if noteOpening != .phone, let url = note.url { return openPage(url, noteOpening == .browser) }
+        guard let phone = phones.first(where: { $0.id == phoneID }) else { return }
+        phoneScreen.start(phone, opening: note)
+    }
+
+    private func appsChanged(_ list: [PhoneApp], on phone: LinkedPhone) {
+        apps[phone.id] = list
+        // Muted on this Mac before the phone could keep that choice: hand it over.
+        for app in mutedApps where list.contains(where: { $0.id == app.id }) {
+            setApp(app.id, false, on: phone)
+            unmute(app)
+        }
+    }
+
+    func refreshApps(of phone: LinkedPhone) { server?.send(["t": "apps-ask"], to: phone.id) }
+
+    /// Shown at once; the phone answers with the list as it is then.
+    func setApp(_ id: String, _ on: Bool, on phone: LinkedPhone) {
+        guard let i = apps[phone.id]?.firstIndex(where: { $0.id == id }) else { return }
+        apps[phone.id]?[i].on = on
+        server?.send(["t": "apps-set", "pkg": id, "on": on], to: phone.id)
+    }
+
+    func setAllApps(_ on: Bool, on phone: LinkedPhone) {
+        apps[phone.id] = apps[phone.id]?.map { PhoneApp(id: $0.id, name: $0.name, on: on) }
+        server?.send(["t": "apps-set", "on": on], to: phone.id)
+    }
+
+    private func mute(_ app: MutedApp, on phoneID: String) {
+        if let phone = phones.first(where: { $0.id == phoneID }), online.contains(phoneID),
+           apps[phoneID]?.contains(where: { $0.id == app.id }) == true {
+            setApp(app.id, false, on: phone)
+            onLog?("Muted \(app.name)", "bell.slash", false)
+            return
+        }
         guard !mutedApps.contains(where: { $0.id == app.id }) else { return }
         mutedApps.append(app)
         saveMuted()
@@ -307,7 +357,9 @@ final class LinkModel: ObservableObject {
         online = ["p"]
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
         storage.loadPreviewData(phoneID: "p", open: busy)
-        mutedApps = [MutedApp(id: "com.example.game", name: "Candy Game")]
+        apps = ["p": [("Calendar", true), ("Candy Game", false), ("Gmail", true), ("Instagram", false), ("Messages", true),
+                      ("Photos", true), ("Telegram", true), ("WhatsApp", true), ("YouTube", false)]
+            .map { PhoneApp(id: $0.0, name: $0.0, on: $0.1) }]
         if busy {
             ringing = ["p"]
             transfers = [LinkTransfer(id: "t", phoneID: "p", name: "Holiday video.mp4", size: 100, toPhone: true,

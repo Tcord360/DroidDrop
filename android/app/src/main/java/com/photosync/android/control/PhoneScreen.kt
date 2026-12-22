@@ -37,6 +37,7 @@ import com.photosync.android.clip.ClipLink
 import com.photosync.android.link.LinkPrefs
 import com.photosync.android.link.LinkService
 import com.photosync.android.link.LinkTunnels
+import com.photosync.android.link.PhoneNotifications
 import org.json.JSONObject
 
 /**
@@ -53,8 +54,12 @@ object PhoneScreen {
     /** The question that still waits for a tap, and since when. */
     private var waiting: Pair<String, Long>? = null
 
-    /** The Mac wants to see the screen. [id] is how it recognizes the connection. */
-    fun ask(context: Context, id: String) {
+    /** The notification that was clicked on the Mac, and its app. It opens once the Mac may see it. */
+    private var note: Pair<String, String>? = null
+
+    /** The Mac wants to see the screen. [id] is how it recognizes the connection; [key] and [pkg] are the notification to open, if any. */
+    fun ask(context: Context, id: String, key: String = "", pkg: String = "") {
+        note = if (key.isEmpty()) null else key to pkg
         val open = Intent(context, ScreenAskActivity::class.java).putExtra(ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         // Android only lets the question come up by itself while Control from your Mac is on.
         if (PhoneControlService.isOn(context) && runCatching { context.startActivity(open) }.isSuccess) return
@@ -81,6 +86,12 @@ object PhoneScreen {
         waiting = null
     }
 
+    /** The person said yes, and [activity] is still in front, which Android wants for opening something. */
+    fun openNote(activity: Activity) {
+        note?.let { (key, pkg) -> PhoneNotifications.open(activity, key, pkg) }
+        note = null
+    }
+
     fun answered(context: Context) {
         waiting = null
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
@@ -102,8 +113,10 @@ object PhoneScreen {
 class ScreenAskActivity : ComponentActivity() {
     private val ask = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
-        if (r.resultCode == Activity.RESULT_OK && data != null) PhoneScreen.start(this, PhoneScreen.id(intent), r.resultCode, data)
-        else PhoneScreen.refused(PhoneScreen.id(intent))
+        if (r.resultCode == Activity.RESULT_OK && data != null) {
+            PhoneScreen.start(this, PhoneScreen.id(intent), r.resultCode, data)
+            PhoneScreen.openNote(this)
+        } else PhoneScreen.refused(PhoneScreen.id(intent))
         finish()
     }
 

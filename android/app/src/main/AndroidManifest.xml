@@ -168,6 +168,10 @@
         </service>
 
         <activity
+            android:name=".link.NoteAppsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".link.LinkShareActivity"
             android:exported="true"
             android:label="Mac Downloads"

@@ -21,6 +21,10 @@ enum UIRenderer {
             }
             let model = AppModel(preview: true)
             model.loadPreviewData(.busy)
+            render(NoteAppsView(link: model.link, phone: model.link.phones[0])
+                    .background(Color(nsColor: .windowBackgroundColor)),
+                   appearance: appearance,
+                   to: outputDir.appendingPathComponent("note-apps-\(name).png"))
             for tab in SettingsTab.allCases {
                 render(SettingsPage(tab: tab).environmentObject(model)
                         .frame(width: 500)

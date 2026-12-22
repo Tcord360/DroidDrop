@@ -22,15 +22,25 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     private var view: PhoneScreenView?
     private var feed: Feed?
     private var id = ""
+    private var online: Set<String> = []
+    /// The notification to open there once the screen shows.
+    private var note: NoteLink?
 
     init(server: LinkServer?, control: PhoneControl) {
         self.server = server
         self.control = control
     }
 
-    func start(_ phone: LinkedPhone) {
-        if self.phone?.id != phone.id || state != .showing { hangUp() } else { window?.makeKeyAndOrderFront(nil); return }
+    func start(_ phone: LinkedPhone, opening note: NoteLink? = nil) {
+        if self.phone?.id == phone.id, state == .showing {
+            if let note { server?.send(["t": "note-open", "key": note.key, "pkg": note.package], to: phone.id) }
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        hangUp()
         self.phone = phone
+        self.note = note
         show()
         ask()
     }
@@ -38,6 +48,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     func ask() {
         guard let phone, let server else { return }
         hangUp()
+        guard online.contains(phone.id) else { state = .lost; return }
         id = UUID().uuidString
         state = .asking
         let feed = Feed()
@@ -47,7 +58,9 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
         feed.onPicture = { [weak self] sample in MainActor.assumeIsolated { self?.show(sample, mine) } }
         feed.onEnd = { [weak self] in MainActor.assumeIsolated { self?.ended(mine) } }
         server.expect(feed, id: id, from: phone.id)
-        server.send(["t": "screen-ask", "id": id], to: phone.id)
+        var question: [String: Any] = ["t": "screen-ask", "id": id]
+        if let note { question["note"] = note.key; question["pkg"] = note.package }
+        server.send(question, to: phone.id)
         control.attach(phone) { [weak self] works in self?.canControl = works }
     }
 
@@ -66,6 +79,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
         canControl = false
         state = .off
         phone = nil
+        note = nil
         let w = window
         window = nil
         view = nil
@@ -79,8 +93,11 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func onlineChanged(_ ids: Set<String>) {
-        guard let phone, !ids.contains(phone.id), state != .off else { return }
-        state = .lost
+        online = ids
+        guard let phone, state != .off else { return }
+        if !ids.contains(phone.id) { state = .lost }
+        // Clicked while the phone was away for a moment.
+        else if state == .lost, note != nil { ask() }
     }
 
     private func ended(_ which: String) {
@@ -92,6 +109,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     private func formatChanged(_ size: CGSize, _ which: String) {
         guard which == id else { return }
         state = .showing
+        note = nil
         guard size != self.size || pictures == 0 else { return }
         self.size = size
         fit()

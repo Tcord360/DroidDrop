@@ -145,7 +145,9 @@ class Mac:
             def do_POST(self):  # /text or /image: copy this on the Mac; /drop: lose the connection
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 if self.path == "/drop":
-                    if mac.live: mac.live.sock.shutdown(socket.SHUT_RDWR)
+                    # Offline at once, so a test that waits for the phone to come back can't mistake the old connection for it.
+                    live, mac.live = mac.live, None
+                    if live: live.sock.shutdown(socket.SHUT_RDWR)
                     return self._reply({"ok": True})
                 kind = self.path.strip("/")
                 mime = "text/plain" if kind == "text" else "image/png"
