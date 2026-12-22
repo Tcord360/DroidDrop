@@ -140,6 +140,10 @@ try:
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")
     print("ALL PASSED")
+except BaseException:
+    shot("FAILED")
+    print("--- Mac log ---\n" + output()[-3000:])
+    raise
 finally:
     mac.kill()
     subprocess.run(["pkill", "-x", "NoteApp"])
