@@ -196,6 +196,8 @@ final class MacFileSession: LinkStream, @unchecked Sendable {
     /// The file being read stays open between pieces.
     private var reading: (path: String, handle: FileHandle)?
     private var upload: Upload?
+    /// Looking for disks takes a moment, too long to do it for every piece of a file.
+    private var known: (folders: MacFolders, at: Date)?
 
     /// A file on its way from the phone. It's written next to nothing: only once all of it is here and
     /// proves to be right does it take the place of the original, in one step.
@@ -235,12 +237,19 @@ final class MacFileSession: LinkStream, @unchecked Sendable {
                 throw gate.choice == nil ? MacFileError(code: "ask", text: "Allow it on your Mac first")
                     : MacFileError(code: "off", text: "Opening files from the phone is turned off on your Mac")
             }
-            let (header, payload) = try handle(m, MacFolders())
+            let (header, payload) = try handle(m, folders(fresh: m.type == "roots"))
             send?(LinkMessage(header.merging(["t": "ok"]) { a, _ in a }, payload: payload), nil)
         } catch {
             let e = MacFileError.from(error)
             send?(LinkMessage(["t": "error", "code": e.code, "error": e.text]), nil)
         }
+    }
+
+    private func folders(fresh: Bool) -> MacFolders {
+        if !fresh, let known, Date().timeIntervalSince(known.at) < 5 { return known.folders }
+        let found = MacFolders()
+        known = (found, Date())
+        return found
     }
 
     private func handle(_ m: LinkMessage, _ folders: MacFolders) throws -> ([String: Any], Data) {
