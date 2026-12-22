@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -90,7 +88,7 @@ private fun Screen(onClose: () -> Unit) {
         TypingField(typing)
         Box(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
             AndroidView({ MacScreenView(it, onTouch = { typing.startOver() }).also { v -> picture = v } },
-                Modifier.fillMaxSize().semantics { contentDescription = "Your Mac's screen" }, update = { it.show(screen.width, screen.height) })
+                Modifier.fillMaxSize(), update = { it.show(screen.width, screen.height) })
             if (problem != null) Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(problem, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                 if (link.connected && screen.problem != null) Button(onClick = { picture?.restart() }) { Text("Try again") }
@@ -115,7 +113,7 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) : Texture
     private val touch = ScreenTouch(this, resources.displayMetrics.density)
     private val held = Runnable { touch.heldLongEnough() }
 
-    init { surfaceTextureListener = this; isOpaque = false }
+    init { surfaceTextureListener = this; isOpaque = false; contentDescription = "Your Mac's screen" }
 
     fun restart() { surface?.let { MacScreen.start(context, it) } }
 

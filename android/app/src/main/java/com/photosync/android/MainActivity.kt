@@ -38,6 +38,7 @@ import androidx.work.WorkManager
 import com.photosync.android.clip.ClipCard
 import com.photosync.android.clip.ClipSyncService
 import com.photosync.android.link.LinkCard
+import com.photosync.android.control.PhoneScreen
 import com.photosync.android.link.LinkService
 import com.photosync.android.ui.*
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        PhoneScreen.appOpened(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SyncWorker.armInstant(this) // make sure the new-photo watcher is running

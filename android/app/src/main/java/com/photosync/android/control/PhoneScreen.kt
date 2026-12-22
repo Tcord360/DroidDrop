@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import androidx.activity.ComponentActivity
@@ -48,23 +49,42 @@ object PhoneScreen {
     private const val NOTIFICATION = 83
     private const val ID = "id"
 
+    private const val PATIENCE = 120_000L
+    /** The question that still waits for a tap, and since when. */
+    private var waiting: Pair<String, Long>? = null
+
     /** The Mac wants to see the screen. [id] is how it recognizes the connection. */
     fun ask(context: Context, id: String) {
         val open = Intent(context, ScreenAskActivity::class.java).putExtra(ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         // Android only lets the question come up by itself while Control from your Mac is on.
         if (PhoneControlService.isOn(context) && runCatching { context.startActivity(open) }.isSuccess) return
+        waiting = id to SystemClock.elapsedRealtime()
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Questions from your Mac", NotificationManager.IMPORTANCE_HIGH))
         nm.notify(NOTIFICATION, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle("Show this screen on ${LinkPrefs(context).macName}?")
             .setContentText("Tap to choose. Your Mac asked for it.")
-            .setAutoCancel(true).setTimeoutAfter(120_000)
+            .setAutoCancel(true).setTimeoutAfter(PATIENCE)
             .setContentIntent(PendingIntent.getActivity(context, 4, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .build())
     }
 
-    fun answered(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+    /**
+     * The app came to the front. Android 16 puts an app's notifications in a bundle that only opens the app,
+     * so a question that's still waiting comes up here too.
+     */
+    fun appOpened(activity: Activity) {
+        val (id, since) = waiting ?: return
+        if (SystemClock.elapsedRealtime() - since < PATIENCE)
+            activity.startActivity(Intent(activity, ScreenAskActivity::class.java).putExtra(ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        waiting = null
+    }
+
+    fun answered(context: Context) {
+        waiting = null
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+    }
 
     fun stop(context: Context) {
         answered(context)
@@ -194,6 +214,7 @@ class ScreenService : Service() {
             while (!stopped) {
                 turned = false
                 val size = VideoSize.fit(screenSize().x, screenSize().y, LONGEST)
+                Log.i(PhoneScreen.TAG, "Sending ${size.width}x${size.height}")
                 val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 try {
                     codec.configure(format(size), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)

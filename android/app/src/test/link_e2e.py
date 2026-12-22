@@ -23,7 +23,9 @@ def shot(name):
 def fail(what):
     shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
-    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "Screen:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "Screen:V", "AndroidRuntime:E"], capture_output=True, text=True).stdout[-6000:])
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "ActivityManager:W", "ActivityTaskManager:I", "MediaCodec:W", "MediaProjectionManagerService:V"], capture_output=True, text=True).stdout[-4000:])
+    print("Screen:", mac().get("screen"))
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
     raise SystemExit("FAILED: " + what)
 
@@ -466,8 +468,8 @@ def phone_screen():
     shot("17-screen-question")
     def yes():
         all = nodes()
-        return next((n for n in all if n.get("text") in ("Share screen", "Start", "Start now")), None) or \
-            next((n for n in all if (n.get("resource-id") or "").endswith("id/button1")), None)
+        return next(iter([n for n in all if n.get("text") in ("Share screen", "Start", "Start now")] or
+                         [n for n in all if (n.get("resource-id") or "").endswith("id/button1")]), None)
     tap_node(wait("the button in Android's question", yes))
     wait("video", lambda: (mac()["screen"] or {}).get("pictures", 0) > 3)
     adb("am start -W -a android.settings.SETTINGS"); time.sleep(2)  # the home screen doesn't turn
