@@ -101,6 +101,7 @@ adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
 tap("Set up clipboard sync", scroll=True)
 time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
 for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
+if find("Or type the Mac") is None: adb("input", "swipe", "500", "900", "500", "1500", "300")  # scrolled past it
 tap("Or type the Mac")
 time.sleep(2)  # the keyboard slides in
 type_text("10.0.2.2")
