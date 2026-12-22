@@ -3,7 +3,7 @@
 
     link_test.py <test program> <empty folder>
 """
-import glob, hashlib, json, os, re, shutil, stat, subprocess, sys, time, uuid
+import glob, hashlib, json, os, re, shutil, socketserver, stat, subprocess, sys, threading, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -51,6 +51,42 @@ def send_file(w, fid, filename, data, chunk=500_000):
     w.send({"t": "file-begin", "id": fid, "name": filename, "size": len(data)})
     for i in range(0, len(data), chunk): w.send({"t": "file-data", "id": fid}, data[i:i + chunk])
     w.send({"t": "file-end", "id": fid})
+
+
+class Gmail:
+    """Answers like Gmail's mail server (IMAP), with two emails close together."""
+    def __init__(self):
+        self.password, self.empty, self.lines = "goodpassword", False, []
+        gmail = self
+
+        class Talk(socketserver.StreamRequestHandler):
+            def handle(self):
+                say = lambda text: self.wfile.write(text.encode() + b"\r\n")
+                say("* OK Gimap ready")
+                for raw in self.rfile:
+                    tag, _, line = raw.decode().strip().partition(" ")
+                    gmail.lines.append(line)
+                    done = "OK done"
+                    if line.startswith("LOGIN"):
+                        if line != f'LOGIN "me@gmail.com" "{gmail.password}"': done = "NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)"
+                    elif line.startswith("LIST"):
+                        say('* LIST (\\HasNoChildren) "/" "INBOX"')
+                        say('* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"')
+                    elif line.startswith("UID SEARCH"):
+                        say("+ go ahead")
+                        size = int(re.search(r"\{(\d+)\}$", line)[1])
+                        gmail.lines.append(self.rfile.read(size).decode()); self.rfile.readline()
+                        say("* SEARCH" if gmail.empty else "* SEARCH 7 8")
+                    elif line.startswith("UID FETCH"):
+                        at = lambda ago: time.strftime("%d-%b-%Y %H:%M:%S +0000", time.gmtime(time.time() - ago))
+                        say(f'* 1 FETCH (X-GM-THRID 1111111111111111111 UID 7 INTERNALDATE "{at(3000)}")')
+                        say(f'* 2 FETCH (X-GM-THRID {0x18c2f0a1b2c3d4e5} UID 8 INTERNALDATE "{at(5)}")')
+                    say(f"{tag} {done}")
+
+        class Server(socketserver.ThreadingTCPServer): daemon_threads = True
+        server = Server(("127.0.0.1", 0), Talk)
+        self.port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def picture_lag(phone, w, confirms, mbit=6, seconds=6):
@@ -159,6 +195,24 @@ try:
     tell("screen-close"); expect(w, "touch-stop"); tell("gmail search")
     if len(opened()) != 2: fail(f"opened too much: {opened()}")
     print("ok  a click opens the website, the browser, or the notification on the phone's screen")
+
+    gmail = Gmail()
+    tell(f"gmail-server {gmail.port}"); tell("gmail mail")
+    tell("gmail-connect me@gmail.com wrong")
+    wait("Gmail to say no", lambda: "GMAIL Gmail doesn't accept this" in output())
+    tell("gmail-connect me@gmail.com good pass word")  # Google shows them in groups
+    wait("Gmail to be connected", lambda: "GMAIL connected" in output())
+    tell("click " + mail)
+    wait("the email itself", lambda: opened()[-1] == "OPEN any https://mail.google.com/mail/?authuser=me%40gmail.com#inbox/18c2f0a1b2c3d4e5")
+    if not any('EXAMINE "[Gmail]/All Mail"' in l for l in gmail.lines) or any(re.search(r"SELECT|STORE", l) for l in gmail.lines): fail(f"should only look in all mail: {gmail.lines}")
+    gmail.empty = True; tell("click " + mail)
+    wait("a search when it isn't found", lambda: len(opened()) == 4 and "#search/" in opened()[-1])
+    gmail.empty = False; gmail.password = "changed"; tell("click " + mail)
+    wait("a search when the password is refused", lambda: len(opened()) == 5 and "#search/" in opened()[-1])
+    tell("gmail-disconnect me@gmail.com"); tell("click " + mail)
+    wait("a search after disconnecting", lambda: len(opened()) == 6 and "#search/" in opened()[-1])
+    tell("gmail search")
+    print("ok  with Gmail connected, a click opens the email itself, and a search when that fails")
 
     tell("ring")
     if expect(w, "ring")[0]["on"] is not True: fail("ring")

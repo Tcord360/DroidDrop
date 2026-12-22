@@ -32,6 +32,10 @@ final class LinkModel: ObservableObject {
     @Published var gmailOpening: GmailOpening {
         didSet { if !isPreview { AppDefaults.store.set(gmailOpening.rawValue, forKey: "phoneGmailOpening") } }
     }
+    /// The Gmail addresses connected with an app password. The passwords are in the keychain.
+    @Published private(set) var gmailAccounts: [String] = []
+    /// Addresses whose password Gmail doesn't accept anymore, for example after a new Google password.
+    @Published private(set) var refusedGmail: Set<String> = []
     /// Notifications with the icon of the phone's app instead of this one's.
     @Published var ownIcons: Bool {
         didSet {
@@ -80,6 +84,7 @@ final class LinkModel: ObservableObject {
         noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
         gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
         ownIcons = d.bool(forKey: "phoneNoteIcons")
+        gmailAccounts = preview ? [] : d.stringArray(forKey: "phoneGmailAccounts") ?? []
         guard !preview else {
             server = nil
             storage = PhoneStorage(server: nil)
@@ -246,10 +251,61 @@ final class LinkModel: ObservableObject {
 
     /// A click on a notification.
     func open(_ note: NoteLink, from phoneID: String) {
-        let onPhone = noteOpening == .phone || (note.package == "com.google.android.gm" && gmailOpening == .phone)
-        if !onPhone, let url = note.url { return openPage(url, noteOpening == .browser) }
+        let onPhone = noteOpening == .phone || (note.isGmail && gmailOpening == .phone)
+        if !onPhone, let url = note.url {
+            if note.isGmail, gmailOpening == .mail, let email = gmailAccount(for: note) { return openMail(note, of: email, otherwise: url) }
+            return openPage(url, noteOpening == .browser)
+        }
         guard let phone = phones.first(where: { $0.id == phoneID }) else { return }
         phoneScreen.start(phone, opening: note)
+    }
+
+    // MARK: Connected Gmail
+
+    /// The connected address this mail is in. Without an address in the notification, only when there's no choice.
+    private func gmailAccount(for note: NoteLink) -> String? {
+        guard let mailbox = note.mailbox else { return gmailAccounts.count == 1 ? gmailAccounts[0] : nil }
+        return gmailAccounts.first { $0.caseInsensitiveCompare(mailbox) == .orderedSame }
+    }
+
+    /// Opens the mail itself, or the search when that can't be found.
+    private func openMail(_ note: NoteLink, of email: String, otherwise search: URL) {
+        Task {
+            var page: URL?
+            do {
+                // Not on the main thread: macOS may ask whether the password may be used.
+                if let password = await Task.detached(operation: { GmailKeychain.password(email) }).value {
+                    page = try await GmailLookup.conversation(email, password, searches: note.gmailSearches, around: note.time ?? note.posted)
+                        .flatMap { NoteLink.gmail(email, conversation: $0) }
+                    refusedGmail.remove(email)
+                } else { refusedGmail.insert(email) }
+            } catch GmailLookup.Problem.signIn { refusedGmail.insert(email) } catch {}
+            openPage(page ?? search, noteOpening == .browser)
+        }
+    }
+
+    /// Checks the app password with Gmail and keeps it. Gives what went wrong, or nil.
+    func connectGmail(_ address: String, password: String) async -> String? {
+        let email = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard email.contains("@") else { return "Enter your whole address, such as name@gmail.com." }
+        do { try await GmailLookup.check(email, password) } catch GmailLookup.Problem.signIn {
+            return "Gmail doesn't accept this. Use an app password here, not your normal Google password."
+        } catch { return "Gmail can't be reached right now. Try again later." }
+        guard await Task.detached(operation: { GmailKeychain.save(email, password) }).value else { return "The password couldn't be saved in your keychain." }
+        refusedGmail.remove(email)
+        if !gmailAccounts.contains(email) { setGmailAccounts(gmailAccounts + [email]) }
+        return nil
+    }
+
+    func disconnectGmail(_ email: String) {
+        GmailKeychain.remove(email)
+        refusedGmail.remove(email)
+        setGmailAccounts(gmailAccounts.filter { $0 != email })
+    }
+
+    private func setGmailAccounts(_ list: [String]) {
+        gmailAccounts = list
+        AppDefaults.store.set(list, forKey: "phoneGmailAccounts")
     }
 
     private func appsChanged(_ list: [PhoneApp], on phone: LinkedPhone) {
