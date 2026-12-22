@@ -134,6 +134,10 @@ struct LinkSettings: View {
                 LabeledContent {
                     Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
                         .disabled(!link.online.contains(phone.id))
+                        // Not on the section: that would take the space between its rows.
+                        .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
+                            NoteAppsView(link: link, phone: $0)
+                        }
                 } label: {
                     Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
                     Text(PhoneApp.summary(link.apps[phone.id] ?? []))
@@ -145,7 +149,6 @@ struct LinkSettings: View {
         } footer: {
             FooterText(link.noteOpening.explanation)
         }
-        .sheet(item: $choosing) { NoteAppsView(link: link, phone: $0) }
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")
