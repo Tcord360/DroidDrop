@@ -129,7 +129,7 @@ struct MenuView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            appIcon
+            DroidDropLogo()
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("DroidDrop").font(.system(size: 15, weight: .semibold))
@@ -140,23 +140,6 @@ struct MenuView: View {
             }
             Spacer()
             settingsButton
-        }
-    }
-
-    private static let brandBlue = Color(red: 0.18, green: 0.47, blue: 0.98)
-
-    @ViewBuilder private var appIcon: some View {
-        let shape = RoundedRectangle(cornerRadius: LiquidGlass.isAvailable ? 11 : 9, style: .continuous)
-        let glyph = Image(systemName: "camera.fill")
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-        if LiquidGlass.isAvailable {
-            glyph.glassSurface(shape, tint: Self.brandBlue)
-        } else {
-            glyph.background(shape.fill(LinearGradient(colors: [Color(red: 0.25, green: 0.56, blue: 1.0),
-                                                               Color(red: 0.12, green: 0.38, blue: 0.92)],
-                                                      startPoint: .top, endPoint: .bottom)))
         }
     }
 

@@ -21,7 +21,7 @@ cd mac
 ./build_app.sh
 ```
 
-Move the resulting `DroidDrop.app` to Applications and open it. A camera icon appears in the menu bar.
+Move the resulting `DroidDrop.app` to Applications and open it. A droplet icon appears in the menu bar.
 
 - When asked, **allow access to Photos** and **allow incoming network connections**.
 - In the **Photos** app, open Settings › iCloud and turn on **iCloud Photos**. Choose **Optimize Mac Storage** there too, otherwise Photos keeps a full-size copy of every photo on your Mac and you won't save space.

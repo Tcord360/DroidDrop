@@ -51,4 +51,4 @@ PLIST
 codesign --force --deep --sign "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$APP"
 echo
 echo "Done: $(pwd)/$APP"
-echo "Drag it into /Applications and open it. It lives in the menu bar (camera icon)."
+echo "Drag it into /Applications and open it. It lives in the menu bar (droplet icon)."
