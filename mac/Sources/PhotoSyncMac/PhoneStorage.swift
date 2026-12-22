@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import NetFS
 
 /// Phones' storage as disks in Finder. The phone runs a small WebDAV server (DavServer.kt), LinkServer
 /// carries it over the encrypted connection to a port on this Mac, and macOS itself mounts that.
@@ -44,12 +43,19 @@ final class PhoneStorage: ObservableObject {
     /// How long a phone can be gone before its disk is removed. Finder hangs on a disk that doesn't answer.
     private static let patience: TimeInterval = 20
 
-    init(server: LinkServer?) {
+    /// Where the disks are mounted. In Finder they simply show up as disks.
+    private let folder: URL
+
+    init(server: LinkServer?, folder: URL = Store.supportDir) {
         self.server = server
+        self.folder = folder.appendingPathComponent("Disks", isDirectory: true)
         automatic = AppDefaults.store.bool(forKey: "phoneStorageAutomatic")
         guard server != nil else { return }
         // Disks from before a crash lead nowhere.
-        Task.detached { for path in Self.ownDisks() { Self.remove(path) } }
+        for path in Self.ownDisks() { Self.remove(path) }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: self.folder.path)) ?? [] {
+            rmdir(self.folder.appendingPathComponent(name).path) // only if it's empty
+        }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] n in
             let url = n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
@@ -104,6 +110,13 @@ final class PhoneStorage: ObservableObject {
                     self.ejected[phoneID] = nil
                     self.onProblem?("Couldn't eject the phone: \(error.localizedDescription)")
                 } else { self.closed(phoneID) }
+            }
+        }
+        // macOS sometimes never answers. Then nothing was using it either: that gives an error at once.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, case .open(disk) = self.states[phoneID] else { return }
+                self.removeDisk(phoneID, disk)
             }
         }
     }
@@ -164,15 +177,18 @@ final class PhoneStorage: ObservableObject {
         guard let server, online[phone.id] != nil, !isOpen(phone.id), states[phone.id] != .opening else { return }
         states[phone.id] = .opening
         // The last part becomes the disk's name in Finder.
-        let name = phone.name.components(separatedBy: CharacterSet(charactersIn: "/:%?#\\")).joined(separator: " ")
+        var name = phone.name.components(separatedBy: CharacterSet(charactersIn: "/:%?#\\")).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if name.isEmpty { name = "Phone" }
         let secret = Self.marker + LinkCrypto.randomBytes(16).map { String(format: "%02x", $0) }.joined()
         let id = phone.id
+        let folder = folder
         server.openStorage(of: id, base: "/\(secret)/\(name)") { [weak self] port in
             DispatchQueue.global(qos: .userInitiated).async {
                 var result: Result<URL, StorageError> = .failure(StorageError(code: 0))
                 if let port, let path = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
                    let url = URL(string: "http://127.0.0.1:\(port)/\(secret)/\(path)/") {
-                    result = Self.mount(url)
+                    result = Self.mount(url, name: name, in: folder)
                 }
                 Task { @MainActor in self?.mounted(id, result) }
             }
@@ -181,14 +197,36 @@ final class PhoneStorage: ObservableObject {
 
     private struct StorageError: Error { let code: Int32 }
 
-    private nonisolated static func mount(_ url: URL) -> Result<URL, StorageError> {
-        // No sign-in and no windows: the address is the key, and only DropDroid knows it.
-        let open: NSMutableDictionary = [kNAUIOptionKey: kNAUIOptionNoUI, kNetFSUseGuestKey: true]
-        let options: NSMutableDictionary = [kNetFSSoftMountKey: true]
-        var points: Unmanaged<CFArray>?
-        let code = NetFSMountURLSync(url as CFURL, nil, nil, nil, open as CFMutableDictionary, options as CFMutableDictionary, &points)
-        guard code == 0, let path = (points?.takeRetainedValue() as? [String])?.first else { return .failure(StorageError(code: code)) }
-        return .success(URL(fileURLWithPath: path, isDirectory: true))
+    /// Uses macOS's own tool instead of NetFS: disks that NetFS mounts a second time can't always be
+    /// ejected again (seen on macOS 26 and 27). No sign-in: the address is the key, and only DropDroid knows it.
+    private nonisolated static func mount(_ url: URL, name: String, in folder: URL) -> Result<URL, StorageError> {
+        let fm = FileManager.default
+        var point = folder.appendingPathComponent(name, isDirectory: true)
+        var number = 2
+        // Never on top of anything: only a folder that wasn't there.
+        while fm.fileExists(atPath: point.path) {
+            point = folder.appendingPathComponent("\(name) \(number)", isDirectory: true)
+            number += 1
+        }
+        do {
+            try fm.createDirectory(at: point, withIntermediateDirectories: true)
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: "/sbin/mount_webdav")
+            tool.arguments = ["-S", "-v", name, url.absoluteString, point.path]
+            tool.standardOutput = FileHandle.nullDevice
+            tool.standardError = FileHandle.nullDevice
+            try tool.run()
+            let limit = DispatchWorkItem { tool.terminate() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: limit)
+            tool.waitUntilExit()
+            limit.cancel()
+            if tool.terminationStatus == 0 { return .success(point) }
+            remove(point.path)
+            return .failure(StorageError(code: tool.terminationStatus))
+        } catch {
+            remove(point.path)
+            return .failure(StorageError(code: Int32(truncatingIfNeeded: (error as NSError).code)))
+        }
     }
 
     private func mounted(_ id: String, _ result: Result<URL, StorageError>) {
@@ -224,6 +262,7 @@ final class PhoneStorage: ObservableObject {
 
     private func closed(_ id: String) {
         server?.closeStorage(of: id)
+        if case .open(let disk) = states[id] { rmdir(disk.path) } // fails while it's still mounted
         if states[id] != nil { states[id] = .closed }
     }
 
@@ -234,7 +273,11 @@ final class PhoneStorage: ObservableObject {
         Task.detached { Self.remove(path) }
     }
 
-    private nonisolated static func remove(_ path: String) { _ = Darwin.unmount(path, MNT_FORCE) }
+    /// The folder goes too, but only once it's empty, so never anything on the phone.
+    private nonisolated static func remove(_ path: String) {
+        _ = Darwin.unmount(path, MNT_FORCE)
+        rmdir(path)
+    }
 
     /// Mounted disks with one of our addresses.
     private nonisolated static func ownDisks() -> [String] {

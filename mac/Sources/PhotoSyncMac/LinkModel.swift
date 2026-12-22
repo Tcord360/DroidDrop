@@ -60,7 +60,7 @@ final class LinkModel: ObservableObject {
         let server = LinkServer(macID: macID, macName: macName, phones: saved,
                                 tempDir: folder.appendingPathComponent("incoming-link", isDirectory: true))
         self.server = server
-        storage = PhoneStorage(server: server)
+        storage = PhoneStorage(server: server, folder: folder)
         phones = saved
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 

@@ -6,11 +6,6 @@ import AppKit
 
 setvbuf(stdout, nil, _IOLBF, 0)
 setenv("PHOTOSYNC_LINK_ACCEPT", "1", 1)
-if CommandLine.arguments[1] == "--eject" {
-    try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: CommandLine.arguments[2]))
-    print("ejected it")
-    exit(0)
-}
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

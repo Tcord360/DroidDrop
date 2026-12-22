@@ -61,18 +61,6 @@ def run(*command, seconds=60):
     return r.stdout
 
 
-def eject_like_finder(d):
-    """Finder itself, if this machine lets the test control it, otherwise the same call from another program.
-    (diskutil hangs on network disks like this one, before it asks anyone anything.)"""
-    try:
-        r = subprocess.run(["osascript", "-e", f'tell application "Finder" to eject disk "{os.path.basename(d)}"'],
-                           capture_output=True, text=True, timeout=20)
-        print("    Finder:", r.stderr.strip() or "ejected it")
-        if r.returncode == 0: return
-    except subprocess.TimeoutExpired: print("    Finder: no answer")
-    print("    another program:", run(os.path.join(built, "linktest"), "--eject", d, seconds=20).strip())
-
-
 def digest(path): return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
@@ -141,7 +129,10 @@ try:
     wait("it to be ejected", lambda: not disk() and state("storage=closed"))
     mac.tell("automatic on")
     d = wait("the disk to come by itself", disk)
-    eject_like_finder(d)
+    try: print("    Finder's disks:", subprocess.run(["osascript", "-e", 'tell application "Finder" to get name of every disk'],
+                                                    capture_output=True, text=True, timeout=15).stdout.strip())
+    except subprocess.TimeoutExpired: print("    Finder doesn't answer on this machine")
+    run("diskutil", "unmount", d, seconds=30)  # like Finder's eject button
     wait("the app to notice", lambda: state("storage=closed"))
     phone.tell("away"); wait("the phone to be gone", lambda: state("online=0")); phone.tell("back")
     wait("the phone to be back", lambda: state("online=1")); time.sleep(3)
@@ -165,7 +156,9 @@ try:
     if not disk(): fail("the test needs a disk left behind by the crash")
     mac = start_mac("mac-again")
     wait("the disk from before the crash to be cleaned up", lambda: not disk())
-    print("ok  cleans up after a crash")
+    if os.listdir(os.path.join(folder, "mac/Disks")): fail("empty folders were left behind")
+    if not os.path.exists(f"{shared}/Second/renamed.txt"): fail("removing the disk removed files on the phone")
+    print("ok  cleans up after a crash, and never touches the phone's files")
     print("ALL PASSED")
 finally:
     for p in programs: p.p.kill()
