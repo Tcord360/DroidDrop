@@ -7,6 +7,7 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
+import android.util.Log
 import androidx.core.content.contentValuesOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,15 +39,26 @@ class CalendarTest {
     private val today = System.currentTimeMillis() / day * day
     private val from = today - 30 * day
     private val to = today + 100 * day
-    private lateinit var calendar: String
+    private var calendar = ""
 
-    @Before fun make() { calendar = phone.make(NAME).getString("id") }
+    /** An emulator that has only just started may still be setting its calendar storage up. */
+    @Before fun make() {
+        val end = System.currentTimeMillis() + 30_000
+        while (calendar.isEmpty()) {
+            try { calendar = phone.make(NAME).getString("id") } catch (e: Exception) {
+                Log.w("CalendarTest", "No calendar yet", e)
+                if (System.currentTimeMillis() > end) throw e
+                Thread.sleep(1000)
+            }
+        }
+    }
 
     /** As the account of the test's calendar, which may do more than apps. */
     private fun asAccount(uri: Uri) = uri.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
         .appendQueryParameter(Calendars.ACCOUNT_NAME, "DroidDrop").appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL).build()
 
     @After fun remove() {
+        if (calendar.isEmpty()) return // Why is what the test should say.
         assertEquals(1, resolver.delete(asAccount(Calendars.CONTENT_URI), "${Calendars._ID}=? AND ${Calendars.NAME}=?", arrayOf(calendar, NAME)))
     }
 
