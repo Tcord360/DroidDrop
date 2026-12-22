@@ -5,7 +5,7 @@ import android.os.Build
 import java.util.Base64
 import java.util.UUID
 
-/** Clipboard sync's settings. Kept apart from DropDroid's, which are backed up to the Mac: this has the key. */
+/** Clipboard sync's settings. Kept apart from DroidDrop's, which are backed up to the Mac: this has the key. */
 class ClipPrefs(context: Context) {
     private val sp = context.getSharedPreferences("clipsync", Context.MODE_PRIVATE)
 

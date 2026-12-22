@@ -113,16 +113,19 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
             }
         }
 
-        /** Connects to a paired Mac. Fails unless the other side has the paired key. */
-        fun connect(host: String, port: Int, phoneId: String, phoneName: String, key: ByteArray): ClipLink {
+        /**
+         * Connects to a paired Mac. Fails unless the other side has the paired key. With [tunnel], the
+         * connection carries what the Mac asked for under that id (StorageTunnel), and may stay silent.
+         */
+        fun connect(host: String, port: Int, phoneId: String, phoneName: String, key: ByteArray, tunnel: String? = null): ClipLink {
             val link = open(host, port)
             try {
                 val phoneNonce = ClipCrypto.randomBytes(16)
                 link.sendPlain(JSONObject().put("t", "hello").put("v", 1).put("id", phoneId).put("n", b64(phoneNonce)))
                 link.channel = ClipChannel(key, phoneNonce, link.readPlain().bytes("n"))
-                link.send(JSONObject().put("t", "ready").put("name", phoneName))
+                link.send(JSONObject().put("t", "ready").put("name", phoneName).putOpt("tunnel", tunnel))
                 if (link.receive().type != "ready") throw IOException("Not the paired Mac")
-                link.socket.soTimeout = READ_TIMEOUT_MS
+                link.socket.soTimeout = if (tunnel == null) READ_TIMEOUT_MS else 0
                 return link
             } catch (e: Exception) { link.close(); throw e }
         }

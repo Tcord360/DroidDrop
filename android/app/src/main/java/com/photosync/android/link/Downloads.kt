@@ -19,7 +19,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
-/** Files from the Mac: saved in Download/DropDroid, with a notification that opens them. */
+/** Files from the Mac: saved in Download/DroidDrop, with a notification that opens them. */
 object Downloads {
     private const val CHANNEL = "files"
 
@@ -35,7 +35,7 @@ object Downloads {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DropDroid")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DroidDrop")
             put(MediaStore.Downloads.IS_PENDING, 1) // hidden from other apps until it's complete
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Downloads isn't available")
@@ -72,7 +72,7 @@ object Downloads {
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle(name)
-            .setContentText(if (Build.VERSION.SDK_INT >= 29) "From your Mac, in Download › DropDroid" else "From your Mac. Tap to open.")
+            .setContentText(if (Build.VERSION.SDK_INT >= 29) "From your Mac, in Download › DroidDrop" else "From your Mac. Tap to open.")
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, Intent.createChooser(open, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

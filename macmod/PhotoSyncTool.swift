@@ -1,5 +1,5 @@
-// DropDroid as a MacMod's plug-in: the Mac app's own receiver, Photos import and menu, driven by
-// MacMod's. The Android app talks to it exactly as it does to the DropDroid app: same network
+// DroidDrop as a MacMod's plug-in: the Mac app's own receiver, Photos import and menu, driven by
+// MacMod's. The Android app talks to it exactly as it does to the DroidDrop app: same network
 // protocol, same pairing, same saved phones. Built by macmod/build_module.sh.
 
 import AppKit
@@ -13,7 +13,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     /// The running tool, for the panel's buttons.
     static weak var current: PhotoSyncTool?
 
-    let title = "DropDroid"
+    let title = "DroidDrop"
     let symbol = "arrow.triangle.2.circlepath.camera"
     let blurb = "Receives photos from your Android phone over Wi-Fi and adds them to Photos."
     let canStopLive = false
@@ -24,7 +24,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     private var monitors: [Any] = []
 
     override init() {
-        // Share settings with the stand-alone DropDroid app; MacMod's handles updates and login.
+        // Share settings with the stand-alone DroidDrop app; MacMod's handles updates and login.
         AppDefaults.store = UserDefaults(suiteName: "com.photosync.mac") ?? .standard
         AppDefaults.embedded = true
         super.init()
@@ -70,11 +70,16 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
             menu.addItem(ModMenu.disabled("\(formatCount(model.counts.imported)) photos & videos received"))
         }
         menu.addItem(.separator())
-        menu.addItem(ModMenu.item("Show DropDroid Panel…", target: self, action: #selector(showPanel)))
+        menu.addItem(ModMenu.item("Show DroidDrop Panel…", target: self, action: #selector(showPanel)))
         for phone in model?.link.phones ?? [] {
             let item = ModMenu.item("Send Files to \(phone.name)…", target: self, action: #selector(sendFiles))
             item.representedObject = phone.id
             menu.addItem(item)
+            if model?.link.online.contains(phone.id) == true {
+                let storage = ModMenu.item("Open \(phone.name)'s Storage", target: self, action: #selector(openStorage))
+                storage.representedObject = phone.id
+                menu.addItem(storage)
+            }
         }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
     }
@@ -82,6 +87,11 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     @objc private func sendFiles(_ item: NSMenuItem) {
         guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
         link.showSendWindow(for: phone)
+    }
+
+    @objc private func openStorage(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        link.storage.open(phone)
     }
 
     @objc private func openInbox() { model?.openInbox() }
@@ -112,7 +122,7 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 } else {
                     // Menu bar icon hidden: show the panel in a small window instead.
                     let window = NSWindow(contentViewController: NSHostingController(rootView: MenuView().environmentObject(model)))
-                    window.title = "DropDroid"
+                    window.title = "DroidDrop"
                     window.styleMask = [.titled, .closable]
                     window.isReleasedWhenClosed = false
                     window.center()

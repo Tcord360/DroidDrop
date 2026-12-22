@@ -60,6 +60,9 @@ final class AppModel: ObservableObject {
     private var service: SyncService?
     /// Notifications, files, battery and ringing.
     let link: LinkModel
+    let phoneMenu: PhoneMenu
+    /// The tab the Settings window shows.
+    @Published var settingsTab = SettingsTab.general
 
     // Live state
     @Published var serverStatus = "Starting…"
@@ -207,17 +210,24 @@ final class AppModel: ObservableObject {
             store = Store(inboxURL: inbox, directory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("PhotoSyncPreview-\(UUID().uuidString)"))
             link = LinkModel(preview: true)
+            phoneMenu = PhoneMenu(link: link, preview: true)
             return
         }
         let env = ProcessInfo.processInfo.environment
         store = Store(inboxURL: inbox, pairingCode: env["PHOTOSYNC_PAIRING_CODE"])
         let macName = Host.current().localizedName ?? "Mac"
         link = LinkModel(preview: false, macName: macName)
+        phoneMenu = PhoneMenu(link: link, preview: false)
 
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: .main) { [store] _ in store.flush() }
 
         let service = SyncService(store: store, macName: macName, link: link.server)
+        phoneMenu.openSettings = { [weak self] customize in
+            guard let self else { return }
+            if customize { self.settingsTab = .menu }
+            SettingsWindow.open(self)
+        }
         link.onLog = { [weak self] text, symbol, isError in self?.log(text, symbol: symbol, isError: isError) }
         service.onEvent = { [weak self] event in
             Task { @MainActor in self?.handle(event) }
@@ -228,7 +238,9 @@ final class AppModel: ObservableObject {
         service.start()
         refresh(scanDisk: true)
         startImports() // anything left over from last time
-        if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil && !AppDefaults.embedded { Task { await checkForUpdates(silent: true) } }
+        // For the automatic test of the Update button.
+        if env["PHOTOSYNC_UPDATE_NOW"] == "1" { Task { await updateNow() } }
+        else if env["PHOTOSYNC_NO_UPDATE_CHECK"] == nil { checkForUpdatesNowAndThen() }
     }
 
     /// Lets a sleeping Mac go back to sleep once the phone is done and Photos has everything.
@@ -309,6 +321,30 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Updates
+
+    private var updateCheckedAt = Date.distantPast
+
+    /// When DroidDrop starts or its menu opens, at most once an hour. Says nothing unless there's a newer version.
+    func checkForUpdatesNowAndThen() {
+        guard !isPreview, !AppDefaults.embedded, !isUpdating, Date().timeIntervalSince(updateCheckedAt) > 3600 else { return }
+        if case .available = update { return }
+        updateCheckedAt = Date()
+        Task { await checkForUpdates(silent: true) }
+    }
+
+    var isUpdating: Bool {
+        switch update {
+        case .checking, .working: return true
+        default: return false
+        }
+    }
+
+    /// The Update button: looks for a newer version and installs it.
+    func updateNow() async {
+        guard !isUpdating else { return }
+        await checkForUpdates()
+        if case let .available(build) = update { await installUpdate(build: build) }
+    }
 
     func checkForUpdates(silent: Bool = false) async {
         if !silent { update = .checking }

@@ -11,7 +11,7 @@ import java.net.Inet4Address
 
 data class FoundMac(val serviceName: String, val host: String, val port: Int)
 
-/** Finds DropDroid Macs on the local network via Bonjour / mDNS. */
+/** Finds DroidDrop Macs on the local network via Bonjour / mDNS. */
 class Discovery(private val context: Context) {
     companion object {
         const val SERVICE_TYPE = "_photosync._tcp."
@@ -19,7 +19,7 @@ class Discovery(private val context: Context) {
 
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
 
-    /** Browses for [durationMs] and returns every DropDroid Mac that could be resolved. */
+    /** Browses for [durationMs] and returns every DroidDrop Mac that could be resolved. */
     suspend fun discover(durationMs: Long = 6_000): List<FoundMac> {
         val bonjour = browse(SERVICE_TYPE, durationMs)
         // Macs on this phone's hotspot, where Bonjour often doesn't reach.

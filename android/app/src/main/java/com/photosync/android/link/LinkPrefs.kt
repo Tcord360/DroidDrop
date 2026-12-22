@@ -6,7 +6,7 @@ import com.photosync.android.clip.PairedMac
 import java.util.Base64
 import java.util.UUID
 
-/** Settings of the encrypted connection to DropDroid on the Mac. Not backed up to the Mac: this has the key. */
+/** Settings of the encrypted connection to DroidDrop on the Mac. Not backed up to the Mac: this has the key. */
 class LinkPrefs(context: Context) {
     private val sp = context.getSharedPreferences("link", Context.MODE_PRIVATE)
 
@@ -26,6 +26,11 @@ class LinkPrefs(context: Context) {
     var sendNotifications: Boolean
         get() = sp.getBoolean("sendNotifications", true)
         set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
+
+    /** Whether the Mac may open this phone's storage. Android has to allow it too (PhoneStorage). */
+    var shareStorage: Boolean
+        get() = sp.getBoolean("shareStorage", true)
+        set(v) = sp.edit().putBoolean("shareStorage", v).apply()
 
     fun savePairing(mac: PairedMac, port: Int) = sp.edit()
         .putString("macName", mac.name).putInt("port", port)

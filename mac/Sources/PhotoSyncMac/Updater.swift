@@ -47,7 +47,7 @@ enum Updater {
         let backups = Store.supportDir.appendingPathComponent("Backups", isDirectory: true)
         let dir = backups.appendingPathComponent("before-update-\(stamp)", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        for name in ["received.json", "devices.json"] {
+        for name in ["received.json", "devices.json", "linked-phones.json"] {
             let src = Store.supportDir.appendingPathComponent(name)
             if fm.fileExists(atPath: src.path) { try fm.copyItem(at: src, to: dir.appendingPathComponent(name)) }
         }
@@ -68,10 +68,10 @@ enum Updater {
         let fm = FileManager.default
         let currentApp = Bundle.main.bundleURL
         if currentApp.path.contains("/AppTranslocation/") {
-            throw UpdateError.message("Move DropDroid to your Applications folder first, then open it from there.")
+            throw UpdateError.message("Move DroidDrop to your Applications folder first, then open it from there.")
         }
         guard fm.isWritableFile(atPath: currentApp.deletingLastPathComponent().path) else {
-            throw UpdateError.message("DropDroid can't write to \(currentApp.deletingLastPathComponent().path).")
+            throw UpdateError.message("DroidDrop can't write to \(currentApp.deletingLastPathComponent().path).")
         }
 
         let work = fm.temporaryDirectory.appendingPathComponent("PhotoSyncUpdate-\(UUID().uuidString)", isDirectory: true)
@@ -103,7 +103,7 @@ enum Updater {
         guard let info = NSDictionary(contentsOf: newApp.appendingPathComponent("Contents/Info.plist")),
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               let buildString = info["CFBundleVersion"] as? String, let build = Int(buildString) else {
-            throw UpdateError.message("The downloaded file isn't a valid DropDroid app.")
+            throw UpdateError.message("The downloaded file isn't a valid DroidDrop app.")
         }
         guard build > currentBuild else {
             throw UpdateError.message("The download isn't newer than this version.")

@@ -64,6 +64,10 @@ final class LinkServer: @unchecked Sendable {
     /// Files that arrived; a phone that missed the confirmation sends them again.
     private var received: Set<String> = []
     private var sweeper: DispatchSourceTimer?
+    /// Phones whose storage is open on this Mac → where macOS connects to it.
+    private var doors: [String: Door] = [:]
+    /// Connections from macOS that wait for the phone to pick them up, by the id the phone was given.
+    private var visitors: [String: Visitor] = [:]
 
     private let portLock = NSLock()
     private var _port: UInt16?
@@ -96,6 +100,7 @@ final class LinkServer: @unchecked Sendable {
             self.listener = nil
             self.port = nil
             for link in Array(self.links.values) { self.drop(link) }
+            for id in Array(self.doors.keys) { self.shutDoor(id) }
         }
     }
 
@@ -119,6 +124,7 @@ final class LinkServer: @unchecked Sendable {
         queue.async {
             self.phones[phoneID] = nil
             self.outbox[phoneID] = nil
+            self.shutDoor(phoneID)
             for link in Array(self.links.values) where link.phoneID == phoneID { self.drop(link) }
         }
     }
@@ -156,6 +162,96 @@ final class LinkServer: @unchecked Sendable {
             guard let link = self.live(t.phoneID) else { return }
             self.answerFile(t.id, error: error, over: link)
         }
+    }
+
+    // MARK: Storage
+
+    /// Opens a port that only this Mac can reach and passes everything on to the phone's WebDAV server
+    /// (DavServer.kt), encrypted, each connection over one of its own. `base` is the address the phone
+    /// insists on, so nothing else on this Mac can guess its way in. `ready` gets the port.
+    func openStorage(of phoneID: String, base: String, ready: @escaping (UInt16?) -> Void) {
+        queue.async {
+            self.shutDoor(phoneID)
+            let tcp = NWProtocolTCP.Options()
+            tcp.noDelay = true
+            let parameters = NWParameters(tls: nil, tcp: tcp)
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            guard let listener = try? NWListener(using: parameters) else { return ready(nil) }
+            self.doors[phoneID] = Door(listener: listener, base: base)
+            var answered = false
+            listener.stateUpdateHandler = { [weak listener] state in
+                switch state {
+                case .ready where !answered: answered = true; ready(listener?.port?.rawValue)
+                case .failed where !answered: answered = true; ready(nil)
+                default: break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] in self?.receiveVisitor($0, for: phoneID) }
+            listener.start(queue: self.queue)
+        }
+    }
+
+    func closeStorage(of phoneID: String) {
+        queue.async { self.shutDoor(phoneID) }
+    }
+
+    private func shutDoor(_ phoneID: String) {
+        doors.removeValue(forKey: phoneID)?.listener.cancel()
+        dropTunnels(phoneID)
+        for (id, v) in visitors where v.phoneID == phoneID { visitors[id] = nil; v.connection.cancel() }
+    }
+
+    private func receiveVisitor(_ connection: NWConnection, for phoneID: String) {
+        let id = UUID().uuidString
+        // A phone that just lost its connection usually is back within seconds.
+        visitors[id] = Visitor(connection: connection, phoneID: phoneID, until: Date().addingTimeInterval(12))
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled: self?.visitors[id] = nil
+            default: break
+            }
+        }
+        connection.start(queue: queue)
+        askForTunnel(id)
+    }
+
+    private func askForTunnel(_ id: String) {
+        guard let v = visitors[id], let door = doors[v.phoneID], let link = live(v.phoneID) else { return }
+        send(LinkMessage(["t": "storage-open", "id": id, "base": door.base]), over: link)
+    }
+
+    /// The phone called back: from now on this connection only carries bytes between macOS and the phone.
+    private func beginTunnel(_ id: String, from phone: LinkedPhone, _ link: Link) {
+        guard let v = visitors[id], v.phoneID == phone.id else { return drop(link) }
+        visitors[id] = nil
+        link.stage = .tunnel(phone, v.connection)
+        link.deadline = .distantFuture
+        v.connection.stateUpdateHandler = { [weak self, weak link] state in
+            guard let self, let link else { return }
+            switch state {
+            case .failed, .cancelled: self.drop(link)
+            default: break
+            }
+        }
+        pumpToPhone(v.connection, link)
+    }
+
+    private func pumpToPhone(_ visitor: NWConnection, _ link: Link) {
+        visitor.receive(minimumIncompleteLength: 1, maximumLength: Self.chunkSize) { [weak self, weak link] data, _, done, error in
+            guard let self, let link, self.links[link.id] != nil else { return }
+            guard let data, !data.isEmpty else {
+                if done || error != nil { self.drop(link) } else { self.pumpToPhone(visitor, link) }
+                return
+            }
+            self.send(LinkMessage(["t": "data"], payload: data), over: link) { [weak self, weak link] in
+                guard let self, let link, self.links[link.id] != nil else { return }
+                if done { self.drop(link) } else { self.pumpToPhone(visitor, link) }
+            }
+        }
+    }
+
+    private func dropTunnels(_ phoneID: String) {
+        for link in Array(links.values) where link.isTunnel && link.phoneID == phoneID { drop(link) }
     }
 
     // MARK: Listening
@@ -207,7 +303,7 @@ final class LinkServer: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         // Unknown visitors only get a few seconds and a few places.
-        guard links.values.filter({ !$0.isLive }).count < 16 else { return connection.cancel() }
+        guard links.values.filter({ !$0.isKnown }).count < 16 else { return connection.cancel() }
         let link = Link(connection)
         links[link.id] = link
         connection.stateUpdateHandler = { [weak self, weak link] state in
@@ -225,6 +321,13 @@ final class LinkServer: @unchecked Sendable {
     private func sweep() {
         let now = Date()
         for link in Array(links.values) where link.deadline < now { drop(link) }
+        for (id, v) in visitors where v.until < now { visitors[id] = nil; v.connection.cancel() }
+        // A sleeping phone goes quiet. While its storage is open, wake it now and then to hear it's still there.
+        for link in links.values where link.isLive && link.deadline.timeIntervalSince(now) < 50 && now.timeIntervalSince(link.asked) > 12 {
+            guard let id = link.phoneID, doors[id] != nil else { continue }
+            link.asked = now
+            send(LinkMessage(["t": "ping"]), over: link)
+        }
     }
 
     private func drop(_ link: Link) {
@@ -233,7 +336,13 @@ final class LinkServer: @unchecked Sendable {
         link.connection.cancel()
         for file in link.incoming.values { discard(file, because: "The connection was lost") }
         link.incoming = [:]
+        if case .tunnel(_, let visitor) = link.stage {
+            // Whatever the phone sent last still goes out.
+            visitor.stateUpdateHandler = nil
+            visitor.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in visitor.cancel() })
+        }
         if link.isLive {
+            if let id = link.phoneID { dropTunnels(id) }
             reportOnline()
             // What was on its way starts over when the phone is back.
             if let id = link.phoneID, let first = outbox[id]?.first, first.transfer.state == .moving {
@@ -256,7 +365,7 @@ final class LinkServer: @unchecked Sendable {
             guard let self, let link, self.links[link.id] != nil else { return }
             guard let data, data.count == 4 else { return self.drop(link) }
             let length = data.reduce(0) { $0 << 8 | Int($1) }
-            guard length > 0, length <= (link.isLive ? Self.maxFrame : 4096) else { return self.drop(link) }
+            guard length > 0, length <= (link.isKnown ? Self.maxFrame : 4096) else { return self.drop(link) }
             link.connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self, weak link] data, _, _, _ in
                 guard let self, let link, self.links[link.id] != nil else { return }
                 guard let data, data.count == length else { return self.drop(link) }
@@ -265,7 +374,7 @@ final class LinkServer: @unchecked Sendable {
                 } catch {
                     return self.drop(link)
                 }
-                if self.links[link.id] != nil { self.receive(link) }
+                if self.links[link.id] != nil, !link.isBusy { self.receive(link) }
             }
         }
     }
@@ -302,19 +411,34 @@ final class LinkServer: @unchecked Sendable {
 
         case .greeted(let phone):
             // Only the paired phone can make this first encrypted message.
-            guard try link.open(frame).type == "ready" else { throw LinkCryptoError.badFrame }
+            let ready = try link.open(frame)
+            guard ready.type == "ready" else { throw LinkCryptoError.badFrame }
+            if let id = ready.header["tunnel"] as? String { return beginTunnel(id, from: phone, link) }
             // One connection per phone: a new one replaces what's left of the old one.
             for old in Array(links.values) where old.isLive && old.phoneID == phone.id { drop(old) }
             link.stage = .live(phone)
             link.touch()
             reportOnline()
             sendNextFile(to: phone.id)
+            for (id, v) in visitors where v.phoneID == phone.id { askForTunnel(id) }
+
+        case .tunnel(let phone, let visitor):
+            let m = try link.open(frame)
+            live(phone.id)?.touch()
+            // The next piece is read once macOS took this one.
+            link.isBusy = true
+            visitor.send(content: m.payload, completion: .contentProcessed { [weak self, weak link] error in
+                guard let self, let link, self.links[link.id] != nil else { return }
+                link.isBusy = false
+                if error == nil { self.receive(link) } else { self.drop(link) }
+            })
 
         case .live(let phone):
             let m = try link.open(frame)
             link.touch()
             switch m.type {
             case "ping": send(LinkMessage(["t": "pong"]), over: link)
+            case "pong": break
             case "file-begin": beginFile(m, from: phone, link)
             case "file-data": fileData(m, link)
             case "file-end": endFile(m, link)
@@ -524,6 +648,17 @@ final class LinkServer: @unchecked Sendable {
         var transfer: LinkTransfer
     }
 
+    private struct Door {
+        let listener: NWListener
+        let base: String
+    }
+
+    private struct Visitor {
+        let connection: NWConnection
+        let phoneID: String
+        let until: Date
+    }
+
     private final class Link {
         enum Stage {
             case new
@@ -531,6 +666,8 @@ final class LinkServer: @unchecked Sendable {
             case confirming(LinkedPhone, String)
             case greeted(LinkedPhone)
             case live(LinkedPhone)
+            /// Carries bytes for one connection from macOS to the phone's storage.
+            case tunnel(LinkedPhone, NWConnection)
             case done
         }
 
@@ -542,10 +679,17 @@ final class LinkServer: @unchecked Sendable {
         var phoneAccepted = false
         var deadline = Date().addingTimeInterval(10)
         var incoming: [String: Incoming] = [:]
+        /// When it was last asked whether it's still there.
+        var asked = Date.distantPast
+        /// Its last piece is still on its way to macOS.
+        var isBusy = false
 
         init(_ connection: NWConnection) { self.connection = connection }
 
         var isLive: Bool { if case .live = stage { return true } else { return false } }
+        var isTunnel: Bool { if case .tunnel = stage { return true } else { return false } }
+        /// It has proven that it's a paired phone.
+        var isKnown: Bool { isLive || isTunnel }
         var isPairing: Bool {
             switch stage {
             case .committed, .confirming: return true
@@ -554,7 +698,7 @@ final class LinkServer: @unchecked Sendable {
         }
         var phoneID: String? {
             switch stage {
-            case .greeted(let p), .live(let p): return p.id
+            case .greeted(let p), .live(let p), .tunnel(let p, _): return p.id
             default: return nil
             }
         }

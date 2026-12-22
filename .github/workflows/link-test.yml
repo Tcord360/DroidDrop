@@ -10,31 +10,45 @@ permissions:
 
 jobs:
   mac:
-    name: Mac side
-    runs-on: macos-15
+    name: Mac side (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]  # the second one is macOS 27
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode
         run: |
           X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$X" ] && sudo xcode-select -s "$X"
-          swift --version
+          sw_vers; swift --version
       - name: Stand-in phone against the real Mac code
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
           mac/Tests/link/build.sh
           "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/link_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/link"
+      - name: The phone's storage as a disk in macOS
+        if: always()
+        run: |
+          mac/Tests/link/build_phone.sh
+          python3 mac/Tests/link/storage_test.py mac/.build/linktest "$RUNNER_TEMP/storage"
       - name: Unit tests
+        if: always()
         working-directory: mac
         run: swift test 2>&1 | tail -30; exit ${PIPESTATUS[0]}
       - name: Draw the menu and settings
+        if: always()
         run: |
           (cd mac && ./build_app.sh)
           mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens"
+      - name: The Update button keeps settings and phones
+        if: always()
+        run: mac/Tests/link/update_test.sh mac/PhotoSync.app
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: screens-link-mac, path: screens, if-no-files-found: ignore }
+        with: { name: "screens-link-${{ matrix.os }}", path: screens, if-no-files-found: ignore }
 
   phone:
     name: Android ${{ matrix.api }}
@@ -57,7 +71,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*LinkTest' assembleDebug --no-daemon --console=plain
+          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
@@ -75,7 +89,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            python3 android/app/src/test/link_e2e.py screens-link /tmp/received
+            python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk
       - name: Stand-in Mac log
         if: always()
         run: cat photos.log link.log

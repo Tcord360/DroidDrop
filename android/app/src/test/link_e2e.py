@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phone and Mac on a real Android system: drives the installed app with adb, against the stand-in
 Mac (mock_mac.py --link 8768, and link_mac.py). Notifications, files, battery and ringing."""
-import hashlib, json, os, re, subprocess, sys, time, urllib.request
+import hashlib, http.client, json, os, re, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 
 PKG = "com.photosync.android"
@@ -51,10 +51,21 @@ def tap_node(n):
     adb(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
 
 
+def top(n): return int(re.findall(r"\d+", n.get("bounds"))[1])
+
+
 def find(text, exact=False):
     """An exact match if there is one, otherwise (unless `exact`) the first that contains the text."""
     all = nodes()
     return next(iter([n for n in all if n.get("text") == text] or [n for n in all if not exact and text in (n.get("text") or "")]), None)
+
+
+def find_scrolling(text):
+    for _ in range(14):
+        if find(text) is not None: return
+        adb("input swipe 500 1600 500 1000 300")
+        time.sleep(0.7)
+    fail(f"no '{text}' on screen")
 
 
 def tap(text, scroll=False, exact=False):
@@ -82,6 +93,9 @@ for p in ("POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS
 open_app()
 # The search ends without a Mac (Bonjour doesn't reach out of the emulator), and its message moves the rest down.
 wait("the search to end", lambda: find("No Mac found") is not None)
+for _ in range(20):  # the offer to update moves things too
+    if find("is ready") is not None: break
+    time.sleep(1)
 tap("Enter IP address", scroll=True)
 type_in("Mac IP", "10.0.2.2")
 adb("input keyevent KEYCODE_BACK")
@@ -89,6 +103,8 @@ tap("Continue", scroll=True, exact=True)
 type_in("Pairing code", "123456")
 tap("Pair", exact=True)
 wait("photo pairing", lambda: find("Sync now") is not None)
+shot("0-photos")
+tap("Mac", exact=True)
 tap("Connect", scroll=True, exact=True)
 wait("the code", lambda: find("Does Test Mac show this code?") is not None)
 code = mac()["code"]
@@ -170,13 +186,13 @@ def files():
     data = os.urandom(6_000_000)
     post("/file?" + "Report%20caf%C3%A9.pdf", data)
     wait("the phone to confirm the file", lambda: said("file-ok"))
-    got = adb("sha256sum '/sdcard/Download/DropDroid/Report café.pdf'").split(" ")[0]
-    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DropDroid')}")
+    got = adb("sha256sum '/sdcard/Download/DroidDrop/Report café.pdf'").split(" ")[0]
+    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DroidDrop')}")
     adb("cmd statusbar expand-notifications")
     time.sleep(2)
     shot("6-file")
     adb("cmd statusbar collapse")
-    print("ok  a file from the Mac is in Download/DropDroid, unchanged")
+    print("ok  a file from the Mac is in Download/DroidDrop, unchanged")
 
 
     def share(extra, type="text/plain"):
@@ -202,15 +218,86 @@ def files():
     print("ok  reconnects by itself and sends what was waiting")
 
 
+def storage():
+    """The phone's files as WebDAV, the way the Mac sees them."""
+    def dav(method, path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", 8770, timeout=30)
+        c.request(method, "/dropdroid-0123456789abcdef/Test%20Phone" + path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    if not said("storage", on=True, allowed=False): fail("the phone should say the storage isn't allowed yet")
+    tell(t="storage-ask")
+    time.sleep(2)
+    adb("cmd statusbar expand-notifications")
+    wait("the question about the storage", lambda: find("Show this phone's files on Test Mac?") is not None)
+    shot("7-storage-question")
+    adb("cmd statusbar collapse")
+    open_app()
+    tap("Allow file access", scroll=True)
+    time.sleep(3)
+    shot("8-storage-permission")
+    wait("Android's own switch", lambda: find("Allow access to manage all files") is not None)
+    adb(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")  # and never back to the app
+    wait("the phone to say it's allowed", lambda: said("storage", on=True, allowed=True))
+    print("ok  the Mac can ask for the storage, and hears when it's allowed")
+
+    status, listing = dav("PROPFIND", "/", Depth="1")
+    if status != 207 or b"/Download/" not in listing: fail(f"wrong list: {status} {listing[:600]}")
+    if dav("GET", "/../../data/system/packages.xml")[0] != 400: fail("a path outside the storage")
+    data = os.urandom(30_000_000)
+    start = time.time()
+    if dav("PUT", "/Pictures/From%20Mac.jpg", data)[0] != 201: fail("couldn't copy to the phone")
+    up = time.time() - start
+    if adb("sha256sum '/sdcard/Pictures/From Mac.jpg'").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the copy on the phone differs")
+    start = time.time()
+    if dav("GET", "/Pictures/From%20Mac.jpg") != (200, data): fail("the copy from the phone differs")
+    if dav("GET", "/Pictures/From%20Mac.jpg", Range="bytes=29999990-") != (206, data[-10:]): fail("a part of a file")
+    print(f"ok  30 MB to the phone in {up:.1f} s and back in {time.time() - start:.1f} s, unchanged")
+    row = lambda: "From Mac.jpg" in adb("content query --uri content://media/external/images/media --projection _display_name")
+    wait("the picture in the gallery", row)
+    if dav("DELETE", "/Pictures/From%20Mac.jpg")[0] != 204: fail("couldn't delete")
+    wait("it to leave the gallery", lambda: not row())
+    if dav("PUT", "/DCIM/.DS_Store", b"x")[0] != 201 or ".DS_Store" in adb("ls -a /sdcard/DCIM"): fail("Finder's notes ended up on the phone")
+    print("ok  the gallery follows, and Finder's own files stay off the phone")
+
+    adb("input keyevent KEYCODE_BACK")  # Android's settings are still in front
+    time.sleep(2)
+    find_scrolling("Storage on your Mac")
+    shot("9-storage")
+    adb("input swipe 500 1000 500 1300 300")
+    toggle = next(n for n in nodes() if n.get("checkable") == "true" and abs(top(n) - top(find("Storage on your Mac", exact=True))) < 150)
+    tap_node(toggle)
+    wait("the phone to stop sharing", lambda: said("storage", on=False))
+    try: refused = dav("PROPFIND", "/", Depth="0")[0] != 207
+    except Exception: refused = True
+    if not refused: fail("the storage stayed open after turning it off")
+    print("ok  turning it off on the phone closes it")
+
+
+def update():
+    """Installing over the app, as the Update button does, keeps the pairing."""
+    before = len(said("status"))
+    subprocess.run(["adb", "install", "-r", sys.argv[3]], check=True, capture_output=True)
+    open_app()
+    wait("the phone to be back after the update", lambda: mac()["online"] and len(said("status")) > before, 60)
+    time.sleep(3)
+    tap("Photos", exact=True)  # Android may bring back the tab that was open
+    time.sleep(1)
+    if find("Sync now", exact=True) is None: fail("the app lost its pairing")
+    wait("the newer version on GitHub to be offered", lambda: find("is ready") is not None and find("Update", exact=True) is not None)
+    print("ok  an update keeps the settings and the paired Mac")
+
+
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, ringing, files):
+for part in (battery, notifications, ringing, files, storage, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
 open_app()
 time.sleep(2)
-shot("7-app")
+shot("10-app")
 if failed: raise SystemExit("FAILED parts: " + ", ".join(failed))
 print("ALL PASSED")
