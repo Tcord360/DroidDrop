@@ -17,6 +17,7 @@ import android.graphics.PixelFormat
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
@@ -44,6 +45,8 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
         private const val CHANNEL = "storage" // "Questions from your Mac"
         private const val NOTIFICATION = 82
         private val main = Handler(Looper.getMainLooper())
+        /** Typing waits for the app that gets it, and that can be this one, so never on the main thread. */
+        private val typing by lazy { Handler(HandlerThread("typing").apply { start() }.looper) }
 
         @Volatile private var running: PhoneControlService? = null
 
@@ -205,9 +208,9 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
                 view.show(x, y, pressed)
             }
             "scroll" -> if (!pressed) scroll(m.optString("p"), dx, dy, view)
-            "text" -> if (Build.VERSION.SDK_INT >= 33) type(m.optString("s"))
-            "key" -> key(m.optString("key"), m.optBoolean("shift"))
-            "do" -> action(m.optString("do"))
+            "text" -> if (Build.VERSION.SDK_INT >= 33) typing.post { type(m.optString("s")) }
+            "key" -> typing.post { key(m.optString("key"), m.optBoolean("shift")) }
+            "do" -> typing.post { action(m.optString("do")) }
         }
     }
 
@@ -289,6 +292,9 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             val now = android.os.SystemClock.uptimeMillis()
             val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
             for (press in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) connection.sendKeyEvent(KeyEvent(now, now, press, code, 0, meta))
+            // The app puts keys in its queue once more, so text sent right away would overtake them.
+            // An answer from it means they're in there, ahead of whatever comes next.
+            connection.getSurroundingText(0, 0, 0)
             return
         }
         Log.i(TAG, "No text field for $name")

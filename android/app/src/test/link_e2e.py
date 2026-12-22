@@ -268,9 +268,16 @@ def storage():
     time.sleep(2)
     find_scrolling("Storage on your Mac")
     shot("9-storage")
-    adb("input swipe 500 1000 500 1300 300")
-    toggle = next(n for n in nodes() if n.get("checkable") == "true" and abs(top(n) - top(find("Storage on your Mac", exact=True))) < 150)
-    tap_node(toggle)
+    # To the middle, wherever it was: at the edge the switch can be cut off or under the bar.
+    title = wait("the storage's switch", lambda: find("Storage on your Mac"))
+    adb(f"input swipe 500 1000 500 {1000 + max(-500, min(500, 1000 - top(title)))} 1000")
+    time.sleep(1)
+
+    def toggle():
+        all = nodes()
+        title = next((n for n in all if n.get("text") == "Storage on your Mac"), None)
+        return title is not None and next((n for n in all if n.get("checkable") == "true" and abs(top(n) - top(title)) < 150), None)
+    tap_node(wait("the storage's switch", toggle))
     wait("the phone to stop sharing", lambda: said("storage", on=False))
     try: refused = dav("PROPFIND", "/", Depth="0")[0] != 207
     except Exception: refused = True
