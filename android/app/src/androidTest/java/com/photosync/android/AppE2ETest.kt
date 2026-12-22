@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.work.WorkManager
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,7 +43,10 @@ class AppE2ETest {
     )
 
     @get:Rule(order = 1)
-    val compose = createAndroidComposeRule<MainActivity>()
+    // By default the test tool redraws the screen on whatever thread brings news, such as WorkManager's, and
+    // Android then stops the test. This way it waits for the test's clock, which runs on the main thread.
+    @OptIn(ExperimentalTestApi::class)
+    val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
 
     @get:Rule(order = 2)
     val onFailure = object : org.junit.rules.TestWatcher() {
@@ -82,6 +86,7 @@ class AppE2ETest {
     private fun waitFor(what: String, timeoutMs: Long = 90_000, check: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
+            compose.mainClock.advanceTimeByFrame() // the app's own work waits for this clock
             if (runCatching(check).getOrDefault(false)) return
             Thread.sleep(500)
         }
