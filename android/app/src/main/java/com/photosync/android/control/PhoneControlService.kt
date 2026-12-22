@@ -258,19 +258,41 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
 
     /** The text around the cursor before the last key that moves it, until that has been waited for. */
     private var beforeMove: String? = null
+    /** The last key, or "" for text, and when that was. */
+    private var lastTyped: String? = null
+    private var lastTypedAt = 0L
+
+    private fun typed(what: String) { lastTyped = what; lastTypedAt = SystemClock.uptimeMillis() }
+
+    /**
+     * Many apps work out what a key does from what they drew last, so right after something else was typed
+     * it would act on old text, or on none. This gives them two frames. A key that repeats doesn't wait.
+     */
+    @RequiresApi(33)
+    private fun settle(connection: InputMethod.AccessibilityInputConnection, next: String) {
+        if (lastTyped == null || lastTyped == next || SystemClock.uptimeMillis() - lastTypedAt > 500) return
+        repeat(2) {
+            SystemClock.sleep(20)
+            connection.getSurroundingText(0, 0, 0) // answered once the app isn't busy drawing
+        }
+    }
 
     @RequiresApi(33)
     private fun type(text: String) {
         val connection = inputMethod?.currentInputConnection ?: return
         waitForCursor(connection)
         connection.commitText(text, 1, null)
+        typed("")
     }
 
     private fun menu(id: Int) {
         if (Build.VERSION.SDK_INT < 33) return
         val connection = inputMethod?.currentInputConnection ?: return
         waitForCursor(connection)
+        settle(connection, "menu $id")
+        if (id == android.R.id.selectAll) beforeMove = cursor(connection)
         connection.performContextMenuAction(id)
+        typed("menu $id")
     }
 
     /** Many apps only move the cursor with their next frame, and until then text still goes to the old place. */
@@ -314,13 +336,16 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
                 action != android.view.inputmethod.EditorInfo.IME_ACTION_NONE && action != android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED)
                 return connection.performEditorAction(action)
             val moves = code != KeyEvent.KEYCODE_DEL && code != KeyEvent.KEYCODE_FORWARD_DEL
-            if (moves) beforeMove = cursor(connection) else waitForCursor(connection)
+            if (lastTyped != name) waitForCursor(connection)
+            settle(connection, name)
+            if (moves) beforeMove = cursor(connection)
             val now = SystemClock.uptimeMillis()
             val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
             for (press in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) connection.sendKeyEvent(KeyEvent(now, now, press, code, 0, meta))
             // The app puts keys in its queue once more, so text sent right away would overtake them.
             // An answer from it means they're in there, ahead of whatever comes next.
             connection.getSurroundingText(0, 0, 0)
+            typed(name)
             return
         }
         Log.i(TAG, "No text field for $name")

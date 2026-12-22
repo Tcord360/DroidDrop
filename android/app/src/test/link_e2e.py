@@ -400,7 +400,11 @@ def controlled():
     tell(t="touch", k="key", key="left"); tell(t="touch", k="text", s="-")
     time.sleep(2)
     typed = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
-    if typed != ["héllo-x"]: fail(f"typing gave {typed}")
+    if typed != ["héllo-x"]:
+        begin()
+        for m in (dict(k="key", key="left"), dict(k="key", key="left"), dict(k="text", s="+")): tell(t="touch", **m); time.sleep(1)
+        slowly = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
+        fail(f"typing gave {typed}, and two slow arrows and a + after that {slowly}")
     begin(); tell(t="touch-stop"); time.sleep(1)
     adb("settings delete secure enabled_accessibility_services")
     print("ok  typing from the Mac, with accents, Delete and arrows")
