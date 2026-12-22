@@ -108,8 +108,15 @@ for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")
 if find("Or type the Mac") is None: adb("input", "swipe", "500", "900", "500", "1500", "300")  # scrolled past it
 tap("Or type the Mac")
 time.sleep(2)  # the keyboard slides in
-type_text("10.0.2.2")
-if find("10.0.2.2", "android.widget.EditText") is None: fail("the address field lost a letter")
+for _ in range(3):
+    type_text("10.0.2.2")
+    time.sleep(0.5)
+    if find("10.0.2.2", "android.widget.EditText") is not None: break
+    # The first letter can still get lost while the keyboard opens. Start over.
+    adb("input", "keyevent", "KEYCODE_MOVE_END")
+    adb("input", "keyevent", *["KEYCODE_DEL"] * len("10.0.2.2"))
+    time.sleep(1)
+else: fail("the address field lost a letter")
 adb("input", "keyevent", "KEYCODE_BACK")  # hides the keyboard
 time.sleep(1)
 shot("1-setup")

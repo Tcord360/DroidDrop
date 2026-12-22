@@ -89,8 +89,15 @@ def tap(text, scroll=False, exact=False):
 def type_in(label, text):
     tap(label)
     time.sleep(1.5)
-    for c in text: adb(f"input text {c}")  # all at once, a slow emulator drops some
-    if find(text) is None: fail(f"'{label}' lost a letter")
+    for _ in range(3):
+        for c in text: adb(f"input text {c}")  # all at once, a slow emulator drops some
+        time.sleep(0.5)
+        if find(text) is not None: return
+        # The first letter can still get lost while the keyboard opens. Start over.
+        adb("input keyevent KEYCODE_MOVE_END")
+        adb("input keyevent " + " ".join(["KEYCODE_DEL"] * len(text)))
+        time.sleep(1)
+    fail(f"'{label}' lost a letter")
 
 
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
