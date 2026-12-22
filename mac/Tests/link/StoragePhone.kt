@@ -1,6 +1,6 @@
 // A stand-in phone that shares a folder, made of the Android app's own connection and WebDAV code.
 //
-//     storagephone link <port> <phone id> <folder>    pairs with DropDroid on this Mac and shares the folder
+//     storagephone link <port> <phone id> <folder>    pairs with DroidDrop on this Mac and shares the folder
 //     storagephone serve <port> <folder> [<folder>]   only the WebDAV part, for other test programs
 //
 // With "link", standard input takes "away" (hang up), "back" (connect again), "deny" and "allow".

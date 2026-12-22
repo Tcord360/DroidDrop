@@ -324,7 +324,7 @@ final class AppModel: ObservableObject {
 
     private var updateCheckedAt = Date.distantPast
 
-    /// When DropDroid starts or its menu opens, at most once an hour. Says nothing unless there's a newer version.
+    /// When DroidDrop starts or its menu opens, at most once an hour. Says nothing unless there's a newer version.
     func checkForUpdatesNowAndThen() {
         guard !isPreview, !AppDefaults.embedded, !isUpdating, Date().timeIntervalSince(updateCheckedAt) > 3600 else { return }
         if case .available = update { return }

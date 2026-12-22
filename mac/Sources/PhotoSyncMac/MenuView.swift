@@ -132,7 +132,7 @@ struct MenuView: View {
             appIcon
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("DropDroid").font(.system(size: 15, weight: .semibold))
+                Text("DroidDrop").font(.system(size: 15, weight: .semibold))
                 HStack(spacing: 5) {
                     Circle().fill(model.port != nil ? Color.green : Color.orange).frame(width: 7, height: 7)
                     Text(headerStatus).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -292,7 +292,7 @@ struct MenuView: View {
     private var photosWarning: some View {
         Card {
             CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange,
-                    title: "Can't add to Photos", subtitle: "Allow DropDroid in Privacy settings") {
+                    title: "Can't add to Photos", subtitle: "Allow DroidDrop in Privacy settings") {
                 Button("Open…") { model.openPhotosPrivacySettings() }.glassButton().controlSize(.small)
             }
         }
@@ -329,7 +329,7 @@ struct MenuView: View {
                         .glassSurface(RoundedRectangle(cornerRadius: LiquidGlass.isAvailable ? 9 : 6, style: .continuous),
                                       fallbackFill: Color.primary.opacity(0.07), fallbackStroke: nil)
                 }
-                .help("Enter this code in the DropDroid app on your phone")
+                .help("Enter this code in the DroidDrop app on your phone")
             }
         }
     }
@@ -475,7 +475,7 @@ enum SettingsWindow {
         if let action = OpenSettingsHook.action { return action() }
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(model)))
-            w.title = "DropDroid Settings"
+            w.title = "DroidDrop Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()

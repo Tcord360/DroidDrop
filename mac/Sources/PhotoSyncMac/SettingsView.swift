@@ -67,7 +67,7 @@ struct SettingsPage: View {
     @ViewBuilder private var general: some View {
         if !AppDefaults.embedded {
             Section {
-                Toggle("Open DropDroid at login", isOn: $model.launchAtLogin)
+                Toggle("Open DroidDrop at login", isOn: $model.launchAtLogin)
             }
         }
         Section {
@@ -277,7 +277,7 @@ struct SettingsPage: View {
                     .buttonStyle(.borderedProminent).disabled(model.isUpdating)
             }
         } footer: {
-            FooterText("Update installs the newest version and restarts DropDroid. Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
+            FooterText("Update installs the newest version and restarts DroidDrop. Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
         }
     }
 }

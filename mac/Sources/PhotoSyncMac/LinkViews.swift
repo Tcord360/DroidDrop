@@ -13,7 +13,7 @@ struct LinkSection: View {
             Card {
                 if link.phones.isEmpty {
                     CardRow(symbol: "bell.badge", tint: .secondary, title: "Get your phone's notifications",
-                            subtitle: "Tap Connect in DropDroid on the phone")
+                            subtitle: "Tap Connect in DroidDrop on the phone")
                         .help("Also sends files both ways and rings your phone when you can't find it")
                 }
                 ForEach(Array(link.phones.enumerated()), id: \.element.id) { index, phone in
@@ -130,7 +130,7 @@ struct LinkSettings: View {
         }
         Section("Connected phones") {
             if link.phones.isEmpty {
-                Text("In DropDroid on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
+                Text("In DroidDrop on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
             }
             ForEach(link.phones) { phone in
                 LabeledContent {
@@ -267,6 +267,6 @@ struct DropView: View {
         if !link.online.contains(phone.id) {
             return active.isEmpty ? "The phone isn't connected. Files go as soon as it is." : "\(active.count) waiting for the phone"
         }
-        return "They go to Download › DropDroid on the phone."
+        return "They go to the Download folder on the phone."
     }
 }

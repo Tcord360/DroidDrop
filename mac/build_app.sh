@@ -21,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>DropDroid</string>
-    <key>CFBundleDisplayName</key><string>DropDroid</string>
+    <key>CFBundleName</key><string>DroidDrop</string>
+    <key>CFBundleDisplayName</key><string>DroidDrop</string>
     <key>CFBundleIdentifier</key><string>com.photosync.mac</string>
     <key>CFBundleExecutable</key><string>PhotoSync</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -32,13 +32,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>DropDroid adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
+    <string>DroidDrop adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>DropDroid puts photos from your Android phone into an album in Photos.</string>
+    <string>DroidDrop puts photos from your Android phone into an album in Photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DropDroid connects to your Android phone over your local network, for photos, notifications and files.</string>
+    <string>DroidDrop connects to your Android phone over your local network, for photos, notifications and files.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>DropDroid saves the files you send from your phone in Downloads.</string>
+    <string>DroidDrop saves the files you send from your phone in Downloads.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string></array>
 </dict>

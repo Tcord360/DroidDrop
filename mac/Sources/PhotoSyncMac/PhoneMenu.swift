@@ -29,7 +29,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"
         case .downloads: return "Where files from the phone arrive"
-        case .settings: return "DropDroid's settings"
+        case .settings: return "DroidDrop's settings"
         }
     }
 
@@ -71,7 +71,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         didSet { save(try? JSONEncoder().encode(entries), "phoneMenuItems") }
     }
 
-    /// Opens DropDroid's settings, on the tab for this menu if `customize`.
+    /// Opens DroidDrop's settings, on the tab for this menu if `customize`.
     var openSettings: ((_ customize: Bool) -> Void)?
 
     private let link: LinkModel
@@ -137,7 +137,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
 
     private func makeStatusItem() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "DropDroidPhone"
+        item.autosaveName = "DroidDropPhone"
         let image = NSImage(systemSymbolName: "smartphone", accessibilityDescription: "Phone")
             ?? NSImage(systemSymbolName: "iphone", accessibilityDescription: "Phone")
         image?.isTemplate = true
@@ -217,7 +217,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
                 NSWorkspace.shared.open(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0])
             })
         case .settings:
-            menu.addItem(row("DropDroid Settings…", symbol) { [weak self] in self?.openSettings?(false) })
+            menu.addItem(row("DroidDrop Settings…", symbol) { [weak self] in self?.openSettings?(false) })
         }
     }
 

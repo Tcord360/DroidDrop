@@ -1,9 +1,9 @@
 #!/bin/bash
 # The Update button for real: a copy of the app that calls itself version 1 installs the newest
 # release from GitHub over itself. Settings and paired phones have to be the same afterwards.
-# Only for test machines: it replaces DropDroid's settings.
+# Only for test machines: it replaces DroidDrop's settings.
 set -euo pipefail
-[ -n "${CI:-}" ] || { echo "This overwrites DropDroid's settings; it only runs in the cloud build."; exit 1; }
+[ -n "${CI:-}" ] || { echo "This overwrites DroidDrop's settings; it only runs in the cloud build."; exit 1; }
 WORK=$(mktemp -d)
 APP="$WORK/PhotoSync.app"
 SUPPORT="$HOME/Library/Application Support/PhotoSync"

@@ -72,9 +72,9 @@ final class PhoneStorage: ObservableObject {
     func obstacle(_ phoneID: String) -> String? {
         guard online[phoneID] != nil else { return "The phone isn't connected right now." }
         switch access[phoneID] ?? .unknown {
-        case .unknown: return "Update DropDroid on the phone first."
-        case .off: return "Storage on your Mac is turned off in DropDroid on the phone."
-        case .notAllowed: return "The phone is asking whether that's OK. Tap its notification and turn on DropDroid."
+        case .unknown: return "Update DroidDrop on the phone first."
+        case .off: return "Storage on your Mac is turned off in DroidDrop on the phone."
+        case .notAllowed: return "The phone is asking whether that's OK. Tap its notification and turn on DroidDrop."
         case .allowed: return nil
         }
     }
@@ -198,7 +198,7 @@ final class PhoneStorage: ObservableObject {
     private struct StorageError: Error { let code: Int32 }
 
     /// Uses macOS's own tool instead of NetFS: disks that NetFS mounts a second time can't always be
-    /// ejected again (seen on macOS 26 and 27). No sign-in: the address is the key, and only DropDroid knows it.
+    /// ejected again (seen on macOS 26 and 27). No sign-in: the address is the key, and only DroidDrop knows it.
     private nonisolated static func mount(_ url: URL, name: String, in folder: URL) -> Result<URL, StorageError> {
         let fm = FileManager.default
         var point = folder.appendingPathComponent(name, isDirectory: true)

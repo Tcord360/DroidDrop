@@ -1,4 +1,4 @@
-// The encryption between DropDroid on the Mac and on the phone. It's the same as Clipboard Sync's
+// The encryption between DroidDrop on the Mac and on the phone. It's the same as Clipboard Sync's
 // (ClipCrypto.swift in github.com/Tcord360/MacClip, "macclip" labels included), so the phone uses
 // one implementation for both: ClipCrypto.kt.
 //
