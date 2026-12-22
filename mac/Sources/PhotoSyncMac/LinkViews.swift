@@ -43,11 +43,16 @@ struct LinkSection: View {
                 .disabled(!online)
                 .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
-                Button { link.phoneControl.start(phone) } label: {
+                Menu {
+                    Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone) }
+                    Button("Control Phone", systemImage: "cursorarrow.rays") { link.phoneControl.start(phone) }
+                } label: {
                     Image(systemName: "cursorarrow.rays").frame(width: 18, height: 16)
                 }
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .disabled(!online)
-                .help("Control \(phone.name) with this Mac's trackpad and keyboard")
+                .help("See \(phone.name)'s screen, or control it with this Mac's trackpad and keyboard")
                 .accessibilityLabel("Control phone")
                 Button { storage.open(phone) } label: {
                     Image(systemName: storage.isOpen(phone.id) ? "externaldrive.fill" : "externaldrive").frame(width: 18, height: 16)
@@ -174,7 +179,7 @@ private struct ControlSettings: View {
         Section {
             Toggle(isOn: $mac.isOn) {
                 Text("Let the phone control this Mac")
-                Text("On the phone, open the Mac tab and tap Trackpad and keyboard.")
+                Text("On the phone, open the Mac tab and tap Trackpad and keyboard, or Your Mac's screen.")
             }
             if mac.needsPermission && mac.isOn {
                 HStack {

@@ -22,7 +22,7 @@ def shot(name):
 
 def fail(what):
     shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
-    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "Screen:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
     raise SystemExit("FAILED: " + what)
 
@@ -410,6 +410,75 @@ def controlled():
     print("ok  typing from the Mac, with accents, Delete and arrows")
 
 
+def color(x, y):
+    """Of one point on the screen, x and y as fractions."""
+    from PIL import Image
+    import io
+    i = Image.open(io.BytesIO(subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=subprocess.PIPE).stdout)).convert("RGB")
+    return i.getpixel((int(i.width * x), int(i.height * y)))
+
+
+def mac_screen():
+    """The Mac's screen on the phone: a picture that's red on the left and blue on the right."""
+    open_app()
+    tap("Mac", exact=True)
+    to_top()
+    tap("Your Mac's screen", scroll=True, exact=True)
+    wait("the phone to ask for the picture", lambda: said("mac-screen-start"))
+    tell(t="control", on=True, allowed=True)
+    tell(t="mac-screen", on=True, allowed=False)
+    wait("the hint about permission", lambda: find("Follow the steps in the window on your Mac") is not None)
+    tap("Try again", exact=True)
+    wait("the phone to ask again", lambda: len(said("mac-screen-start")) == 2)
+    tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2)
+    x1, y1, x2, y2 = bounds(wait("the picture's place", lambda: next((n for n in nodes() if n.get("content-desc") == "Your Mac's screen"), None)))
+    w, h = map(int, re.findall(r"\d+", adb("wm size"))[-2:])
+    middle = (y1 + y2) / 2 / h
+    def red_and_blue():
+        a, b = color(0.25, middle), color(0.75, middle)
+        return a[0] > 180 and a[2] < 110 and b[2] > 180 and b[0] < 110
+    wait("the picture", red_and_blue)
+    shot("16-mac-screen")
+    n = len(inputs("to"))
+    adb(f"input tap {w // 4} {(y1 + y2) // 2}")
+    wait("a click", lambda: len(inputs("to")) > n and inputs("button", b="left", on=False))
+    to = inputs("to")[-1]
+    if abs(to["x"] - 0.25) > 0.02 or abs(to["y"] - 0.5) > 0.03: fail(f"the tap landed at {to}")
+    tap("Next display", exact=True)
+    wait("the other display", lambda: said("mac-screen-next"))
+    adb("input keyevent KEYCODE_BACK")
+    wait("the picture to stop", lambda: said("mac-screen-stop"))
+    print("ok  the Mac's screen shows on the phone, and a tap clicks where it lands")
+
+
+def phone_screen():
+    """This screen on the Mac. Android's own question is answered like a person would."""
+    adb("input keyevent KEYCODE_HOME")
+    tell(t="screen-ask", id="phone-screen")
+    time.sleep(2)
+    adb("cmd statusbar expand-notifications")
+    wait("the question", lambda: find("Show this screen on Test Mac?") is not None)
+    tap("Show this screen on Test Mac?")
+    time.sleep(3)
+    shot("17-screen-question")
+    for label in ("Share screen", "Start", "Start now", "Next"):
+        n = find(label, exact=True)
+        if n is not None: tap_node(n); break
+    else: fail("Android's question has no button we know")
+    wait("video", lambda: (mac()["screen"] or {}).get("pictures", 0) > 3)
+    adb("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    wait("video of the turned screen", lambda: len(mac()["screen"]["formats"]) > 1)
+    formats = mac()["screen"]["formats"]
+    if not (formats[0][0] < formats[0][1] and formats[-1][0] > formats[-1][1]): fail(f"wrong shapes: {formats}")
+    adb("settings put system user_rotation 0")
+    wait("it turning back", lambda: mac()["screen"]["formats"][-1][0] < mac()["screen"]["formats"][-1][1])
+    adb("am start -W -a android.settings.SETTINGS"); time.sleep(3)
+    tell(t="screen-stop")
+    wait("the video to stop", lambda: not mac()["screen"]["open"])
+    wait("the phone to say so", lambda: said("screen-off"))
+    print(f"ok  the phone's screen goes to the Mac, {mac()['screen']['pictures']} pictures, and turns along")
+
+
 def update():
     """Installing over the app, as the Update button does, keeps the pairing."""
     before = len(said("status"))
@@ -426,7 +495,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, ringing, files, storage, trackpad, controlled, update):
+for part in (battery, notifications, ringing, files, storage, trackpad, controlled, mac_screen, phone_screen, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

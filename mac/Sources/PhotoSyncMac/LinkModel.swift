@@ -38,6 +38,8 @@ final class LinkModel: ObservableObject {
     /// The phone as this Mac's trackpad and keyboard, and the other way around.
     let macControl: MacControl
     let phoneControl: PhoneControl
+    let phoneScreen: PhoneScreen
+    let macScreen: MacScreen
     private let isPreview: Bool
     private let notifier = PhoneNotifier()
     private let panels = LinkPanels()
@@ -55,6 +57,8 @@ final class LinkModel: ObservableObject {
             storage = PhoneStorage(server: nil)
             macControl = MacControl(preview: true) { _, _ in }
             phoneControl = PhoneControl(preview: true) { _, _ in }
+            phoneScreen = PhoneScreen(server: nil, control: phoneControl)
+            macScreen = MacScreen(server: nil, control: macControl)
             return
         }
 
@@ -72,6 +76,8 @@ final class LinkModel: ObservableObject {
         storage = PhoneStorage(server: server, folder: folder)
         macControl = MacControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneControl = PhoneControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
+        phoneScreen = PhoneScreen(server: server, control: phoneControl)
+        macScreen = MacScreen(server: server, control: macControl)
         phones = saved
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
@@ -99,6 +105,8 @@ final class LinkModel: ObservableObject {
         storage.onlineChanged(ids, phones: phones)
         macControl.onlineChanged(ids)
         phoneControl.onlineChanged(ids)
+        phoneScreen.onlineChanged(ids)
+        macScreen.onlineChanged(ids)
     }
 
     private func pairRequestChanged(_ request: LinkRequest?) {
@@ -123,6 +131,7 @@ final class LinkModel: ObservableObject {
 
     func disconnect(_ phone: LinkedPhone) {
         storage.forget(phone.id)
+        if phoneScreen.phone?.id == phone.id { phoneScreen.stop() }
         if phoneControl.phone?.id == phone.id { phoneControl.stop() }
         server?.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
@@ -156,6 +165,8 @@ final class LinkModel: ObservableObject {
             storage.phoneSaid(m, phone)
         case "control-start", "control-stop", "input": macControl.handle(m, from: phone)
         case "touch-state": phoneControl.heard(m, from: phone)
+        case "screen-off": phoneScreen.refused(m, from: phone)
+        case "mac-screen-start", "mac-screen-stop", "mac-screen-next": macScreen.handle(m, from: phone)
         case "mac-ask":
             server?.send(MacInfo.message(), to: phone.id)
         case "note":

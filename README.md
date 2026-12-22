@@ -62,6 +62,8 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **The phone's storage in Finder.** Click the disk next to your phone in the Mac menu. The first time, the phone asks for access to all files. Turn on **Open the phone's storage automatically** in Settings › Phone to have it there whenever the phone is connected. It disappears about 20 seconds after the phone does. What you delete there is gone at once, not in the Trash. An SD card shows up as a second folder (Android 11 or newer).
 - **The phone as trackpad and keyboard.** In the phone's Mac tab, tap **Trackpad and keyboard**. Tap to click, two fingers to right-click or scroll, tap-then-hold to drag, three fingers for Mission Control and spaces. macOS has to allow DroidDrop (or MacMod's) to control the Mac; it shows the steps the first time. Turn it off in Settings › Phone.
 - **The Mac's trackpad and keyboard on the phone.** Click the pointer next to your phone in the Mac menu, or **Control Phone**. A pointer appears on the phone; Esc or a right-click is Back, ⌘H is Home, ⌘R shows recent apps. Press ⌃⌥ together to get your Mac's pointer back. Android asks for this in Accessibility the first time. Typing needs Android 13 or newer.
+- **The phone's screen on the Mac.** Click the pointer next to your phone in the Mac menu and choose **Show Phone Screen**. Android asks on the phone each time whether the screen may be shown. Click to tap, drag to swipe, and type with the window in front.
+- **The Mac's screen on the phone.** In the phone's Mac tab, tap **Your Mac's screen**. Tap to click, pinch to zoom in, and switch displays if the Mac has more than one. macOS has to allow screen recording for DroidDrop (or MacMod's); it shows the steps the first time.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 
 ## Receiving while the Mac sleeps
@@ -128,9 +130,15 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `touch-start`, `touch-stop` | Mac | starts and ends control of the phone |
 | `touch-state` | phone | `on`, `allowed` (by Android), `typing` (whether it can take text) |
 | `touch` | Mac | `k`: like `input`, with `key`'s `shift`, and `do` (`back`, `home`, `recents`, `copy`, …) |
+| `screen-ask`, `screen-stop` | Mac | asks to see the phone's screen, with the `id` of the connection for the video |
+| `screen-off` | phone | `id`; the person said no |
+| `mac-screen-start`, `mac-screen-stop`, `mac-screen-next` | phone | starts and ends the Mac's screen, or goes to its next display |
+| `mac-screen` | Mac | `on` (the person's choice), `allowed` (by macOS), `id` of the connection for the video, `displays` |
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.
+
+**Screens.** The video has a connection of its own, opened by the phone with `"tunnel": id`. `format` carries `w`, `h` and the H.264 parameter sets, and each `frame` one picture with start codes; `key` says whether it stands on its own. The Mac sends `key-frame` when it needs such a picture. On a shown screen, `input` and `touch` also have `k`: `to`, which puts the pointer at `x`, `y` from 0 to 1.
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.

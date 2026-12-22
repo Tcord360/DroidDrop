@@ -78,6 +78,9 @@ object MacControl : TouchPad.Out {
 
     override fun hold(on: Boolean) = button("left", on)
 
+    /** To a place on the Mac's screen, as fractions of it. */
+    fun moveTo(x: Float, y: Float) = event(input("to").put("x", x.toDouble()).put("y", y.toDouble()))
+
     override fun swipe(direction: String) = when (direction) {
         "up" -> key("up", listOf("ctrl"))
         "down" -> key("down", listOf("ctrl"))

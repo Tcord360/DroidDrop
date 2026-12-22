@@ -31,6 +31,9 @@ final class MacControl: ObservableObject {
     private var checking: Timer?
     private var panel: NSPanel?
 
+    /// The display the phone is looking at, where its taps go.
+    var shownDisplay: CGDirectDisplayID?
+
     private var position = CGPoint.zero
     private var movedAt = Date.distantPast
     private var buttons: Set<String> = []
@@ -189,6 +192,9 @@ final class MacControl: ObservableObject {
         wake()
         switch m["k"] as? String {
         case "move": move(number("x"), number("y"))
+        case "to":
+            let d = CGDisplayBounds(shownDisplay ?? CGMainDisplayID())
+            place(CGPoint(x: d.minX + min(max(number("x"), 0), 1) * (d.width - 1), y: d.minY + min(max(number("y"), 0), 1) * (d.height - 1)), from: here())
         case "button":
             guard let name = m["b"] as? String, ["left", "right"].contains(name) else { return }
             button(name, m["on"] as? Bool ?? false)
@@ -207,7 +213,10 @@ final class MacControl: ObservableObject {
 
     private func move(_ dx: CGFloat, _ dy: CGFloat) {
         let from = here()
-        let to = Self.onScreen(CGPoint(x: from.x + dx, y: from.y + dy), from: from, displays: Self.displays())
+        place(Self.onScreen(CGPoint(x: from.x + dx, y: from.y + dy), from: from, displays: Self.displays()), from: from)
+    }
+
+    private func place(_ to: CGPoint, from: CGPoint) {
         position = to
         movedAt = Date()
         let type: CGEventType = buttons.contains("left") ? .leftMouseDragged : buttons.contains("right") ? .rightMouseDragged : .mouseMoved

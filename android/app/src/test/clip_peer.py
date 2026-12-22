@@ -5,7 +5,7 @@
                                                       HTTP control port for tests
 Needs the `cryptography` package. The same file is used in MacClip and DroidDrop.
 """
-import argparse, base64, hashlib, http.server, json, os, socket, struct, threading, time, uuid
+import argparse, base64, hashlib, http.server, json, os, re, socket, struct, threading, time, uuid
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -33,6 +33,16 @@ def public_bytes(private):
 def pair_key(private, peer, pk_p, pk_m, n_p, n_m):
     shared = private.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), peer))
     return hkdf(shared, sha(pk_p, pk_m, n_p, n_m), "macclip-pair")
+
+
+def video(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.h264")):
+    """A second of video, red on the left and blue on the right, 640x400: (what decoders need first, [(stands alone, picture)])."""
+    config, pictures = b"", []
+    for piece in re.split(b"\0\0\0?\1", open(path, "rb").read()):
+        kind = piece[0] & 31 if piece else 0
+        if kind in (7, 8) and not pictures: config += b"\0\0\0\1" + piece
+        elif kind in (1, 5): pictures.append((kind == 5, b"\0\0\0\1" + piece))
+    return config, pictures
 
 
 class Wire:
@@ -103,14 +113,14 @@ class Phone:
         w.sock.close()
         self.key = key
 
-    def connect(self, key=None):
+    def connect(self, key=None, tunnel=None):
         w = self._connect()
         n_p = os.urandom(16)
         w.write_plain({"t": "hello", "v": 1, "id": self.id, "n": b64(n_p)})
         m = w.read_plain()
         if m["t"] == "error": raise PermissionError(m["code"])
         w.secure(key or self.key, n_p, unb64(m["n"]))
-        w.send({"t": "ready", "name": self.name})
+        w.send({"t": "ready", "name": self.name, **({"tunnel": tunnel} if tunnel else {})})
         assert w.recv()[0]["t"] == "ready"
         return w
 

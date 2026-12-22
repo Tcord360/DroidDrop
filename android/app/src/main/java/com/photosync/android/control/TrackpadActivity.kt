@@ -13,9 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.*
@@ -34,7 +32,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.photosync.android.R
 import com.photosync.android.link.LinkPrefs
 import com.photosync.android.link.LinkService
@@ -55,15 +52,6 @@ class TrackpadActivity : ComponentActivity() {
     override fun onStop() { MacControl.stop(); super.onStop() }
 }
 
-private class Key(val label: String, val name: String, val spoken: String = label)
-
-private val keys = listOf(
-    Key("esc", "escape", "Escape"), Key("tab", "tab", "Tab"),
-    Key("←", "left", "Left"), Key("↑", "up", "Up"), Key("↓", "down", "Down"), Key("→", "right", "Right"),
-    Key("⌫", "delete", "Delete"), Key("⏎", "return", "Return"),
-)
-private val modifiers = listOf(Key("⌘", "cmd", "Command"), Key("⌥", "alt", "Option"), Key("⌃", "ctrl", "Control"), Key("⇧", "shift", "Shift"))
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Trackpad(onClose: () -> Unit) {
@@ -71,10 +59,9 @@ private fun Trackpad(onClose: () -> Unit) {
     val mac = remember { LinkPrefs(view.context).macName }
     val link by LinkService.state.collectAsState()
     val answer by MacControl.answer.collectAsState()
-    var held by remember { mutableStateOf(setOf<String>()) }
     var used by remember { mutableStateOf(false) }
     var silent by remember { mutableStateOf(false) }
-    val keyboard = remember { MacKeyboard(view.context) }
+    val typing = rememberTyping()
     val settings = remember { view.context.getSharedPreferences("control", Context.MODE_PRIVATE) }
     var speed by remember { mutableFloatStateOf(settings.getFloat("speed", 1f)) }
     val pad = remember { TouchPad(MacControl) }
@@ -86,24 +73,6 @@ private fun Trackpad(onClose: () -> Unit) {
         silent = false
         if (link.connected && answer == MacControl.Answer.NONE) { delay(4_000); silent = true }
     }
-
-    fun send(key: String) {
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        keyboard.startOver()
-        MacControl.key(key, held)
-        held = emptySet()
-    }
-    keyboard.onText = { change ->
-        if (held.isNotEmpty() && change.text.isNotEmpty()) {
-            MacControl.key(change.text.take(1), held)
-            held = emptySet()
-            keyboard.startOver()
-        } else {
-            repeat(change.backspaces) { MacControl.key("delete") }
-            if (change.text.isNotEmpty()) MacControl.text(change.text)
-        }
-    }
-    keyboard.onDelete = { MacControl.key("delete", held); held = emptySet() }
 
     val problem = when {
         !link.connected -> "Looking for $mac…"
@@ -123,7 +92,7 @@ private fun Trackpad(onClose: () -> Unit) {
                         speed = when { speed < 0.9f -> 1f; speed < 1.3f -> 1.6f; else -> 0.6f }
                         settings.edit().putFloat("speed", speed).apply()
                     }) { Text(when { speed < 0.9f -> "Slow"; speed < 1.3f -> "Normal"; else -> "Fast" } + " pointer") }
-                    IconButton(onClick = { keyboard.toggle() }) { Icon(painterResource(R.drawable.sym_keyboard), "Keyboard", Modifier.size(24.dp)) }
+                    IconButton(onClick = { typing.toggleKeyboard() }) { Icon(painterResource(R.drawable.sym_keyboard), "Keyboard", Modifier.size(24.dp)) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -133,10 +102,9 @@ private fun Trackpad(onClose: () -> Unit) {
             Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner).imePadding().padding(horizontal = 12.dp).padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Has the focus for the phone's keyboard. What's typed shows up on the Mac, not here.
-            AndroidView({ keyboard.field }, Modifier.size(1.dp))
+            TypingField(typing)
             Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Box(Modifier.fillMaxSize().systemGestureExclusion().touches(pad) { used = true; keyboard.startOver() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().systemGestureExclusion().touches(pad) { used = true; typing.startOver() }, contentAlignment = Alignment.Center) {
                     val hint = problem ?: if (used) null else
                         "Tap to click\nTap with two fingers to right-click\nSlide two fingers to scroll\nTap, then hold and slide to drag\nSwipe three fingers for Mission Control and spaces"
                     if (hint != null) Text(hint, Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
@@ -144,23 +112,13 @@ private fun Trackpad(onClose: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MouseButton("left", "Left button", Modifier.weight(1f)) { keyboard.startOver() }
-                MouseButton("right", "Right button", Modifier.weight(1f)) { keyboard.startOver() }
+                MouseButton("left", "Left button", Modifier.weight(1f)) { typing.startOver() }
+                MouseButton("right", "Right button", Modifier.weight(1f)) { typing.startOver() }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                modifiers.forEach { k -> KeyCap(k, on = k.name in held) { held = if (k.name in held) held - k.name else held + k.name } }
-                keys.forEach { k -> KeyCap(k) { send(k.name) } }
-            }
+            KeyRow(typing)
         }
     }
 }
-
-@Composable
-private fun KeyCap(key: Key, on: Boolean = false, onClick: () -> Unit) = Surface(
-    onClick = onClick, Modifier.height(48.dp).widthIn(min = 52.dp).semantics { contentDescription = key.spoken },
-    shape = RoundedCornerShape(12.dp),
-    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-) { Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Text(key.label, style = MaterialTheme.typography.titleMedium) } }
 
 /** Pressed for as long as the finger is on it, so it can drag together with the trackpad. */
 @Composable

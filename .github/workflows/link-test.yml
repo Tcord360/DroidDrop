@@ -75,6 +75,7 @@ jobs:
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
+          python3 -m pip -q install pillow --break-system-packages
           python3 android/app/src/test/mock_mac.py /tmp/photos --link 8768 > photos.log 2>&1 &
           "$RUNNER_TEMP/venv/bin/python" android/app/src/test/link_mac.py /tmp/received > link.log 2>&1 &
           sleep 5; curl -s http://127.0.0.1:8769/
