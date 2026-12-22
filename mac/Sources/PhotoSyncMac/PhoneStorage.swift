@@ -220,7 +220,12 @@ final class PhoneStorage: ObservableObject {
             DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: limit)
             tool.waitUntilExit()
             limit.cancel()
-            if tool.terminationStatus == 0 { return .success(point) }
+            if tool.terminationStatus == 0 {
+                // Has macOS ask for the free space now; until it knows, it thinks the disk is full.
+                var disk = statfs()
+                for _ in 0..<10 where statfs(point.path, &disk) == 0 && disk.f_bavail == 0 { usleep(200_000) }
+                return .success(point)
+            }
             remove(point.path)
             return .failure(StorageError(code: tool.terminationStatus))
         } catch {

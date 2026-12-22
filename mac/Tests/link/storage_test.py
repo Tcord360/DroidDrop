@@ -120,8 +120,9 @@ try:
     if os.path.exists(f"{shared}/New folder") or open(f"{shared}/Second/renamed.txt").read() != "hello world": fail("copying or deleting a folder")
     litter = [n for _, ds, fs in os.walk(shared) for n in ds + fs if n.startswith(".")]
     if litter: fail(f"the Mac left files on the phone: {litter}")
-    free = shutil.disk_usage(d).free
-    if free < 1_000_000_000: fail(f"wrong free space {free}")
+    start = time.time()
+    wait("the free space", lambda: shutil.disk_usage(d).free > 1_000_000_000, 80)
+    print(f"    the free space was right after {time.time() - start:.0f} s")
     print("ok  copies, renames, changes and deletes, and leaves nothing behind on the phone")
 
     if "Eject Phone Storage" not in menu(): fail("no Eject in the menu")
