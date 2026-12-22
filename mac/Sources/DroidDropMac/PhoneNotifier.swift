@@ -40,6 +40,9 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     private nonisolated static let prefix = "dropdroid."
     private nonisolated static let note = "dropdroid.note", replyNote = "dropdroid.note.reply", file = "dropdroid.file"
+    /// macOS "reopens" the app when a notification is clicked, and MacMod's shows its settings then. This tells
+    /// MacMod's that it was a notification. It listens for the same name.
+    nonisolated static let clicked = Notification.Name("MacModNotificationClicked")
     private var ready = false
     /// Inside MacMod's another tool may use notifications as well; what isn't ours goes to it.
     private weak var other: UNUserNotificationCenterDelegate?
@@ -146,6 +149,9 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier || response.actionIdentifier == "show" {
+            NotificationCenter.default.post(name: Self.clicked, object: nil)
+        }
         guard response.notification.request.identifier.hasPrefix(Self.prefix) else {
             let other = MainActor.assumeIsolated { self.other }
             if other?.userNotificationCenter?(center, didReceive: response, withCompletionHandler: done) == nil { done() }

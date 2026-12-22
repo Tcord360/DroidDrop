@@ -95,6 +95,12 @@ jobs:
           script: |
             cd android && chmod +x gradlew && ./gradlew connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /data/local/tmp/screens ../screens-android; exit 1)
             adb pull /data/local/tmp/screens screens-android || true
+      - name: What went wrong
+        if: failure()
+        run: |
+          cd android/app/build/outputs/androidTest-results
+          find . -name '*.xml' -print0 | xargs -0 grep -h -A120 '<failure' | head -300 || true
+          find . -name 'logcat*' -print0 | xargs -0 grep -hE 'FATAL|OutOfMemory|AndroidRuntime: |ANR in' | tail -80 || true
       - name: Stand-in Mac log
         if: always()
         run: cat mock.log; ls -la /tmp/received || true

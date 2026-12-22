@@ -131,11 +131,13 @@ private fun App() {
     }
 
     // Live progress from the background worker.
+    // WorkManager's news comes from its own thread. Compose already takes it to the main thread in the app, but not in its tests.
+    val main = Dispatchers.Main.immediate
     val wm = remember { WorkManager.getInstance(context) }
-    val nowInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.NOW).collectAsState(initial = emptyList())
-    val periodicInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.PERIODIC).collectAsState(initial = emptyList())
-    val instantInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.INSTANT).collectAsState(initial = emptyList())
-    val sharedInfos by wm.getWorkInfosByTagFlow(SharedUploads.TAG).collectAsState(initial = emptyList())
+    val nowInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.NOW).collectAsState(emptyList(), main)
+    val periodicInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.PERIODIC).collectAsState(emptyList(), main)
+    val instantInfos by wm.getWorkInfosForUniqueWorkFlow(SyncWorker.INSTANT).collectAsState(emptyList(), main)
+    val sharedInfos by wm.getWorkInfosByTagFlow(SharedUploads.TAG).collectAsState(emptyList(), main)
     // Show progress for every kind of sync: manual, every-30-minutes, and new-photo.
     val running = (nowInfos + periodicInfos + instantInfos + sharedInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
     val queued = nowInfos.any { it.state == WorkInfo.State.ENQUEUED }
