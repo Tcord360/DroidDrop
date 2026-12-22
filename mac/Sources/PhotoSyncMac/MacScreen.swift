@@ -104,7 +104,7 @@ private struct ScreenSteps: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your phone wants to show this Mac's screen").font(.headline)
-            Text("In System Settings, open Privacy & Security › Screen & System Audio Recording and turn on \(MacControl.appName). Then quit \(MacControl.appName), open it again, and try again on the phone.")
+            Text("In System Settings, open \(MacControl.privacy) › \(MacControl.setting("Screen & System Audio Recording", dutch: "Scherm- en systeemaudio-opname")) and turn on \(MacControl.appName). Then quit \(MacControl.appName), open it again, and try again on the phone.")
             Text("The picture only goes to your paired phone, encrypted.").font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
