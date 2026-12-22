@@ -29,3 +29,4 @@ jobs:
             v/bin/python -c "import base64,sys; b=base64.b64encode(open('o.jpg','rb').read()).decode(); print('BEGIN',sys.argv[1]); [print(b[i:i+2000]) for i in range(0,len(b),2000)]; print('END')" "$(basename $f .png)"
           done
 # 3
+# 5
