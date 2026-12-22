@@ -110,18 +110,17 @@ class PhoneCalendars(context: Context) {
 
     /** Which of these events have someone else in them. */
     private fun invited(ids: String): Set<Long> {
-        val others = query(Attendees.CONTENT_URI, arrayOf(Attendees.EVENT_ID, Attendees.ATTENDEE_EMAIL, Calendars.OWNER_ACCOUNT, Calendars.ACCOUNT_NAME),
-            "${Attendees.EVENT_ID} IN ($ids)") {
-            val who = it.getString(1).orEmpty()
-            it.getLong(0) to !(who.equals(it.getString(2), ignoreCase = true) || who.equals(it.getString(3), ignoreCase = true))
-        }.filter { it.second }.map { it.first }
+        val own = HashMap<Long, List<String>>()
         // Someone else's event, even when the guest list is hidden.
-        val theirs = query(Events.CONTENT_URI, arrayOf(Events._ID, Events.ORGANIZER, Events.OWNER_ACCOUNT, Events.ACCOUNT_NAME, Events.ACCOUNT_TYPE),
-            "${Events._ID} IN ($ids)") {
-            val by = it.getString(1).orEmpty()
-            it.getLong(0) to (by.isNotEmpty() && it.getString(4) != CalendarContract.ACCOUNT_TYPE_LOCAL
-                && !by.equals(it.getString(2), ignoreCase = true) && !by.equals(it.getString(3), ignoreCase = true))
+        val theirs = query(Events.CONTENT_URI, arrayOf(Events._ID, Events.ORGANIZER, Events.OWNER_ACCOUNT, Events.ACCOUNT_NAME, Events.ACCOUNT_TYPE), "${Events._ID} IN ($ids)") {
+            val by = it.getString(1).orEmpty().lowercase()
+            val me = listOf(it.getString(2).orEmpty().lowercase(), it.getString(3).orEmpty().lowercase())
+            own[it.getLong(0)] = me
+            it.getLong(0) to (by.isNotEmpty() && by !in me && it.getString(4) != CalendarContract.ACCOUNT_TYPE_LOCAL)
         }.filter { it.second }.map { it.first }
+        val others = query(Attendees.CONTENT_URI, arrayOf(Attendees.EVENT_ID, Attendees.ATTENDEE_EMAIL), "${Attendees.EVENT_ID} IN ($ids)") {
+            it.getLong(0) to it.getString(1).orEmpty().lowercase()
+        }.filter { (id, who) -> who !in own[id].orEmpty() }.map { it.first }
         return (others + theirs).toSet()
     }
 
