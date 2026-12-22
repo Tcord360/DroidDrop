@@ -113,7 +113,7 @@ try:
     clock = json.dumps({"t": "note", "key": "c1", "pkg": "com.example.clock", "title": "Timer"})
     opened = lambda: [l for l in output().splitlines() if l.startswith("OPEN")]
     tell("click " + mail)
-    wait("Gmail", lambda: opened() and opened()[-1].startswith("OPEN any https://mail.google.com/mail/?authuser=me%40gmail.com#search/from%3A%22Anna%22"))
+    wait("Gmail", lambda: opened() and opened()[-1].startswith("OPEN any https://mail.google.com/mail/?authuser=me%40gmail.com#search/from%3A%28anna%29%20subject%3A%28dinner%29"))
     tell("opens browser"); tell("click " + mail)
     wait("Gmail in the browser", lambda: opened()[-1].startswith("OPEN browser https://mail.google.com/"))
     tell("click " + clock)  # no website: the phone's screen
