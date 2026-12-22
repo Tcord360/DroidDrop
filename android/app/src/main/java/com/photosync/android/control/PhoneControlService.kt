@@ -2,6 +2,7 @@ package com.photosync.android.control
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.InputMethod
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,6 +21,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
@@ -254,14 +256,36 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
 
     // ---- Typing ----
 
+    /** The text around the cursor before the last key that moves it, until that has been waited for. */
+    private var beforeMove: String? = null
+
     @RequiresApi(33)
     private fun type(text: String) {
-        inputMethod?.currentInputConnection?.commitText(text, 1, null)
+        val connection = inputMethod?.currentInputConnection ?: return
+        waitForCursor(connection)
+        connection.commitText(text, 1, null)
     }
 
     private fun menu(id: Int) {
-        if (Build.VERSION.SDK_INT >= 33) inputMethod?.currentInputConnection?.performContextMenuAction(id)
+        if (Build.VERSION.SDK_INT < 33) return
+        val connection = inputMethod?.currentInputConnection ?: return
+        waitForCursor(connection)
+        connection.performContextMenuAction(id)
     }
+
+    /** Many apps only move the cursor with their next frame, and until then text still goes to the old place. */
+    @RequiresApi(33)
+    private fun waitForCursor(connection: InputMethod.AccessibilityInputConnection) {
+        val before = beforeMove ?: return
+        beforeMove = null
+        // At the start or end of the text it doesn't move at all, so not for long.
+        val end = SystemClock.uptimeMillis() + 250
+        while (cursor(connection) == before && SystemClock.uptimeMillis() < end) SystemClock.sleep(8)
+    }
+
+    @RequiresApi(33)
+    private fun cursor(connection: InputMethod.AccessibilityInputConnection): String? =
+        connection.getSurroundingText(500, 1, 0)?.let { "${it.offset} ${it.selectionStart} ${it.selectionEnd} ${it.text}" }
 
     private fun key(name: String, shift: Boolean) {
         val code = when (name) {
@@ -289,7 +313,9 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             if (code == KeyEvent.KEYCODE_ENTER && !shift && options and android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 &&
                 action != android.view.inputmethod.EditorInfo.IME_ACTION_NONE && action != android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED)
                 return connection.performEditorAction(action)
-            val now = android.os.SystemClock.uptimeMillis()
+            val moves = code != KeyEvent.KEYCODE_DEL && code != KeyEvent.KEYCODE_FORWARD_DEL
+            if (moves) beforeMove = cursor(connection) else waitForCursor(connection)
+            val now = SystemClock.uptimeMillis()
             val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
             for (press in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) connection.sendKeyEvent(KeyEvent(now, now, press, code, 0, meta))
             // The app puts keys in its queue once more, so text sent right away would overtake them.

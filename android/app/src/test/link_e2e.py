@@ -68,6 +68,12 @@ def find_scrolling(text):
     fail(f"no '{text}' on screen")
 
 
+def to_top():
+    """For what's near the top of a page that may still be further down."""
+    for _ in range(4): adb("input swipe 500 700 500 1600 200")
+    time.sleep(1)
+
+
 def tap(text, scroll=False, exact=False):
     for _ in range(14):
         n = find(text, exact)
@@ -293,6 +299,7 @@ def trackpad():
     """The phone as the Mac's trackpad and keyboard."""
     open_app()
     tap("Mac", exact=True)
+    to_top()
     tap("Trackpad and keyboard", scroll=True, exact=True)
     wait("the phone to ask for control", lambda: said("control-start"))
     tell(t="control", on=True, allowed=False)
