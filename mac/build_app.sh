@@ -47,6 +47,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>DroidDrop shows your desktop on your own phone when you open your Mac's files there.</string>
     <key>NSRemovableVolumesUsageDescription</key>
     <string>DroidDrop shows your other disks on your own phone when you open your Mac's files there.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string></array>
 </dict>

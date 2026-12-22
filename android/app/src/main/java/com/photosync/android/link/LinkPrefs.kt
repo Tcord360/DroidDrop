@@ -42,6 +42,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("shareStorage", true)
         set(v) = sp.edit().putBoolean("shareStorage", v).apply()
 
+    /** Whether the Mac may merge its calendars with this phone's. Android has to allow it too (CalendarLink). */
+    var shareCalendars: Boolean
+        get() = sp.getBoolean("shareCalendars", false)
+        set(v) = sp.edit().putBoolean("shareCalendars", v).apply()
+
     /** The last "mac" message, so the Mac's details are there when it's away too. */
     var macInfo: String?
         get() = sp.getString("macInfo", null)

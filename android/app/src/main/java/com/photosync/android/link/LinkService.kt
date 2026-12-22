@@ -27,6 +27,7 @@ import com.photosync.android.MacClient
 import com.photosync.android.MainActivity
 import com.photosync.android.Prefs
 import com.photosync.android.R
+import com.photosync.android.calendar.CalendarLink
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.ClipMessage
 import com.photosync.android.clip.RefusedException
@@ -105,6 +106,9 @@ class LinkService : Service() {
         /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
         fun storageChanged() { running?.sendStorage() }
 
+        /** The person changed whether the Mac may merge the calendars. */
+        fun calendarsChanged() { running?.calendars?.tell() }
+
         /** Something new is in the outbox. */
         fun sendFiles(context: Context) {
             val service = running
@@ -125,6 +129,7 @@ class LinkService : Service() {
     private val tunnels = java.util.Collections.synchronizedSet(HashSet<StorageTunnel>())
     private val tunnelThreads = Executors.newCachedThreadPool()
     private lateinit var awake: PhoneStorage.Awake
+    private lateinit var calendars: CalendarLink
     @Volatile private var link: ClipLink? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
@@ -138,6 +143,7 @@ class LinkService : Service() {
         prefs = LinkPrefs(this)
         ringer = Ringer(this) { on -> ringingChanged(on) }
         awake = PhoneStorage.Awake(this)
+        calendars = CalendarLink(this, awake::busy) { header, payload -> post(header) { payload } }
         running = this
         MacDocuments.rootsChanged(this)
         getSystemService(NotificationManager::class.java).run {
@@ -179,6 +185,7 @@ class LinkService : Service() {
         worker?.interrupt()
         tunnelThreads.shutdown()
         awake.end()
+        calendars.close()
         val open = link
         Thread { open?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
@@ -238,6 +245,7 @@ class LinkService : Service() {
                 lastStorage = ""
                 sendStatus()
                 sendStorage()
+                calendars.tell()
                 askAboutMac()
                 wakeFileSender()
                 MacEdits.send(this)
@@ -328,6 +336,7 @@ class LinkService : Service() {
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
+            "cal-ask", "cal-list", "cal-read", "cal-add", "cal-change", "cal-remove", "cal-new" -> calendars.handle(m.header)
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
             "control" -> MacControl.heard(m)
