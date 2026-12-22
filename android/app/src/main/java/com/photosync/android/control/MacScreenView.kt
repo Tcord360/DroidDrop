@@ -55,6 +55,12 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
         super.onDetachedFromWindow()
     }
 
+    /** In the background nobody sees it, and Android takes no more pictures: end it there, and start again afterwards. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) restart() else MacScreen.stop()
+    }
+
     fun restart() { arrow.visibility = INVISIBLE; surface?.let { MacScreen.start(context, it) } }
 
     fun show(width: Int, height: Int) {
