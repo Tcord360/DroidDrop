@@ -153,7 +153,7 @@ final class CalendarSync: ObservableObject {
         if phone == nil, isOn, access() == .allowed { state = online.isEmpty ? .noPhone : .needsPhone }
     }
 
-    func heard(_ m: LinkMessage, from from: LinkedPhone) {
+    func heard(_ m: LinkMessage, from: LinkedPhone) {
         switch m.type {
         case "cal-state":
             let on = m.header["on"] as? Bool == true

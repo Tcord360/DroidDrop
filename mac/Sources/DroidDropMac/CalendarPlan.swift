@@ -28,6 +28,16 @@ struct CalInfo: Codable, Identifiable, Equatable {
     var local = false
 }
 
+extension CalInfo {
+    /// Fields that a phone leaves out have their standard value.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func get<T: Decodable>(_ key: CodingKeys, _ standard: T) throws -> T { try c.decodeIfPresent(T.self, forKey: key) ?? standard }
+        self.init(id: try c.decode(String.self, forKey: .id), name: try get(.name, ""), account: try get(.account, ""), color: try get(.color, ""),
+                  writable: try get(.writable, true), own: try get(.own, true), local: try get(.local, false))
+    }
+}
+
 struct CalEvent: Codable, Equatable, Identifiable {
     var id: String
     /// The same everywhere for one event in one online account; empty when unknown.

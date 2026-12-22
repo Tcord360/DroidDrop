@@ -22,12 +22,36 @@ codesign --force --sign - "$APP"
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
   sqlite3 "$DB" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceCalendar', '$ID', 0, 2, 3, 1, 'UNUSED', 0);" \
-    || { echo "::warning::This Mac doesn't let the test have access to calendars"; }
+    || echo "Can't give access in advance here, so the question is answered below"
   sudo killall tccd 2>/dev/null || true
 fi
 : > "$OUT/log"
 open -W -n --stdout "$PWD/$OUT/log" --stderr "$PWD/$OUT/log" "$APP" & PID=$!
-for _ in $(seq 120); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+for i in $(seq 120); do
+  kill -0 $PID 2>/dev/null || break
+  # macOS asks whether this test may use the calendars.
+  if [ -n "${GITHUB_ACTIONS:-}" ] && [ "$(tail -1 "$OUT/log")" = "access: notAsked" ]; then
+    osascript - <<'SCRIPT' 2>&1 || true
+with timeout of 10 seconds
+  tell application "System Events"
+    repeat with p in (processes whose name is "UserNotificationCenter" or name is "universalAccessAuthWarn" or name is "CoreServicesUIAgent")
+      repeat with w in windows of p
+        repeat with b in buttons of w
+          if name of b is "Allow Full Access" or name of b is "Allow" or name of b is "OK" then
+            click b
+            return "Allowed"
+          end if
+        end repeat
+        log (name of p & ": " & (name of buttons of w as text))
+      end repeat
+    end repeat
+  end tell
+end timeout
+SCRIPT
+    [ "$i" != 20 ] || { mkdir -p ../screens; screencapture -x ../screens/calendar-question.png; } || true
+  fi
+  sleep 1
+done
 pkill -f "$APP/Contents/MacOS/test" || true
 cat "$OUT/log"
 grep -qx "ALL PASSED" "$OUT/log"
