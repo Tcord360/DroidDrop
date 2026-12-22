@@ -356,6 +356,16 @@ def storage():
 
 
 def mac_files():
+    try: look_around_the_mac()
+    finally:  # the other parts start at the app's tabs
+        open_app()
+        for _ in range(6):
+            time.sleep(1)
+            if find("Photos", exact=True) is not None: break
+            adb("input keyevent KEYCODE_BACK")
+
+
+def look_around_the_mac():
     """The Mac's files on the phone: the app's own list, and what Android's Files app and other apps get."""
     home = RECEIVED.rstrip("/") + "-home"
     docs = home + "/Documents/"
@@ -429,10 +439,18 @@ def mac_files():
     adb("am start -W -a android.intent.action.OPEN_DOCUMENT -c android.intent.category.OPENABLE -t '*/*'")
     time.sleep(3)
     tap_desc("Show roots")
+    # Places come in one by one, and each moves the ones below it.
+    where = lambda: (n := find("Test Mac", exact=True)) is not None and n.get("bounds")
+    for _ in range(8):
+        before = where()
+        time.sleep(1.5)
+        if before and before == where(): break
+        if not before: adb("input swipe 300 1600 300 1000 600")
+    shot("24-places")
     tap("Test Mac", scroll=True)
     tap("anna"); tap("Documents")
     wait("the files in Android's own list", lambda: find("Hello.txt") is not None)
-    shot("24-android-files")
+    shot("25-android-files")
     for _ in range(4): adb("input keyevent KEYCODE_BACK"); time.sleep(0.5)
     post("/files", b"off")
     wait("the Mac to disappear", lambda: "Test Mac" not in adb(f"su 0 content query --uri content://{PKG}.mac/root"))
