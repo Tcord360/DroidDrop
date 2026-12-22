@@ -43,7 +43,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     var onOpen: ((_ phoneID: String, _ link: NoteLink) -> Void)?
 
     /// The phone's apps with a notification app of their own, for their own icon.
-    let apps = NoteAppMaker()
+    let apps: NoteAppMaker
     /// Show notifications with the icon of the phone's app where that's possible.
     var ownIcons = false { didSet { if oldValue && !ownIcons { apps.removeAll() } } }
 
@@ -53,6 +53,12 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// MacMod's that it was a notification. It listens for the same name.
     nonisolated static let clicked = Notification.Name("MacModNotificationClicked")
     private var ready = false
+
+    init(folder: URL) {
+        apps = NoteAppMaker(folder: folder)
+        super.init()
+    }
+
     /// Inside MacMod's another tool may use notifications as well; what isn't ours goes to it.
     private weak var other: UNUserNotificationCenterDelegate?
 

@@ -63,7 +63,7 @@ final class LinkModel: ObservableObject {
     let macScreen: MacScreen
     let macFiles: MacFiles
     private let isPreview: Bool
-    private let notifier = PhoneNotifier()
+    private let notifier: PhoneNotifier
     private let panels = LinkPanels()
     private let folder: URL
     private var phonesURL: URL { folder.appendingPathComponent("linked-phones.json") }
@@ -71,6 +71,7 @@ final class LinkModel: ObservableObject {
     init(preview: Bool, macName: String = "Mac", folder: URL = Store.supportDir) {
         isPreview = preview
         self.folder = folder
+        notifier = PhoneNotifier(folder: folder)
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         let d = AppDefaults.store
