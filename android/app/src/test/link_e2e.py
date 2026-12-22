@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phone and Mac on a real Android system: drives the installed app with adb, against the stand-in
 Mac (mock_mac.py --link 8768, and link_mac.py). Notifications, files, battery and ringing."""
-import hashlib, http.client, json, os, re, subprocess, sys, time, urllib.request
+import hashlib, http.client, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 PKG = "com.photosync.android"
@@ -355,6 +355,111 @@ def storage():
     print("ok  turning it off on the phone closes it")
 
 
+def mac_files():
+    try: look_around_the_mac()
+    finally:  # the other parts start at the app's tabs
+        open_app()
+        for _ in range(6):
+            time.sleep(1)
+            if find("Photos", exact=True) is not None: break
+            adb("input keyevent KEYCODE_BACK")
+
+
+def look_around_the_mac():
+    """The Mac's files on the phone: the app's own list, and what Android's Files app and other apps get."""
+    home = RECEIVED.rstrip("/") + "-home"
+    docs = home + "/Documents/"
+    big = os.urandom(7_000_003)
+    for name, data in (("Hello.txt", b"hello from the mac"), ("Big file.bin", big), ("Picture.png", b"not really"), ("Photo 10.txt", b"10"), ("Photo 2.txt", b"2")):
+        with open(docs + name, "wb") as f: f.write(data)
+    os.makedirs(docs + "Some.app", exist_ok=True)
+    disk = lambda name: open(docs + name, "rb").read()
+
+    open_app()
+    tap("Mac", exact=True)
+    tap("Your Mac's files", scroll=True, exact=True)
+    wait("what to do on the Mac", lambda: find("Allow it on your Mac") is not None)
+    wait("the Mac to be asked", lambda: said("files-ask"))
+    shot("20-files-ask")
+    post("/files", b"on")
+    wait("the folders", lambda: find("anna", exact=True) is not None and find("Backup", exact=True) is not None)
+    tap("anna", exact=True); tap("Documents", exact=True)
+    wait("the files", lambda: find("Hello.txt", exact=True) is not None)
+    time.sleep(2)
+    shot("21-files")
+    names = [n.get("text") for n in nodes() if n.get("text")]
+    if names.index("Photo 2.txt") > names.index("Photo 10.txt"): fail(f"wrong order: {names}")
+    print("ok  the Mac's files show once the Mac allows it")
+
+    tap_desc("More about Big file.bin")
+    tap("Download", exact=True)
+    got = wait("the download", lambda: adb("sha256sum '/sdcard/Download/DroidDrop/Big file.bin'").split(" ")[0] or None, 60)
+    if got != hashlib.sha256(big).hexdigest(): fail(f"the download differs: {got}")
+    tap_desc("More about Photo 10.txt")
+    time.sleep(1); shot("22-file-menu")
+    tap("Move to Trash", exact=True); time.sleep(1); tap("Move to Trash", exact=True)
+    wait("it to be gone", lambda: not os.path.exists(docs + "Photo 10.txt") and find("Photo 10.txt", exact=True) is None)
+    tap_desc("More"); tap("New folder", exact=True)
+    type_in("Name", "Made"); tap("Create", exact=True)
+    wait("the new folder", lambda: os.path.isdir(docs + "Made") and find("Made", exact=True) is not None)
+    tap("Hello.txt", exact=True)
+    wait("another app to open it", lambda: PKG not in in_front())
+    if find("HTML Viewer", exact=True) is not None:  # more than one app can
+        tap("HTML Viewer", exact=True); time.sleep(2)
+        if find("Just once", exact=True) is not None: tap("Just once", exact=True)
+    wait("that app to read it", lambda: said("read", path="home/Documents/Hello.txt"))
+    time.sleep(2); shot("23-opened")
+    adb("input keyevent KEYCODE_BACK"); time.sleep(1)
+    print("ok  download, Trash, new folder, and opening in another app")
+
+    # Other apps, by way of Android. Only the system may ask without the person choosing, so this is done as root.
+    uri = lambda path: f"content://{PKG}.mac/document/" + urllib.parse.quote(path, safe="")
+    def write(path, text): return adb(f"printf '{text}' | su 0 content write --uri '{uri(path)}' 2>&1")
+    if "Test Mac" not in adb(f"su 0 content query --uri content://{PKG}.mac/root"): fail("the Mac isn't among Android's places")
+    if "Error" not in adb(f"content read --uri '{uri('home/Documents/Hello.txt')}' 2>&1"): fail("any app can read the Mac's files")
+    children = adb(f"su 0 content query --uri content://{PKG}.mac/document/home%2FDocuments/children")
+    if "Hello.txt" not in children or "Some.app" in children: fail(f"wrong list for other apps: {children}")
+    sums = adb(f"su 0 content read --uri '{uri('home/Documents/Big file.bin')}' | sha256sum").split(" ")[0]
+    if sums != hashlib.sha256(big).hexdigest(): fail("another app reads something else")
+    print("ok  other apps can read them, but only through Android's own question")
+
+    write("home/Documents/Hello.txt", "changed on the phone")
+    wait("the change on the Mac", lambda: disk("Hello.txt") == b"changed on the phone")
+    adb(f"su 0 sh -c \"(printf half; sleep 9) | content write --uri '{uri('home/Documents/Hello.txt')}' & sleep 4; pkill -9 -f commands.content\"")
+    time.sleep(3)
+    if disk("Hello.txt") != b"changed on the phone": fail(f"an app that crashed halfway changed the file: {disk('Hello.txt')}")
+    post("/cut")
+    write("home/Documents/Hello.txt", "after a lost connection")
+    wait("the change after reconnecting", lambda: disk("Hello.txt") == b"after a lost connection", 60)
+    if any("(from phone)" in n for n in os.listdir(docs)): fail(f"a second copy: {os.listdir(docs)}")
+    if adb(f"su 0 ls /data/data/{PKG}/files/mac-edits").strip(): fail("something was left on the phone")
+    print("ok  changes go to the Mac when they're complete, also after a lost connection")
+
+    adb("am force-stop com.google.android.documentsui; am force-stop com.android.documentsui")
+    adb("am start -W -a android.intent.action.OPEN_DOCUMENT -c android.intent.category.OPENABLE -t '*/*'")
+    time.sleep(3)
+    tap_desc("Show roots")
+    # The page behind the list has "Test Mac" too; only the list has this line under it. Places come in one by one.
+    where = lambda: (n := find("Your Mac's files", exact=True)) is not None and n.get("bounds")
+    for _ in range(8):
+        before = where()
+        time.sleep(1.5)
+        if before and before == where(): break
+        if not before: adb("input swipe 300 1600 300 1000 600")
+    shot("24-places")
+    tap("Your Mac's files", exact=True)
+    tap("anna", exact=True)
+    time.sleep(3)
+    # Android has a button with this name above the files.
+    tap_node(max((n for n in nodes() if n.get("text") == "Documents"), key=top))
+    wait("the files in Android's own list", lambda: find("Hello.txt") is not None)
+    shot("25-android-files")
+    for _ in range(4): adb("input keyevent KEYCODE_BACK"); time.sleep(0.5)
+    post("/files", b"off")
+    wait("the Mac to disappear", lambda: "Test Mac" not in adb(f"su 0 content query --uri content://{PKG}.mac/root"))
+    print("ok  the Mac is a place in Android's Files app, until it's turned off there")
+
+
 def bounds(n): return list(map(int, re.findall(r"\d+", n.get("bounds"))))
 def inputs(k, **match): return said("input", k=k, **match)
 
@@ -573,7 +678,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, ringing, files, storage, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

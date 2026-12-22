@@ -1,7 +1,7 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
-// "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
+// "files [on|off]", "versions <path>", "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
 import AppKit
@@ -105,6 +105,8 @@ MainActor.assumeIsolated {
         case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
         case "screen-close": link.phoneScreen.stop()
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
+        case "files": print("FILES", link.macFiles.state); if parts.count > 1 { link.macFiles.decide(parts[1] == "on") }
+        case "versions": print("VERSIONS", (NSFileVersion.otherVersionsOfItem(at: URL(fileURLWithPath: parts[1])) ?? []).map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "-" })
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",
