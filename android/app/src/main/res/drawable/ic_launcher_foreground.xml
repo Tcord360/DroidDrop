@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A drop with a droid's eyes. The eyes are cut out, so it also works as a one-color themed icon. -->
+    <path android:fillColor="#F0F0F0" android:fillType="evenOdd"
+        android:pathData="M50.6,30.2C46,36.2 34,48.8 34,60.5a20,20 0,0 0,40 0C74,48.8 62,36.2 57.4,30.2a4.3,4.3 0,0 0,-6.8 0zM46.5,59m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0M61.5,59m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0"/>
+</vector>

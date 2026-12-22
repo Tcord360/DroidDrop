@@ -44,7 +44,7 @@ object PhoneStorage {
         nm.notify(NOTIFICATION, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle("Show this phone's files on $mac?")
-            .setContentText("Tap, then turn on DropDroid.")
+            .setContentText("Tap, then turn on DroidDrop.")
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, 2, settings(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .build())
@@ -76,7 +76,7 @@ object PhoneStorage {
     /** Keeps the phone awake while the Mac is reading or writing, and half a minute after. */
     class Awake(context: Context) {
         private val lock = context.getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DropDroid:storage").apply { setReferenceCounted(false) }
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DroidDrop:storage").apply { setReferenceCounted(false) }
         @Volatile private var renewed = 0L
 
         fun busy() {

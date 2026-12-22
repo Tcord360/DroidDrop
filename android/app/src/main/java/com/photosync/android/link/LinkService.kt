@@ -38,7 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps the encrypted connection to DropDroid on the Mac: notifications, files, battery and ringing.
+ * Keeps the encrypted connection to DroidDrop on the Mac: notifications, files, battery and ringing.
  * It's Clipboard sync's connection (ClipLink) to another port, with other messages; README.md lists them.
  */
 class LinkService : Service() {

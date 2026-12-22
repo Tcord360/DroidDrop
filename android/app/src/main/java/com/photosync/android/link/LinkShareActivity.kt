@@ -18,7 +18,7 @@ class LinkShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = LinkPrefs(this)
         if (!prefs.isPaired || !prefs.enabled) {
-            Toast.makeText(this, "Open DropDroid and connect your Mac under Phone and Mac first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open DroidDrop and connect your Mac on the Mac tab first", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return

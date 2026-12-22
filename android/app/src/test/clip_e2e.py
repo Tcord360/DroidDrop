@@ -101,6 +101,7 @@ adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
 for _ in range(20):  # the offer to update moves the rest down
     if find("is ready") is not None: break
     time.sleep(1)
+tap("Mac")
 tap("Set up clipboard sync", scroll=True)
 time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
 for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")

@@ -103,6 +103,8 @@ tap("Continue", scroll=True, exact=True)
 type_in("Pairing code", "123456")
 tap("Pair", exact=True)
 wait("photo pairing", lambda: find("Sync now") is not None)
+shot("0-photos")
+tap("Mac", exact=True)
 tap("Connect", scroll=True, exact=True)
 wait("the code", lambda: find("Does Test Mac show this code?") is not None)
 code = mac()["code"]
@@ -184,13 +186,13 @@ def files():
     data = os.urandom(6_000_000)
     post("/file?" + "Report%20caf%C3%A9.pdf", data)
     wait("the phone to confirm the file", lambda: said("file-ok"))
-    got = adb("sha256sum '/sdcard/Download/DropDroid/Report café.pdf'").split(" ")[0]
-    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DropDroid')}")
+    got = adb("sha256sum '/sdcard/Download/DroidDrop/Report café.pdf'").split(" ")[0]
+    if got != hashlib.sha256(data).hexdigest(): fail(f"the file differs: {got!r}, {adb('ls -la /sdcard/Download/DroidDrop')}")
     adb("cmd statusbar expand-notifications")
     time.sleep(2)
     shot("6-file")
     adb("cmd statusbar collapse")
-    print("ok  a file from the Mac is in Download/DropDroid, unchanged")
+    print("ok  a file from the Mac is in Download/DroidDrop, unchanged")
 
 
     def share(extra, type="text/plain"):
@@ -280,6 +282,8 @@ def update():
     open_app()
     wait("the phone to be back after the update", lambda: mac()["online"] and len(said("status")) > before, 60)
     time.sleep(3)
+    tap("Photos", exact=True)  # Android may bring back the tab that was open
+    time.sleep(1)
     if find("Sync now", exact=True) is None: fail("the app lost its pairing")
     wait("the newer version on GitHub to be offered", lambda: find("is ready") is not None and find("Update", exact=True) is not None)
     print("ok  an update keeps the settings and the paired Mac")

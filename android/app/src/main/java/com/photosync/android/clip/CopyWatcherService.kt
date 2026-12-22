@@ -67,7 +67,7 @@ class CopyWatcherService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         val says = event.text.any(CopyHints::matches) || CopyHints.matches(event.contentDescription)
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // "DropDroid pasted from your clipboard" is about this very app.
+            // "DroidDrop pasted from your clipboard" is about this very app.
             return says && event.text.none { it.contains(getString(R.string.app_name)) }
         }
         if (event.packageName != "com.android.systemui") {
