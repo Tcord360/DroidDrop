@@ -271,11 +271,11 @@ def alarms():
     wait("this app to snooze instead", pending)
     print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
     adb("cmd statusbar expand-notifications"); time.sleep(2)
-    if find("Dismiss", exact=True) is None:  # a silent notification starts out folded
-        title = find("Nosnooze", exact=True)
-        bottom = int(re.findall(r"\d+", title.get("bounds"))[3])
-        arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its title or above it
-        tap_node(max(arrows, key=top)); time.sleep(1)
+    for _ in range(3):  # a silent notification starts out folded, on Android 16 in a group that's folded too
+        if find("Dismiss", exact=True) is not None: break
+        bottom = int(re.findall(r"\d+", find("Snoozed until").get("bounds"))[3])
+        arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its text or above it
+        tap_node(max(arrows, key=top)); time.sleep(1.5)
     shot("20-snoozed")
     tap("Dismiss", exact=True)
     wait("that to be off again", lambda: not pending())
