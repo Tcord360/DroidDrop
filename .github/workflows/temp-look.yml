@@ -1,0 +1,17 @@
+name: Temp look
+on:
+  push:
+    branches: ["claude/project-thread-ca2d8l"]
+    paths: [".github/workflows/temp-look.yml", ".github/temp/**"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
+          mac/Tests/link/build.sh && mac/Tests/link/build_phone.sh
+          python3 .github/temp/loop.py mac/.build/linktest "$RUNNER_TEMP/storage"
