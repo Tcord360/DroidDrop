@@ -36,6 +36,8 @@ final class MacControl: ObservableObject {
 
     private var position = CGPoint.zero
     private var movedAt = Date.distantPast
+    /// Where the phone last put the pointer.
+    private var placed: CGPoint?
     private var buttons: Set<String> = []
     private var clickAt = Date.distantPast
     private var clickPosition = CGPoint.zero
@@ -217,7 +219,7 @@ final class MacControl: ObservableObject {
             place(CGPoint(x: d.minX + min(max(number("x"), 0), 1) * (d.width - 1), y: d.minY + min(max(number("y"), 0), 1) * (d.height - 1)), from: here())
         case "button":
             guard let name = m["b"] as? String, ["left", "right"].contains(name) else { return }
-            button(name, m["on"] as? Bool ?? false)
+            button(name, m["on"] as? Bool ?? false, drags: m["drag"] as? Bool ?? false)
         case "scroll": scroll(m["p"] as? String ?? "", number("x"), number("y"))
         case "text": type(String((m["s"] as? String ?? "").prefix(5_000)))
         case "key": key(m["key"] as? String ?? "", m["mods"] as? [String] ?? [])
@@ -231,6 +233,13 @@ final class MacControl: ObservableObject {
         return position
     }
 
+    /// The pointer is at `p`: is that the phone's doing? Right after a move, macOS may still give the place before it.
+    func isFromPhone(_ p: CGPoint) -> Bool {
+        if Date().timeIntervalSince(movedAt) < 0.3 { return true }
+        guard let placed else { return false }
+        return abs(p.x - placed.x) < 1.5 && abs(p.y - placed.y) < 1.5
+    }
+
     private func move(_ dx: CGFloat, _ dy: CGFloat) {
         let from = here()
         place(Self.onScreen(CGPoint(x: from.x + dx, y: from.y + dy), from: from, displays: Self.displays()), from: from)
@@ -238,12 +247,14 @@ final class MacControl: ObservableObject {
 
     private func place(_ to: CGPoint, from: CGPoint) {
         position = to
+        placed = to
         movedAt = Date()
         let type: CGEventType = buttons.contains("left") ? .leftMouseDragged : buttons.contains("right") ? .rightMouseDragged : .mouseMoved
         guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: to,
                               mouseButton: type == .rightMouseDragged ? .right : .left) else { return }
         e.setIntegerValueField(.mouseEventDeltaX, value: Int64((to.x - from.x).rounded()))
         e.setIntegerValueField(.mouseEventDeltaY, value: Int64((to.y - from.y).rounded()))
+        if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: clicks) }
         post(e)
     }
 
@@ -261,12 +272,13 @@ final class MacControl: ObservableObject {
         return CGPoint(x: min(max(p.x, d.minX), d.maxX - 1), y: min(max(p.y, d.minY), d.maxY - 1))
     }
 
-    private func button(_ name: String, _ down: Bool) {
+    /// `drags`: it's the start of a drag, so never the second half of a double click, which would zoom a window or open a file.
+    private func button(_ name: String, _ down: Bool, drags: Bool = false) {
         guard buttons.contains(name) != down else { return }
         let at = here()
         if down {
             buttons.insert(name)
-            let again = Date().timeIntervalSince(clickAt) < NSEvent.doubleClickInterval
+            let again = !drags && Date().timeIntervalSince(clickAt) < NSEvent.doubleClickInterval
                 && abs(at.x - clickPosition.x) < 5 && abs(at.y - clickPosition.y) < 5
             clicks = again ? min(clicks + 1, 3) : 1
             clickAt = Date()

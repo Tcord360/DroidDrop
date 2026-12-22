@@ -1,9 +1,13 @@
 package com.photosync.android.control
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import com.photosync.android.clip.ClipLink
@@ -20,13 +24,24 @@ object MacScreen {
     data class State(val problem: Problem? = null, val width: Int = 0, val height: Int = 0, val displays: Int = 1)
 
     val state = MutableStateFlow(State())
+
+    /** What the Mac's pointer looks like: a picture, the size of the Mac's display it's made for, and where in it the tip is. */
+    class Shape(val image: Bitmap, val width: Float, val height: Float, val tipX: Float, val tipY: Float, val displayWidth: Float)
+
+    /** Hears about the pointer, on the main thread. Older Macs draw it in the picture instead, and say nothing. */
+    interface Pointer {
+        fun at(x: Float, y: Float)
+        fun looksLike(shape: Shape)
+    }
+    var pointer: Pointer? = null
+    private val main = Handler(Looper.getMainLooper())
     @Volatile private var player: Player? = null
 
     fun start(context: Context, surface: Surface) {
         stop()
         state.value = State()
         player = Player(context.applicationContext, surface)
-        LinkService.send(JSONObject().put("t", "mac-screen-start"))
+        LinkService.send(JSONObject().put("t", "mac-screen-start").put("seen", true).put("pointer", true))
     }
 
     fun stop() {
@@ -45,7 +60,21 @@ object MacScreen {
         when {
             !h.optBoolean("on") -> state.value = State(Problem.OFF)
             !h.optBoolean("allowed") -> state.value = State(Problem.NOT_ALLOWED)
-            else -> { state.value = state.value.copy(problem = null, displays = h.optInt("displays", 1)); p.play(h.optString("id")) }
+            else -> { state.value = state.value.copy(problem = null, displays = h.optInt("displays", 1)); p.play(h.optString("id")); pointerAt(h) }
+        }
+    }
+
+    private fun pointerAt(h: JSONObject) {
+        if (h.has("x")) pointer?.at(h.optDouble("x").toFloat(), h.optDouble("y").toFloat())
+    }
+
+    private fun heardPointer(m: ClipMessage) {
+        val h = m.header
+        val image = if (m.payload.isEmpty()) null else BitmapFactory.decodeByteArray(m.payload, 0, m.payload.size)
+        main.post {
+            pointerAt(h)
+            if (image != null) pointer?.looksLike(Shape(image, h.optDouble("w").toFloat(), h.optDouble("h").toFloat(),
+                h.optDouble("tipX").toFloat(), h.optDouble("tipY").toFloat(), h.optDouble("of").toFloat()))
         }
     }
 
@@ -70,6 +99,8 @@ object MacScreen {
         private fun run(id: String) {
             var codec: MediaCodec? = null
             var drain: Thread? = null
+            // Otherwise Android lets the Wi-Fi nap between pictures, and each nap is felt.
+            val wifi = awakeWifi(context)
             fun end() { drain?.interrupt(); runCatching { drain?.join(300) }; codec?.run { runCatching { stop() }; release() }; codec = null }
             try {
                 val open = LinkTunnels.open(context, id) ?: return
@@ -82,9 +113,12 @@ object MacScreen {
                             end()
                             val w = m.header.getInt("w"); val h = m.header.getInt("h")
                             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
-                            format.setByteBuffer("csd-0", ByteBuffer.wrap(m.payload))
+                            format.setByteBuffer("csd-0", ByteBuffer.wrap(H264.showAtOnce(m.payload)))
                             format.setInteger(MediaFormat.KEY_PRIORITY, 0)
                             if (Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                            // The same for Samsung's and Qualcomm's decoders that don't know Android's name for it. Others ignore these.
+                            format.setInteger("vendor.rtc-ext-dec-low-latency.enable", 1)
+                            format.setInteger("vendor.qti-ext-dec-low-latency.enable", 1)
                             val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                             codec = c
                             c.configure(format, surface, null, 0)
@@ -94,15 +128,17 @@ object MacScreen {
                             state.value = state.value.copy(width = w, height = h)
                         }
                         "frame" -> {
-                            val c = codec ?: continue
-                            if (waiting && !m.header.optBoolean("key")) continue
+                            val c = codec
+                            if (c == null || waiting && !m.header.optBoolean("key")) { seen(open, m); continue }
                             waiting = false
                             var i = -1
                             while (i < 0 && !stopped) i = c.dequeueInputBuffer(100_000)
                             if (stopped) break
                             c.getInputBuffer(i)!!.put(m.payload)
                             c.queueInputBuffer(i, 0, m.payload.size, System.nanoTime() / 1000, 0)
+                            seen(open, m)
                         }
+                        "pointer" -> heardPointer(m)
                     }
                 }
             } catch (e: Exception) {
@@ -111,15 +147,28 @@ object MacScreen {
                 stopped = true
                 end()
                 link?.close()
+                wifi?.let { runCatching { it.release() } }
             }
+        }
+
+        /** The Mac only sends more once the phone has had these, so pictures never queue up on the way. */
+        private fun seen(open: ClipLink, m: ClipMessage) {
+            if (m.header.has("n")) open.send(JSONObject().put("t", "seen").put("n", m.header.getLong("n")))
         }
 
         private fun show(codec: MediaCodec) {
             val info = MediaCodec.BufferInfo()
             try {
                 while (!stopped && !Thread.interrupted()) {
-                    val i = codec.dequeueOutputBuffer(info, 50_000)
-                    if (i >= 0) codec.releaseOutputBuffer(i, true)
+                    var i = codec.dequeueOutputBuffer(info, 50_000)
+                    if (i < 0) continue
+                    // Several at once: only the newest is worth showing.
+                    while (true) {
+                        val next = codec.dequeueOutputBuffer(info, 0)
+                        if (next == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                        if (next >= 0) { codec.releaseOutputBuffer(i, false); i = next }
+                    }
+                    codec.releaseOutputBuffer(i, true)
                 }
             } catch (_: IllegalStateException) {} // stopped meanwhile
         }

@@ -32,7 +32,7 @@ class LinkMac(Mac):
         super().__init__(port, control)
         self.control.server_close()
         mac = self
-        self.waiting = {}
+        self.waiting, self.seen = {}, 0
         self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/Documents")
@@ -40,7 +40,7 @@ class LinkMac(Mac):
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen})
+                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen, "seen": mac.seen})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -91,8 +91,22 @@ class LinkMac(Mac):
     def _send_screen(self, w):
         config, pictures = video()
         w.send({"t": "format", "w": 640, "h": 400}, config)
+        self.seen = n = 0
+        def confirmed():
+            try:
+                while True:
+                    h = w.recv()[0]
+                    if h["t"] == "seen": self.seen = h["n"]
+            except Exception: pass
+        threading.Thread(target=confirmed, daemon=True).start()
         while True:
-            for key, p in pictures: w.send({"t": "frame", "key": key}, p); time.sleep(1 / 30)
+            for key, p in pictures:
+                n += 1
+                end = time.time() + 10
+                while n - self.seen > 3:  # like the Mac: no more than three underway
+                    if time.time() > end: raise TimeoutError("the phone doesn't confirm pictures")
+                    time.sleep(0.002)
+                w.send({"t": "frame", "key": key, "n": n}, p); time.sleep(1 / 30)
 
     def _files(self, w):
         """What MacFiles.swift does, as far as the phone can tell."""

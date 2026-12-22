@@ -53,6 +53,37 @@ def send_file(w, fid, filename, data, chunk=500_000):
     w.send({"t": "file-end", "id": fid})
 
 
+def picture_lag(phone, w, confirms, mbit=6, seconds=6):
+    """How far behind the picture runs on slow Wi-Fi: what's still on its way when the screen stops moving, in seconds."""
+    w.send({"t": "mac-screen-start", "seen": confirms, "pointer": confirms})
+    s = phone.connect(tunnel=expect(w, "mac-screen")[0]["id"])
+    tell("busy on")
+    start = free = time.time()
+    pictures = 0
+    def take():
+        nonlocal pictures
+        h, p = s.recv()
+        if h["t"] == "frame": pictures += 1
+        if "n" in h: s.send({"t": "seen", "n": h["n"]})
+        return len(p)
+    while time.time() - start < seconds:
+        free = max(free, time.time() - 0.01) + take() * 8 / (mbit * 1e6)
+        time.sleep(max(0, free - time.time()))
+    shown = pictures
+    tell("busy off")
+    rest = 0
+    # Everything that's here within a moment was already underway.
+    end = time.time() + 0.3
+    s.sock.settimeout(1)
+    try:
+        while time.time() < end: rest += take()
+    except OSError: pass
+    w.send({"t": "mac-screen-stop"}); s.sock.close()
+    time.sleep(1)
+    print(f"    {'confirming' if confirms else 'not confirming'}, {mbit} Mbit/s: {shown / seconds:.0f} pictures/s, {rest * 8 / mbit / 1e6:.2f} s behind")
+    return rest * 8 / mbit / 1e6
+
+
 def receive_file(w):
     begin, _ = expect(w, "file-begin")
     data = b""
@@ -248,7 +279,7 @@ try:
 
     # ---- This Mac's screen ----
     tell("may-capture"); wait("macOS's answer", lambda: "MAYCAPTURE" in output())
-    w.send({"t": "mac-screen-start"})
+    w.send({"t": "mac-screen-start", "seen": True, "pointer": True})
     m = expect(w, "mac-screen")[0]
     if "MAYCAPTURE true" not in output():
         if m["allowed"]: fail("it promised a picture macOS doesn't allow")
@@ -256,19 +287,29 @@ try:
     else:
         s = phone.connect(tunnel=m["id"])
         h, config = s.recv()
+        while h["t"] == "pointer": h, config = s.recv()  # may come before the first picture is ready
         if h["t"] != "format" or h["w"] < 600: fail(f"no format first: {h}")
-        h, p = s.recv()
-        if h != {"t": "frame", "key": True} or p[:4] != b"\0\0\0\1" or p[4] & 31 not in (5, 6): fail(f"the first picture doesn't stand on its own: {h} {p[:8]}")
+        if not (0 <= m["x"] <= 1 and 0 <= m["y"] <= 1): fail(f"no place for the pointer: {m}")
+        h, p = expect(s, "frame")
+        if h != {"t": "frame", "key": True, "n": 1} or p[:4] != b"\0\0\0\1" or p[4] & 31 not in (5, 6): fail(f"the first picture doesn't stand on its own: {h} {p[:8]}")
         open(os.path.join(folder, "mac-screen.h264"), "wb").write(config + p)
         w.send({"t": "control-start"}); expect(w, "control")
         before = len(events())
         control("to", x=0.5, y=0.5)
         wait("the pointer in the middle", lambda: len(events()) > before)
+        control("button", b="left", on=True); control("button", b="left", on=False)
+        control("button", b="left", on=True, drag=True)
+        control("to", x=0.6, y=0.5); control("button", b="left", on=False, drag=True)
+        wait("a drag that isn't half a double click", lambda: [e.split()[1] + e.split()[-1] for e in events()[-5:]] ==
+             ["type=1clicks=1", "type=2clicks=1", "type=1clicks=1", "type=6clicks=1", "type=2clicks=1"])
         w.send({"t": "mac-screen-stop"})
         try:
             while True: s.recv()
         except (ConnectionError, OSError): pass
         w.send({"t": "control-stop"})
+        picture_lag(phone, w, confirms=False)  # how it was, for comparison
+        lag = picture_lag(phone, w, confirms=True)
+        if lag > 0.4: fail(f"on slow Wi-Fi the picture runs {lag:.2f} s behind")
         print(f"ok  this Mac's screen goes to the phone, {len(p)} bytes for the first picture")
 
     # ---- This Mac's files on the phone ----

@@ -160,12 +160,7 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             pointer = view
             // There's a real keyboard now. The setting only lasts while this service has it.
             softKeyboardController.showMode = SHOW_MODE_HIDDEN
-            wifi = runCatching {
-                @Suppress("DEPRECATION")
-                val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-                applicationContext.getSystemService(WifiManager::class.java).createWifiLock(mode, "DroidDrop:control")
-                    .apply { setReferenceCounted(false); acquire() }
-            }.getOrNull()
+            wifi = awakeWifi(this)
         }
         pointer?.hidden = screen
         wakeScreen()
