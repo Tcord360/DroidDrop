@@ -56,12 +56,21 @@ def disk():
 
 def run(*command, seconds=60):
     try: r = subprocess.run(command, capture_output=True, text=True, timeout=seconds)
-    except subprocess.TimeoutExpired:
-        for name in ("webdavfs_agent", "linktest", "diskarbitrationd"):
-            print(subprocess.run(f"sudo sample {name} 1 -mayDie | head -90", shell=True, capture_output=True, text=True).stdout)
-        fail(f"{command} takes too long")
+    except subprocess.TimeoutExpired: fail(f"{command} takes too long")
     if r.returncode: fail(f"{command}: {r.stderr or r.stdout}")
     return r.stdout
+
+
+def eject_like_finder(d):
+    """Finder itself, if this machine lets the test control it, otherwise the same call from another program.
+    (diskutil hangs on network disks like this one, before it asks anyone anything.)"""
+    try:
+        r = subprocess.run(["osascript", "-e", f'tell application "Finder" to eject disk "{os.path.basename(d)}"'],
+                           capture_output=True, text=True, timeout=20)
+        print("    Finder:", r.stderr.strip() or "ejected it")
+        if r.returncode == 0: return
+    except subprocess.TimeoutExpired: print("    Finder: no answer")
+    print("    another program:", run(os.path.join(built, "linktest"), "--eject", d, seconds=20).strip())
 
 
 def digest(path): return hashlib.sha256(open(path, "rb").read()).hexdigest()
@@ -118,8 +127,6 @@ try:
     open(f"{d}/New folder/renamed.txt", "a").write(" world")
     if open(f"{shared}/New folder/renamed.txt").read() != "hello world": fail("renaming or adding to a file")
     run("xattr", "-w", "com.example.test", "x", f"{d}/New folder/renamed.txt")
-    run("osascript", "-e", f'tell application "Finder" to duplicate POSIX file "{folder}/copy.jpg" to POSIX file "{d}/New folder"') \
-        if os.environ.get("TEST_FINDER") else None
     run("cp", "-R", f"{d}/New folder", f"{d}/Second")
     shutil.rmtree(f"{d}/New folder")
     if os.path.exists(f"{shared}/New folder") or open(f"{shared}/Second/renamed.txt").read() != "hello world": fail("copying or deleting a folder")
@@ -134,7 +141,7 @@ try:
     wait("it to be ejected", lambda: not disk() and state("storage=closed"))
     mac.tell("automatic on")
     d = wait("the disk to come by itself", disk)
-    run("diskutil", "unmount", d, seconds=20)  # what Finder's eject button does
+    eject_like_finder(d)
     wait("the app to notice", lambda: state("storage=closed"))
     phone.tell("away"); wait("the phone to be gone", lambda: state("online=0")); phone.tell("back")
     wait("the phone to be back", lambda: state("online=1")); time.sleep(3)
