@@ -319,7 +319,7 @@ final class MacFileSession: LinkStream, @unchecked Sendable {
             try done.handle.close()
             let (saved, conflict) = text("name").isEmpty
                 ? try replace(path, with: done.part, expected: m.header["rev"] as? String, folders)
-                : (try place(done.part, at: folders.locate(text("name"), in: path)), false)
+                : (try add(done.part, at: folders.locate(text("name"), in: path)), false)
             let parent = text("name").isEmpty ? (path as NSString).deletingLastPathComponent : path
             let name = saved.lastPathComponent
             return (["item": try describe(saved, name: name, path: parent + "/" + name, folders), "conflict": conflict], Data())
@@ -376,16 +376,25 @@ final class MacFileSession: LinkStream, @unchecked Sendable {
         NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &failure) { url in
             result = Result {
                 guard let expected, Self.revision(at: url) == expected else {
+                    // The phone may have missed the answer the first time.
+                    if FileManager.default.contentsEqual(atPath: url.path, andPath: part.path) { return (url, false) }
                     let name = url.deletingPathExtension().lastPathComponent + " (from phone)"
                     let ext = url.pathExtension
                     return (try place(part, at: url.deletingLastPathComponent().appendingPathComponent(ext.isEmpty ? name : name + "." + ext)), true)
                 }
+                // What it was stays under File › Revert To in Mac apps. Not every disk can do that.
+                _ = try? NSFileVersion.addOfItem(at: url, withContentsOf: url)
                 // Keeps the original's date of creation, tags and permissions.
                 return (try FileManager.default.replaceItemAt(url, withItemAt: part) ?? url, false)
             }
         }
         if let failure { throw failure }
         return try result.get()
+    }
+
+    /// A new file from the phone. If it's there already, the phone missed the answer the first time.
+    private func add(_ part: URL, at url: URL) throws -> URL {
+        FileManager.default.contentsEqual(atPath: url.path, andPath: part.path) ? url : try place(part, at: url)
     }
 
     /// Never over something else: "Photo.jpg" becomes "Photo (2).jpg" when it's taken.
@@ -432,7 +441,7 @@ final class MacFileSession: LinkStream, @unchecked Sendable {
 
     private static func revision(at url: URL) -> String? {
         var s = Darwin.stat()
-        return Darwin.stat(url.path, &s) == 0 ? revision(s) : nil
+        return lstat(url.path, &s) == 0 ? revision(s) : nil // links were followed already
     }
 
     /// The picture Finder shows for it, as JPEG.

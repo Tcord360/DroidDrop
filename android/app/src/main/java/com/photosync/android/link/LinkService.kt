@@ -74,12 +74,15 @@ class LinkService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, LinkService::class.java))
             state.value = State()
+            MacDocuments.rootsChanged(context)
         }
 
         /** Ends the connection for good, for example when the phone is unpaired from the Mac. */
         fun forget(context: Context) {
             stop(context)
+            MacEdits.giveUpAll(context)
             LinkPrefs(context).forgetMac()
+            MacDocuments.rootsChanged(context)
             mac.value = null
             Outbox.clear(context)
         }
@@ -95,6 +98,9 @@ class LinkService : Service() {
 
         /** Asks the Mac about itself; how much storage is free changes. Older Macs don't answer. */
         fun askAboutMac() = send(JSONObject().put("t", "mac-ask"))
+
+        /** The person wants to see the Mac's files, but nobody at the Mac allowed it yet. */
+        fun askForFiles() = send(JSONObject().put("t", "files-ask"))
 
         /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
         fun storageChanged() { running?.sendStorage() }
@@ -133,6 +139,7 @@ class LinkService : Service() {
         ringer = Ringer(this) { on -> ringingChanged(on) }
         awake = PhoneStorage.Awake(this)
         running = this
+        MacDocuments.rootsChanged(this)
         getSystemService(NotificationManager::class.java).run {
             createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN))
             createNotificationChannel(NotificationChannel(RING_CHANNEL, "Ringing", NotificationManager.IMPORTANCE_HIGH)
@@ -233,6 +240,7 @@ class LinkService : Service() {
                 sendStorage()
                 askAboutMac()
                 wakeFileSender()
+                MacEdits.send(this)
                 try {
                     while (!stopped) { val m = open.receive(); lastHeard = System.currentTimeMillis(); handle(m) }
                 } catch (e: Exception) {
@@ -241,6 +249,7 @@ class LinkService : Service() {
                     link = null
                     open.close()
                     closeTunnels()
+                    MacFiles.lost()
                     receiver.reset()
                     PhoneControlService.lost()
                     MacControl.lost()
@@ -306,7 +315,16 @@ class LinkService : Service() {
                 NoteApps.change(this) { if (pkg.isEmpty()) NoteChoice.all(on) else it.with(pkg, on) }
                 sendApps()
             }
-            "mac" -> { prefs.macInfo = m.header.toString(); mac.value = MacInfo(m.header) }
+            "mac" -> {
+                val before = MacInfo.parse(prefs.macInfo)?.files
+                val info = MacInfo(m.header)
+                prefs.macInfo = m.header.toString()
+                mac.value = info
+                if (info.files != before) {
+                    MacDocuments.rootsChanged(this)
+                    if (info.files == "on") MacEdits.send(this)
+                }
+            }
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()

@@ -65,6 +65,7 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **The Mac's trackpad and keyboard on the phone.** Click the pointer next to your phone in the Mac menu, or **Control Phone**. A pointer appears on the phone; Esc or a right-click is Back, ⌘H is Home, ⌘R shows recent apps. Press ⌃⌥ together to get your Mac's pointer back. Android asks for this in Accessibility the first time. Typing needs Android 13 or newer.
 - **The phone's screen on the Mac.** Click the pointer next to your phone in the Mac menu and choose **Show Phone Screen**. Android asks on the phone each time whether the screen may be shown. Click to tap, drag to swipe, and type with the window in front.
 - **The Mac's screen on the phone.** In the phone's Mac tab, tap **Your Mac's screen**. Tap to click, pinch to zoom in, and switch displays if the Mac has more than one. macOS has to allow screen recording for DroidDrop (or MacMod's); it shows the steps the first time.
+- **The Mac's files on the phone.** In the phone's Mac tab, tap **Your Mac's files** to look around, open, share, rename and download files, or add some from the phone. The Mac is also a place in Android's Files app, so any app can open and save files there. The first time, the Mac asks whether that's allowed, and macOS may ask about folders like Documents; turn it off in Settings › Phone. The phone sees your home folder, iCloud Drive and other disks, but no hidden files, not the Library folder and not the inside of apps. An app on the phone changes a copy; the Mac puts it in the place of the original in one step, once all of it has arrived. The version before stays under *File › Revert To* in Mac apps that have it. If the file also changed on the Mac, both are kept. What you delete goes to the Mac's Trash.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 
 ## Receiving while the Mac sleeps
@@ -126,7 +127,8 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
 | `storage` | phone | `on` (the person's choice), `allowed` (by Android), `camera` (the camera's folder) |
 | `mac-ask` | phone | asks for the Mac's details |
-| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height` |
+| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height`; `files`: `on`, `off`, or `ask` when nobody at the Mac chose yet. Also sent when that changes |
+| `files-ask` | phone | shows the question about its files on the Mac |
 | `storage-ask` | Mac | shows the question about access to all files on the phone |
 | `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |
 | `control-start`, `control-stop` | phone | its trackpad is open or closed |
@@ -142,6 +144,17 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.
+
+**The Mac's files.** The phone opens connections of its own with `"tunnel": "files"`, and asks one thing after another; it may ask the next before the answer to the last. The Mac answers each with `ok` or `error` (`code`, and `error` in words). Paths look like `home/Documents/a.txt`; an `item` has `path`, `name`, `kind` (`file`, `folder`, `package`), `size`, `modified` (ms), `write` and `rev`, which changes when the file does.
+
+| Request | | Answer |
+|---|---|---|
+| `roots` | | `roots`: where paths begin |
+| `list`, `stat` | `path` | a JSON list of items after the header; `item` |
+| `read` | `path`, `at`, `n` (up to 512 KB), `rev` | the bytes, or the error `changed` |
+| `thumb` | `path`, `px` | a JPEG |
+| `write-begin`, `write`, `write-end` | `path` of the original, or of the folder and `name` for a new file; at the end `size`, `sha` (SHA-256) and the `rev` it's based on | `item`, `conflict` |
+| `mkdir`, `move`, `trash` | `path`; `name`; for `move` also `to`, a folder | `item` |
 
 **Screens.** The video has a connection of its own, opened by the phone with `"tunnel": id`. `format` carries `w`, `h` and the H.264 parameter sets, and each `frame` one picture with start codes; `key` says whether it stands on its own. The Mac sends `key-frame` when it needs such a picture. On a shown screen, `input` and `touch` also have `k`: `to`, which puts the pointer at `x`, `y` from 0 to 1.
 

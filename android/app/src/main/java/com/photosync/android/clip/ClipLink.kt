@@ -66,6 +66,9 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
         return ClipMessage(JSONObject(String(plain, 4, length)), plain.copyOfRange(4 + length, plain.size))
     }
 
+    /** How long [receive] waits; 0 is forever. */
+    fun setTimeout(ms: Int) { socket.soTimeout = ms }
+
     override fun close() { runCatching { socket.close() } }
 
     companion object {

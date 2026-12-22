@@ -171,6 +171,23 @@
             android:name=".link.NoteAppsActivity"
             android:exported="false" />
 
+        <!-- The Mac's files: the app's own list, and a place in Android's Files app -->
+        <activity
+            android:name=".link.MacFilesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
+
+        <provider
+            android:name=".link.MacDocuments"
+            android:authorities="${applicationId}.mac"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
         <activity
             android:name=".link.LinkShareActivity"
             android:exported="true"
