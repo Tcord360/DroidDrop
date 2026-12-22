@@ -66,7 +66,21 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **The phone's screen on the Mac.** Click the pointer next to your phone in the Mac menu and choose **Show Phone Screen**. Android asks on the phone each time whether the screen may be shown. Click to tap, drag to swipe, and type with the window in front.
 - **The Mac's screen on the phone.** In the phone's Mac tab, tap **Your Mac's screen**. The glass works as a trackpad for the pointer in the picture: slide to move, tap to click, two fingers to right-click or scroll. To drag, hold still until it buzzes (or tap first), then slide. Pinch to zoom in; the picture follows the pointer. **Full screen** hides everything else, and the back gesture brings it back. Switch displays if the Mac has more than one. macOS has to allow screen recording for DroidDrop (or MacMod's); it shows the steps the first time.
 - **The Mac's files on the phone.** In the phone's Mac tab, tap **Your Mac's files** to look around, open, share, rename and download files, or add some from the phone. The Mac is also a place in Android's Files app, so any app can open and save files there. The first time, the Mac asks whether that's allowed, and macOS may ask about folders like Documents; turn it off in Settings › Phone. The phone sees your home folder, iCloud Drive and other disks, but no hidden files, not the Library folder and not the inside of apps. An app on the phone changes a copy; the Mac puts it in the place of the original in one step, once all of it has arrived. The version before stays under *File › Revert To* in Mac apps that have it. If the file also changed on the Mac, both are kept. What you delete goes to the Mac's Trash.
+- **One calendar.** Turn on **Merge the Mac's and the phone's calendars** in Settings › Calendar on the Mac, and **Calendars on your Mac** on the phone. Events from Apple's calendars then also show on the phone, and Google's on the Mac, without signing in to Google. You choose which calendars take part and where copies go, and see what will happen before anything does. See [Merging calendars](#merging-calendars) for the rules.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
+
+## Merging calendars
+
+- **Nothing is deleted for you.** An event you delete on one side stays on the other and doesn't come back. That's also so for one day of a repeating event, and for its last days. Only duplicates can be deleted, one at a time, after you choose in **Review**.
+- **Changes follow**, both ways. If the title, place, notes or time changed on both sides, you pick which one is right.
+- **Nobody gets mail because of it.** Events with other people in them are copied without those people, and the original is never written to. If you change the copy, only the copy changes.
+- **Duplicates wait.** The same event twice in one place, or two that are almost the same (*Dentist* and *Dentist appointment* at the same time), are shown for you to decide.
+- **The same Google account on the Mac too?** Then its events are there already and aren't copied. Copies from the Mac go to a new calendar that's only on the phone, or you'd see each of them twice on the Mac.
+- On the Mac, copies go to a new calendar called *From Phone*, unless you choose another. If you want to stop, you can remove that calendar in one go.
+- It looks from a year back to two years ahead. New copies get the alerts of the original; later changes to alerts don't follow. A repeating event that's more often than daily, or has loose extra dates, isn't copied.
+- After the first time, more than 40 new events or changes at once wait until you've looked at them.
+
+`CalendarPlan.swift` has the rules, `CalendarMerger.swift` carries them out, and `MacCalendars.swift` and `PhoneCalendars.kt` read and write. The tests only use made-up calendars.
 
 ## Receiving while the Mac sleeps
 
@@ -141,6 +155,11 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `screen-off` | phone | `id`; the person said no |
 | `mac-screen-start`, `mac-screen-stop`, `mac-screen-next` | phone | starts and ends the Mac's screen, or goes to its next display; `seen` and `pointer` say that the phone confirms pictures and draws the pointer itself |
 | `mac-screen` | Mac | `on` (the person's choice), `allowed` (by macOS), `id` of the connection for the video, `displays`, and the pointer's place as `x`, `y` |
+| `cal-ask` | Mac | shows the question about the phone's calendars |
+| `cal-state` | phone | `on`: whether the Mac may merge the calendars |
+| `cal-changed` | phone | something changed in them |
+| `cal-list`, `cal-read`, `cal-add`, `cal-change`, `cal-remove`, `cal-new` | Mac | `id`, and what it's about: a time window as `from` and `to` (ms), `ids`, an `event` (`CalEvent` in `CalendarPlan.swift`), the `cal` it goes to, the `fields` to change, times to leave out as `without`, the `name` of a new calendar |
+| `cal-answer` | phone | the `id` of the question; the answer follows as JSON (for `cal-read` one event per line, in pieces while `more` is true), or `error` |
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.
