@@ -43,7 +43,8 @@ import java.util.Date
  * Android keeps it, like any alarm clock's, so it rings without the Mac and also when this app isn't running.
  */
 object SnoozeAlarm {
-    private const val RINGING = "alarm", WAITING = "alarm-snoozed"
+    private const val RINGING = "alarm"
+    private const val WAITING = "alarm-snoozed"
     private const val RINGING_NOTE = 80
     private const val WAITING_NOTE = 81
     internal const val RING = "com.photosync.android.ALARM_RING"
