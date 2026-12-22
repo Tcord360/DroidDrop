@@ -14,7 +14,7 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
     static weak var current: DroidDropTool?
 
     let title = "DroidDrop"
-    let symbol = "arrow.triangle.2.circlepath.camera"
+    let symbol = "drop.fill"
     let blurb = "Receives photos from your Android phone over Wi-Fi and adds them to Photos."
     let canStopLive = false
 

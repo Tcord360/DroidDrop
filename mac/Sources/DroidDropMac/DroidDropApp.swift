@@ -19,7 +19,11 @@ struct DroidDropApp: App {
         MenuBarExtra {
             MenuView().environmentObject(model)
         } label: {
-            Image(systemName: model.isImporting ? "arrow.triangle.2.circlepath.camera.fill" : "camera")
+            if model.isImporting {
+                Image(systemName: "arrow.triangle.2.circlepath")
+            } else {
+                Image(nsImage: DroidDropLogo.menuBarImage)
+            }
         }
         .menuBarExtraStyle(.window)
 
