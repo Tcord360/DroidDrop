@@ -394,6 +394,9 @@ def mac_files():
     wait("the new folder", lambda: os.path.isdir(docs + "Made") and find("Made", exact=True) is not None)
     tap("Hello.txt", exact=True)
     wait("another app to open it", lambda: PKG not in in_front())
+    if find("HTML Viewer", exact=True) is not None:  # more than one app can
+        tap("HTML Viewer", exact=True); time.sleep(2)
+        if find("Just once", exact=True) is not None: tap("Just once", exact=True)
     wait("that app to read it", lambda: said("read", path="home/Documents/Hello.txt"))
     time.sleep(2); shot("23-opened")
     adb("input keyevent KEYCODE_BACK"); time.sleep(1)
