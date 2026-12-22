@@ -1,7 +1,7 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
-// "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
+// "busy on|off" (something that moves all over the screen), "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
 import AppKit
@@ -11,7 +11,38 @@ setenv("DROIDDROP_LINK_ACCEPT", "1", 1)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
+/// Noise all over the screen, 60 times a second: the most a video can be asked to carry.
+@MainActor final class Busy {
+    private var window: NSWindow?
+    private var timer: Timer?
+
+    func show(_ on: Bool) {
+        timer?.invalidate()
+        timer = nil
+        window?.orderOut(nil)
+        window = nil
+        guard on, let screen = NSScreen.main else { return }
+        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        w.level = .floating
+        w.isReleasedWhenClosed = false
+        w.contentView?.wantsLayer = true
+        w.contentView?.layer?.magnificationFilter = .nearest
+        w.orderFrontRegardless()
+        window = w
+        let side = 256
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let noise = Data((0..<side * side).map { _ in UInt8.random(in: 0...255) })
+                w.contentView?.layer?.contents = CGImage(
+                    width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [],
+                    provider: CGDataProvider(data: noise as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            }
+        }
+    }
+}
+
 MainActor.assumeIsolated {
+    let busy = Busy()
     let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     AppDefaults.store = UserDefaults(suiteName: "dropdroid.linktest")!
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
@@ -104,6 +135,7 @@ MainActor.assumeIsolated {
         case "screen": link.phoneScreen.start(link.phones[0])
         case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
         case "screen-close": link.phoneScreen.stop()
+        case "busy": busy.show(parts[1] == "on")
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "forget": link.deviceRemoved("device")
         case "state":

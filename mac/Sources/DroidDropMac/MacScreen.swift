@@ -15,6 +15,11 @@ final class MacScreen: ObservableObject {
     private var id = ""
     private var display: CGDirectDisplayID = 0
     private var panel: NSPanel?
+    private var watch: Timer?
+    /// What the phone knows about the pointer.
+    private var toldPlace: CGPoint?
+    private var toldShape: Data?
+    private var looks = 0
 
     init(server: LinkServer?, control: MacControl) {
         self.server = server
@@ -23,7 +28,7 @@ final class MacScreen: ObservableObject {
 
     func handle(_ m: LinkMessage, from phone: LinkedPhone) {
         switch m.type {
-        case "mac-screen-start": start(phone.id)
+        case "mac-screen-start": start(phone.id, m.header)
         case "mac-screen-stop": if phoneID == phone.id { stop() }
         case "mac-screen-next":
             guard phoneID == phone.id, let sender else { return }
@@ -32,6 +37,8 @@ final class MacScreen: ObservableObject {
             let i = all.firstIndex(of: display) ?? 0
             display = all[(i + 1) % all.count]
             control.shownDisplay = display
+            toldPlace = nil
+            toldShape = nil
             sender.show(display)
         default: break
         }
@@ -41,7 +48,7 @@ final class MacScreen: ObservableObject {
         if let phoneID, !ids.contains(phoneID) { stop() }
     }
 
-    private func start(_ phone: String) {
+    private func start(_ phone: String, _ wishes: [String: Any]) {
         stop()
         guard control.isOn else { return answer(phone, ["on": false]) }
         guard CGPreflightScreenCaptureAccess() else {
@@ -58,10 +65,66 @@ final class MacScreen: ObservableObject {
         let mouse = CGEvent(source: nil)?.location ?? .zero
         display = all.first { CGDisplayBounds($0).contains(mouse) } ?? CGMainDisplayID()
         control.shownDisplay = display
-        let sender = ScreenSender(display: display)
+        // Phones from before this don't confirm pictures or draw the pointer themselves.
+        let drawsPointer = wishes["pointer"] as? Bool ?? false
+        let sender = ScreenSender(display: display, confirms: wishes["seen"] as? Bool ?? false, showsPointer: !drawsPointer)
         self.sender = sender
+        var m: [String: Any] = ["on": true, "allowed": true, "id": id, "displays": all.count]
+        if drawsPointer {
+            let place = fractions(mouse) ?? CGPoint(x: 0.5, y: 0.5)
+            m["x"] = place.x
+            m["y"] = place.y
+            sender.onOpen = { [weak self, weak sender] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let sender, self.sender === sender { self.watchPointer() } } }
+            }
+        }
         server?.expect(sender, id: id, from: phone)
-        answer(phone, ["on": true, "allowed": true, "id": id, "displays": all.count])
+        answer(phone, m)
+    }
+
+    // MARK: The pointer, which the phone draws itself so it follows the finger at once
+
+    private func watchPointer() {
+        watch?.invalidate()
+        watch = Timer.scheduledTimer(withTimeInterval: 1 / 20, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lookAtPointer() }
+        }
+    }
+
+    private func lookAtPointer() {
+        guard let sender, let p = CGEvent(source: nil)?.location else { return }
+        if control.isFromPhone(p) {
+            toldPlace = nil
+        } else if p != toldPlace, let f = fractions(p) {
+            toldPlace = p
+            sender.tell(LinkMessage(["t": "pointer", "x": f.x, "y": f.y]))
+        }
+        looks += 1
+        guard looks % 2 == 0, let c = NSCursor.currentSystem, let png = Self.picture(of: c), png != toldShape else { return }
+        toldShape = png
+        sender.tell(LinkMessage(["t": "pointer", "w": c.image.size.width, "h": c.image.size.height, "tipX": c.hotSpot.x, "tipY": c.hotSpot.y,
+                                 "of": CGDisplayBounds(display).width], payload: png))
+    }
+
+    /// Where on the shown display, the way the phone says it too (`to` in MacControl).
+    private func fractions(_ p: CGPoint) -> CGPoint? {
+        let d = CGDisplayBounds(display)
+        guard d.contains(p), d.width > 1, d.height > 1 else { return nil }
+        return CGPoint(x: min((p.x - d.minX) / (d.width - 1), 1), y: min((p.y - d.minY) / (d.height - 1), 1))
+    }
+
+    private static func picture(of cursor: NSCursor) -> Data? {
+        let size = cursor.image.size
+        guard size.width >= 1, size.height >= 1, size.width <= 256, size.height <= 256,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return nil }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        cursor.image.draw(in: CGRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap.representation(using: .png, properties: [:])
     }
 
     private func answer(_ phone: String, _ m: [String: Any]) {
@@ -71,6 +134,10 @@ final class MacScreen: ObservableObject {
     private func stop() {
         guard phoneID != nil else { return }
         phoneID = nil
+        watch?.invalidate()
+        watch = nil
+        toldPlace = nil
+        toldShape = nil
         server?.stopAwaiting(id)
         sender?.stop()
         sender = nil
@@ -120,6 +187,61 @@ private struct ScreenSteps: View {
     }
 }
 
+/// Decides how many pictures may be on their way to the phone, and how detailed they are. Whatever the network
+/// can't carry yet waits in line there, so every picture in that line is a delay. This keeps the line short.
+struct ScreenPace {
+    static let most = 14_000_000, least = 1_500_000, start = 8_000_000
+    /// One being shown, one on its way, one being made.
+    static let limit = 3
+
+    private(set) var rate = ScreenPace.start
+    /// Pictures that the phone hasn't confirmed, and when they left.
+    private var sent: [Int: TimeInterval] = [:]
+    private var next = 0
+    private var since: TimeInterval?
+    private var delays: [TimeInterval] = []
+    private var bytes = 0
+    /// What a picture takes at home when nothing is in its way.
+    private static let usual = 0.015
+    /// For the log.
+    private(set) var pictures = 0
+    private(set) var total: TimeInterval = 0
+    private(set) var slowest: TimeInterval = 0
+
+    mutating func sending(_ size: Int, at now: TimeInterval) -> Int {
+        next += 1
+        sent[next] = now
+        bytes += size
+        if since == nil { since = now }
+        return next
+    }
+
+    /// Forgets what's underway, for a new start.
+    mutating func startOver() { sent = [:]; since = nil; delays = []; bytes = 0 }
+
+    /// Returns false for one that doesn't count any more.
+    mutating func seen(_ n: Int, at now: TimeInterval) -> Bool {
+        guard let left = sent.removeValue(forKey: n) else { return false }
+        let delay = now - left
+        delays.append(delay)
+        pictures += 1
+        total += delay
+        slowest = max(slowest, delay)
+        guard let since, now - since >= 0.5, delays.count >= 5 else { return true }
+        let waiting = delays.reduce(0, +) / Double(delays.count) - min(Self.usual, delays.min()!)
+        let used = Double(bytes * 8) / (now - since)
+        if waiting > 0.03 {
+            rate = max(Self.least, rate * 7 / 10)
+        } else if waiting < 0.012, used > Double(rate) / 2 {
+            rate = min(Self.most, rate * 115 / 100)
+        }
+        self.since = now
+        delays = []
+        bytes = 0
+        return true
+    }
+}
+
 /// Captures a display, makes H.264 of it and sends that. Everything happens on its own queue.
 final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "dropdroid.screen", qos: .userInteractive)
@@ -131,24 +253,49 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
     private var config: Data?
     private var size = CGSize.zero
     private var stopped = false
-    /// Pictures that the network hasn't taken yet. With too many, new ones are skipped before they're encoded.
+    /// The phone says when it has a picture. Otherwise the best sign is that the network took it.
+    private let confirms: Bool
+    private let showsPointer: Bool
+    private var pace = ScreenPace()
+    private var rate = 0
+    /// Called on the sender's queue once the phone is connected.
+    var onOpen: (() -> Void)?
+    /// Pictures that haven't got there yet. With too many, new ones are skipped before they're encoded.
     private var underway = 0
     private var needsKey = true
     private var skipped: CVPixelBuffer?
+    /// The newest picture, and how often it may still be sent again. In a hurry it's made with little detail,
+    /// and when nothing moves after it, macOS gives no other.
+    private var last: CVPixelBuffer?
+    private var touchUps = 0
     /// Counts displays shown, so an answer about an earlier one is ignored.
     private var round = 0
 
-    init(display: CGDirectDisplayID) { self.display = display }
+    init(display: CGDirectDisplayID, confirms: Bool, showsPointer: Bool) {
+        self.display = display
+        self.confirms = confirms
+        self.showsPointer = showsPointer
+    }
 
     func opened(send: @escaping (LinkMessage, (() -> Void)?) -> Void, close: @escaping () -> Void) {
         queue.async {
             self.send = send
             self.hangUp = close
-            if self.stopped { close() } else { self.capture() }
+            if self.stopped { close() } else { self.capture(); self.onOpen?() }
         }
     }
 
-    func received(_ message: LinkMessage) {}
+    func received(_ message: LinkMessage) {
+        guard confirms, message.type == "seen", let n = (message.header["n"] as? NSNumber)?.intValue else { return }
+        queue.async {
+            guard self.pace.seen(n, at: ProcessInfo.processInfo.systemUptime) else { return }
+            self.adjust()
+            self.taken(self.round)
+        }
+    }
+
+    /// Something else for the phone, in between the pictures.
+    func tell(_ message: LinkMessage) { queue.async { self.send?(message, nil) } }
     func closed() { queue.async { self.end() } }
     func stop() { queue.async { self.end() } }
 
@@ -162,6 +309,10 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
     private func end() {
         guard !stopped else { return }
         stopped = true
+        if pace.pictures > 0 {
+            NSLog("Screen on the phone: %d pictures, %.0f ms on their way on average, %.0f ms at most, %d kbit/s at the end",
+                  pace.pictures, pace.total / Double(pace.pictures) * 1000, pace.slowest * 1000, rate / 1000)
+        }
         halt()
         hangUp?()
         send = nil
@@ -176,8 +327,16 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
         encoder = nil
         config = nil
         skipped = nil
+        last = nil
         needsKey = true
         underway = 0
+        pace.startOver()
+    }
+
+    private func adjust() {
+        guard let encoder, pace.rate != rate else { return }
+        rate = pace.rate
+        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: rate as CFNumber)
     }
 
     private func capture() {
@@ -207,7 +366,7 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
         c.height = height
         c.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        c.showsCursor = true
+        c.showsCursor = showsPointer
         c.queueDepth = 5
         guard makeEncoder(width, height) else { return end() }
         let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: []), configuration: c, delegate: self)
@@ -224,11 +383,13 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
                                        outputCallback: nil, refcon: nil, compressionSessionOut: &session) == noErr
         }
         guard make([kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary) || make(nil), let session else { return false }
+        rate = confirms ? pace.rate : ScreenPace.most
         for (key, value) in [
             (kVTCompressionPropertyKey_RealTime, true), (kVTCompressionPropertyKey_AllowFrameReordering, false),
             (kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel),
-            (kVTCompressionPropertyKey_AverageBitRate, 14_000_000), (kVTCompressionPropertyKey_ExpectedFrameRate, 60),
-            (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 10),
+            (kVTCompressionPropertyKey_AverageBitRate, rate), (kVTCompressionPropertyKey_ExpectedFrameRate, 60),
+            // Nothing gets lost on the way, so only the first picture has to stand on its own. Those are big, and hold up the rest.
+            (kVTCompressionPropertyKey_MaxKeyFrameInterval, 1_000_000), (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 86_400),
         ] as [(CFString, Any)] { VTSessionSetProperty(session, key: key, value: value as CFTypeRef) }
         encoder = session
         return true
@@ -240,7 +401,9 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, stream === self.stream, let picture = CMSampleBufferGetImageBuffer(sample) else { return }
-        if underway >= 3 { skipped = picture } else { encode(picture) }
+        last = picture
+        touchUps = 3
+        if underway >= ScreenPace.limit { skipped = picture } else { encode(picture) }
     }
 
     private func encode(_ picture: CVPixelBuffer) {
@@ -261,11 +424,17 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
         if status != noErr { taken(mine) }
     }
 
-    /// The network has room again. The last picture has to arrive, also when nothing moves after it.
+    /// There's room for another. The last picture has to arrive, also when nothing moves after it.
     private func taken(_ which: Int) {
         guard which == round else { return }
         underway -= 1
-        if let skipped { encode(skipped) }
+        if let skipped { return encode(skipped) }
+        guard underway == 0, touchUps > 0, let last else { return }
+        queue.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self, which == self.round, self.underway == 0, self.touchUps > 0, self.last === last else { return }
+            self.touchUps -= 1
+            self.encode(last)
+        }
     }
 
     private func deliver(_ sample: CMSampleBuffer, _ mine: Int) {
@@ -280,7 +449,12 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
             config = now
             send(LinkMessage(["t": "format", "w": Int(size.width), "h": Int(size.height)], payload: now), nil)
         }
-        send(LinkMessage(["t": "frame", "key": key], payload: VideoPacking.withStartCodes(data))) { [weak self] in
+        let picture = VideoPacking.withStartCodes(data)
+        if confirms {
+            let n = pace.sending(picture.count, at: ProcessInfo.processInfo.systemUptime)
+            return send(LinkMessage(["t": "frame", "key": key, "n": n], payload: picture), nil)
+        }
+        send(LinkMessage(["t": "frame", "key": key], payload: picture)) { [weak self] in
             self?.queue.async { self?.taken(mine) }
         }
     }
