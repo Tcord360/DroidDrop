@@ -172,9 +172,17 @@ def copy_word(word, watched=False):
         if watched: wait("the accessibility service", watcher_bound)
         time.sleep(1)
         shot("5-copy-" + word)
+        # It can have closed since, and then the tap would copy nothing. Reading the screen
+        # again would pause our service again, so this asks which app has the focus instead.
+        if not search_in_front(): continue
         adb("input", "tap", *map(str, center(button)))
         return
     fail("couldn't copy a word in Settings search")
+
+
+def search_in_front():
+    return any("mCurrentFocus" in line and "com.google.android.settings.intelligence" in line
+               for line in adb("dumpsys", "window").splitlines())
 
 
 def watcher_bound():

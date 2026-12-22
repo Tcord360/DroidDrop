@@ -5,9 +5,10 @@
 
 The control port answers GET with everything the phone said. POST /send sends the JSON in the body
 as a message, POST /file?<name> sends the body as a file, POST /drop loses the connection.
+The phone sees the folder <folder>-home as the Mac's files; POST /files with on, off or ask changes whether it may.
 Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer does.
 """
-import argparse, http.server, json, os, socket, sys, threading, time, urllib.parse, uuid
+import argparse, base64, hashlib, http.server, json, os, shutil, socket, sys, threading, time, urllib.parse, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_peer import Mac, b64, unb64, video
@@ -21,6 +22,8 @@ ABOUT = {"t": "mac", "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple 
          "screens": [{"name": "Built-in Retina Display", "builtin": True, "inches": 13.6, "width": 2560, "height": 1664},
                      {"name": "Studio Display", "builtin": False, "inches": 27, "width": 5120, "height": 2880}]}
 
+THUMBNAIL = base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwC5RRRXyB9YFFFFABRRRQAUUUUAf//Z")  # an orange square
+
 
 class LinkMac(Mac):
     def __init__(self, folder, port, control):
@@ -30,6 +33,9 @@ class LinkMac(Mac):
         self.control.server_close()
         mac = self
         self.waiting, self.seen = {}, 0
+        self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
+        shutil.rmtree(self.home, ignore_errors=True)
+        os.makedirs(self.home + "/Documents")
         threading.Thread(target=self._storage, args=(socket.create_server(("127.0.0.1", 8770)),), daemon=True).start()
 
         class Control(http.server.BaseHTTPRequestHandler):
@@ -41,6 +47,10 @@ class LinkMac(Mac):
                 path, _, query = self.path.partition("?")
                 if not mac.live: return self._reply({"ok": False})
                 if path == "/drop": mac.live.sock.shutdown(socket.SHUT_RDWR)
+                elif path == "/files":
+                    mac.may = body.decode()
+                    mac.live.send(dict(ABOUT, files=mac.may))
+                elif path == "/cut": mac.cut = True  # lose the connection halfway through the next file from the phone
                 elif path == "/send": mac.live.send(json.loads(body))
                 elif path == "/file":
                     fid = str(uuid.uuid4())
@@ -98,6 +108,61 @@ class LinkMac(Mac):
                     time.sleep(0.002)
                 w.send({"t": "frame", "key": key, "n": n}, p); time.sleep(1 / 30)
 
+    def _files(self, w):
+        """What MacFiles.swift does, as far as the phone can tell."""
+        def real(path):
+            if not path.startswith("home") or "/." in path: raise PermissionError("refused")
+            return self.home + path[4:]
+        def rev(p): s = os.stat(p); return f"{s.st_ino}-{s.st_size}-{s.st_mtime_ns}"
+        def item(path):
+            p = real(path)
+            if not os.path.exists(p): raise FileNotFoundError("gone")
+            i = {"name": os.path.basename(p), "path": path, "write": True, "modified": int(os.stat(p).st_mtime * 1000), "kind": "folder"}
+            if p.endswith(".app"): i["kind"] = "package"
+            elif os.path.isfile(p): i.update(kind="file", size=os.path.getsize(p), rev=rev(p))
+            return i
+        part = None
+        while True:
+            h, data = w.recv()
+            t, path = h["t"], h.get("path", "")
+            out, payload = {}, b""
+            if t != "write": self.messages.append(h)
+            try:
+                if self.may != "on": raise PermissionError(self.may)
+                if t == "roots": out["roots"] = [{"path": "home", "name": "anna", "write": True}, {"path": "disk-1", "name": "Backup", "write": False}]
+                elif t == "list": payload = json.dumps([item(f"{path}/{n}") for n in os.listdir(real(path))]).encode()
+                elif t == "stat": out["item"] = item(path)
+                elif t == "read":
+                    if h["rev"] != rev(real(path)): raise PermissionError("changed")
+                    with open(real(path), "rb") as f: f.seek(h["at"]); payload = f.read(h["n"])
+                elif t == "thumb": payload = THUMBNAIL
+                elif t == "write-begin": part = b""
+                elif t == "write":
+                    part += data
+                    if self.cut:
+                        self.cut = False
+                        print("cut off after", len(part), flush=True)
+                        self.live.sock.shutdown(socket.SHUT_RDWR)
+                        return w.sock.close()
+                elif t == "write-end":
+                    assert (len(part), hashlib.sha256(part).hexdigest()) == (h["size"], h["sha"]), "damaged"
+                    out["conflict"] = False
+                    if "name" in h: path += "/" + h["name"]
+                    elif os.path.exists(real(path)) and rev(real(path)) != h.get("rev"):
+                        root, ext = os.path.splitext(path)
+                        path, out["conflict"] = root + " (from phone)" + ext, True
+                    with open(self.home + ".part", "wb") as f: f.write(part)
+                    os.replace(self.home + ".part", real(path))
+                    out["item"] = item(path)
+                elif t == "mkdir": os.mkdir(real(path + "/" + h["name"])); out["item"] = item(path + "/" + h["name"])
+                elif t == "move":
+                    to = h.get("to", os.path.dirname(path)) + "/" + h.get("name", os.path.basename(path))
+                    os.rename(real(path), real(to)); out["item"] = item(to)
+                elif t == "trash": item(path); os.rename(real(path), self.home + ".trash")
+                w.send(dict(out, t="ok"), payload)
+            except (PermissionError, FileNotFoundError) as e:
+                w.send({"t": "error", "code": e.args[0] if len(e.args) == 1 else "gone", "error": f"Test Mac says {e}"})
+
     def _tunnel(self, w, client):
         def to_phone():
             try:
@@ -121,6 +186,7 @@ class LinkMac(Mac):
         assert ready["t"] == "ready"
         if ready.get("tunnel") == "phone-screen": return self._show_screen(w)
         if ready.get("tunnel") == "mac-screen": return self._send_screen(w)
+        if ready.get("tunnel") == "files": return self._files(w)
         if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
         print("phone connected", flush=True)
@@ -128,7 +194,7 @@ class LinkMac(Mac):
             h, p = w.recv()
             t = h["t"]
             if t == "ping": w.send({"t": "pong"}); continue
-            if t == "mac-ask": w.send(ABOUT); continue
+            if t == "mac-ask": w.send(dict(ABOUT, files=self.may)); continue
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
             elif t == "file-data": incoming[h["id"]][1].extend(p); continue
             elif t == "file-end":

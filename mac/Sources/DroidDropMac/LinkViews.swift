@@ -156,6 +156,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText("Files go over your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
         }
+        FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
         Section("Connected phones") {
             if link.phones.isEmpty {
@@ -183,6 +184,22 @@ struct LinkSettings: View {
                 Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
             }
             .font(.callout)
+        }
+    }
+}
+
+/// This Mac's files on the phone.
+private struct FilesSettings: View {
+    @ObservedObject var files: MacFiles
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $files.isOn) {
+                Text("Let the phone open this Mac's files")
+                Text("On the phone, open the Mac tab and tap Your Mac's files. They're also in Android's Files app.")
+            }
+        } footer: {
+            FooterText("Your home folder, iCloud Drive and other disks, without hidden files and the Library folder. What you delete from the phone goes to the Trash.")
         }
     }
 }
@@ -234,6 +251,7 @@ private extension LinkSettings {
 final class LinkPanels {
     private var code: NSPanel?
     private var drop: NSPanel?
+    private var files: NSPanel?
 
     func showCode(_ request: LinkRequest, answer: @escaping (Bool) -> Void) {
         closeCode()
@@ -244,6 +262,13 @@ final class LinkPanels {
     }
 
     func closeCode() { code?.close(); code = nil }
+
+    func askFiles(phone: LinkedPhone, answer: @escaping (Bool) -> Void) {
+        closeFiles()
+        files = show(FilesQuestion(phone: phone, answer: answer), title: "Files on Your Phone", closable: false)
+    }
+
+    func closeFiles() { files?.close(); files = nil }
 
     func showDrop(phone: LinkedPhone, link: LinkModel) {
         drop?.close()
@@ -284,6 +309,27 @@ struct CodeView: View {
         }
         .padding(22)
         .frame(width: 340)
+    }
+}
+
+/// The first time a phone opens this Mac's files.
+struct FilesQuestion: View {
+    let phone: LinkedPhone
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Let \(phone.name) open this Mac's files?").font(.headline)
+            Text("The phone can then open, change and download files in your home folder, iCloud Drive and on other disks. macOS may ask about some folders too. You can turn it off in Settings › Phone.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Don't Allow") { answer(false) }.keyboardShortcut(.cancelAction)
+                Button("Allow") { answer(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
     }
 }
 

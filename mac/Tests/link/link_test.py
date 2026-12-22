@@ -3,7 +3,7 @@
 
     link_test.py <test program> <empty folder>
 """
-import json, os, re, shutil, stat, subprocess, sys, time, uuid
+import glob, hashlib, json, os, re, shutil, stat, subprocess, sys, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -312,6 +312,122 @@ try:
         if lag > 0.4: fail(f"on slow Wi-Fi the picture runs {lag:.2f} s behind")
         print(f"ok  this Mac's screen goes to the phone, {len(p)} bytes for the first picture")
 
+    # ---- This Mac's files on the phone ----
+    HOME = os.path.join(os.path.expanduser("~"), f"DroidDrop test {uuid.uuid4().hex[:8]}")
+    base = "home/" + os.path.basename(HOME)
+    os.makedirs(os.path.join(HOME, "Sub"))
+    def put(name, data):
+        with open(os.path.join(HOME, name), "wb") as f: f.write(data)
+    def disk(name): return open(os.path.join(HOME, name), "rb").read()
+    put("a.txt", b"first"); put(".secret", b"no"); put("Sub/pic.png", b"no picture")
+    os.makedirs(os.path.join(HOME, "Some.app/Contents")); put("Some.app/Contents/x", b"x")
+    os.symlink("/etc", os.path.join(HOME, "etc")); os.symlink(os.path.join(HOME, "Sub"), os.path.join(HOME, "link"))
+    os.symlink(os.path.expanduser("~/Library"), os.path.join(HOME, "lib"))
+
+    def ask(t, payload=b"", on=None, **m):
+        c = on or f
+        c.send(dict(m, t=t), payload)
+        return c.recv()
+    def refused(code, *a, **m):
+        h = ask(*a, **m)[0]
+        if h["t"] != "error" or h["code"] != code: fail(f"{a} {m} should be refused as {code}: {h}")
+    def fine(*a, **m):
+        h, p = ask(*a, **m)
+        if h["t"] != "ok": fail(f"{a} {m}: {h}")
+        return h, p
+    def upload(data, **m):
+        """Sends a file the way the phone does. `sha` and `size` can be made wrong."""
+        fine("write-begin", **{k: v for k, v in m.items() if k in ("path", "name")})
+        for i in range(0, len(data), 500_000): fine("write", data[i:i + 500_000])
+        return ask("write-end", **{"size": len(data), "sha": hashlib.sha256(data).hexdigest(), **m})[0]
+
+    f = phone.connect(tunnel="files")
+    refused("ask", "roots")
+    w.send({"t": "files-ask"}); time.sleep(1)
+    refused("ask", "roots")
+    tell("files on")
+    if expect(w, "mac")[0]["files"] != "on": fail("the phone should hear that it's allowed")
+    roots = fine("roots")[0]["roots"]
+    print("    ", roots)
+    if roots[0]["path"] != "home" or not roots[0]["write"]: fail(f"no home folder: {roots}")
+    print("ok  the phone gets no files until someone at the Mac allows it")
+
+    items = {i["name"]: i for i in json.loads(fine("list", path=base)[1])}
+    if {k: v["kind"] for k, v in items.items()} != {"a.txt": "file", "Sub": "folder", "Some.app": "package", "link": "folder"}: fail(f"wrong list: {items}")
+    if "Library" in [i["name"] for i in json.loads(fine("list", path="home")[1])]: fail("the Library folder is in the list")
+    for path in ("home/Library", "home/library/Preferences", "home/../..", base + "/.secret", base + "/etc/hosts", base + "/lib", base + "/lib/Preferences",
+                 base + "/Some.app/Contents"):
+        refused("refused", "list", path=path); refused("refused", "stat", path=path); refused("refused", "trash", path=path)
+    refused("refused", "list", path=base + "/Some.app")
+    refused("refused", "trash", path="home"); refused("refused", "move", path="home", name="other")
+    refused("gone", "stat", path=base + "/nothing"); refused("gone", "stat", path="disk-made-up/x")
+    for name in (".zshrc", "../x", "a/b", ""): refused("name", "mkdir", path=base, name=name)
+    refused("name", "write-begin", path=base, name="../../x")
+    print("ok  hidden files, the Library folder, the inside of apps and links to elsewhere stay out of reach")
+
+    big = os.urandom(3_000_001); put("big.bin", big)
+    rev = fine("stat", path=base + "/big.bin")[0]["item"]["rev"]
+    got = b"".join(fine("read", path=base + "/big.bin", at=i, n=512 * 1024, rev=rev)[1] for i in range(0, len(big), 512 * 1024))
+    if got != big: fail("the file differs")
+    if fine("read", path=base + "/big.bin", at=2_999_999, n=100, rev=rev)[1] != big[-2:]: fail("the end of the file")
+    if fine("read", path=base + "/link/pic.png", at=0, n=100)[1] != b"no picture": fail("through a link")
+    put("big.bin", b"changed")
+    refused("changed", "read", path=base + "/big.bin", at=0, n=100, rev=rev)
+    print("ok  reads files, and notices when one changes halfway")
+
+    os.chmod(os.path.join(HOME, "a.txt"), 0o600)
+    rev = items["a.txt"]["rev"] if fine("stat", path=base + "/a.txt")[0]["item"]["rev"] == items["a.txt"]["rev"] else fail("another revision without a change")
+    # Interrupted, incomplete and damaged: the original stays as it was, and nothing is left behind.
+    before = sorted(os.listdir(HOME))
+    fine("write-begin", path=base + "/a.txt"); fine("write", b"half of")
+    f.sock.close(); time.sleep(1)
+    if disk("a.txt") != b"first" or sorted(os.listdir(HOME)) != before: fail(f"an interrupted edit left {os.listdir(HOME)}, {disk('a.txt')}")
+    f = phone.connect(tunnel="files")
+    for wrong in ({"size": 99}, {"sha": "0" * 64}):
+        if upload(b"wrong", path=base + "/a.txt", rev=rev, **wrong).get("code") != "incomplete": fail(f"accepted a damaged file: {wrong}")
+    if disk("a.txt") != b"first" or sorted(os.listdir(HOME)) != before: fail("a damaged edit changed something")
+    print("ok  an interrupted or damaged edit leaves the original alone")
+
+    new = os.urandom(1_200_000)
+    path = os.path.join(HOME, "a.txt")
+    h = upload(new, path=base + "/a.txt", rev=rev)
+    if h["t"] != "ok" or h["conflict"] or disk("a.txt") != new: fail(f"the edit wasn't saved: {h}")
+    if stat.S_IMODE(os.stat(os.path.join(HOME, "a.txt")).st_mode) != 0o600: fail("the edit changed who can read the file")
+    tell("versions " + path)
+    wait("the versions", lambda: "VERSIONS" in output())
+    if [l for l in output().splitlines() if l.startswith("VERSIONS")][-1] != 'VERSIONS ["first"]': fail("the version before the edit is gone: " + output().splitlines()[-1])
+    if upload(new, path=base + "/a.txt", rev=rev)["conflict"] or os.path.exists(os.path.join(HOME, "a (from phone).txt")): fail("the same edit twice")
+    if upload(b"again", path=base + "/a.txt", rev=h["item"]["rev"])["conflict"] or disk("a.txt") != b"again": fail("a second edit")
+    h = upload(b"old", path=base + "/a.txt", rev=rev)
+    if not h["conflict"] or h["item"]["name"] != "a (from phone).txt" or disk("a.txt") != b"again" or disk("a (from phone).txt") != b"old": fail(f"both should be kept: {h}")
+    if upload(b"1", path=base + "/Sub", name="New.txt")["item"]["name"] != "New.txt": fail("a new file")
+    if upload(b"1", path=base + "/Sub", name="New.txt")["item"]["name"] != "New.txt": fail("the same new file twice")
+    if upload(b"2", path=base + "/Sub", name="New.txt")["item"]["path"] != base + "/Sub/New (2).txt": fail("a second new file")
+    if disk("Sub/New.txt") + disk("Sub/New (2).txt") != b"12": fail("the new files differ")
+    print("ok  edits replace the original in one step, and never what someone else changed meanwhile")
+
+    if fine("mkdir", path=base, name="Map é")[0]["item"]["kind"] != "folder": fail("a new folder")
+    fine("move", path=base + "/Sub/New.txt", to=base + "/Map é", name="Moved.txt")
+    fine("move", path=base + "/Map é/Moved.txt", name="moved.txt")
+    if os.listdir(os.path.join(HOME, "Map é")) != ["moved.txt"]: fail("moving and renaming")
+    refused("exists", "move", path=base + "/a.txt", name="big.bin")
+    subprocess.run(["sips", "-s", "format", "png", "/System/Library/CoreServices/DefaultDesktop.heic", "--resampleWidth", "600", "--out", os.path.join(HOME, "p.png")],
+                   capture_output=True)
+    if os.path.exists(os.path.join(HOME, "p.png")):
+        if fine("thumb", path=base + "/p.png", px=128)[1][:3] != b"\xff\xd8\xff": fail("no thumbnail")
+    fine("trash", path=base + "/big.bin")
+    if os.path.exists(os.path.join(HOME, "big.bin")): fail("it's still there")
+    trashed = [t for t in glob.glob(os.path.expanduser("~/.Trash/big*.bin")) if open(t, "rb").read() == b"changed"]
+    for t in trashed: os.remove(t)
+    print("ok  new folders, moving, renaming, thumbnails, and the Trash", "" if trashed else "(this test can't look inside the Trash)")
+
+    tell("files off")
+    if expect(w, "mac")[0]["files"] != "off": fail("the phone should hear that it's off")
+    try: f.recv(); fail("the connection stayed open after turning it off")
+    except (ConnectionError, OSError): pass
+    f = phone.connect(tunnel="files"); refused("off", "list", path="home")
+    print("ok  turning it off closes everything at once")
+
     tell("forget")
     try:
         while True: w.recv()
@@ -321,5 +437,6 @@ try:
     print("ALL PASSED")
 finally:
     mac.kill()
+    if "HOME" in globals(): shutil.rmtree(HOME, ignore_errors=True)
     for f in os.listdir(DOWNLOADS):
         if f.startswith(name[:-4]): os.remove(os.path.join(DOWNLOADS, f))

@@ -58,6 +58,8 @@ final class LinkServer: @unchecked Sendable {
     var onTransfer: ((LinkTransfer) -> Void)?
     /// A complete file from a phone, still in the temporary folder. Answer with `confirmFile`.
     var onFile: ((LinkTransfer, URL) -> Void)?
+    /// Connections the phone opens without being asked, by name. Called on the server's queue.
+    var onStream: ((_ name: String) -> LinkStream?)?
 
     private let queue = DispatchQueue(label: "dropdroid.link")
     private let macID: String
@@ -243,11 +245,12 @@ final class LinkServer: @unchecked Sendable {
 
     /// The phone called back: from now on this connection only carries bytes between macOS and the phone.
     private func beginTunnel(_ id: String, from phone: LinkedPhone, _ link: Link) {
-        if let a = awaited[id], a.phoneID == phone.id {
-            awaited[id] = nil
-            link.stage = .stream(phone, a.stream)
+        let expected = awaited[id].flatMap { $0.phoneID == phone.id ? $0.stream : nil }
+        if let stream = expected ?? onStream?(id) {
+            if expected != nil { awaited[id] = nil }
+            link.stage = .stream(phone, stream)
             link.deadline = .distantFuture
-            a.stream.opened(send: { [weak self, weak link] message, then in
+            stream.opened(send: { [weak self, weak link] message, then in
                 self?.queue.async {
                     guard let self, let link, self.links[link.id] != nil else { return }
                     self.send(message, over: link, then: then)
