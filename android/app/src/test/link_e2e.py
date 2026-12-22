@@ -209,9 +209,9 @@ def apps():
     print("ok  so does the phone")
 
 
-def linked_note(tag, action):
+def linked_note(tag, page):
     """Posts a notification that opens a page of Android's settings, and gives its key."""
-    adb(f"cmd notification post -t {tag} -c activity -a {action} {tag} open-me")
+    adb(f"cmd notification post -t {tag} -c activity 'com.android.settings/.Settings${page}SettingsActivity' {tag} open-me")
     return wait("a notification to click on", lambda: said("note", title=tag))[-1]["key"]
 
 
@@ -438,7 +438,7 @@ def controlled():
     if "com.android.settings" in adb("dumpsys activity activities | grep -i topResumedActivity"): fail("Home did nothing")
     print("ok  scrolling and Home")
 
-    key = linked_note("Date", "android.settings.DATE_SETTINGS")
+    key = linked_note("Date", "DateTime")
     begin(); tell(t="note-open", key=key, pkg="com.android.shell")
     wait("the notification to open", lambda: "DateTime" in in_front())
     begin(); tell(t="note-open", key="gone", pkg="com.android.settings"); time.sleep(3)
@@ -515,7 +515,7 @@ def mac_screen():
 def phone_screen():
     """This screen on the Mac. Android's own question is answered like a person would."""
     adb("input keyevent KEYCODE_HOME")
-    key = linked_note("Display", "android.settings.DISPLAY_SETTINGS")
+    key = linked_note("Display", "Display")
     tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.shell")
     time.sleep(2)
     adb("cmd statusbar expand-notifications")
