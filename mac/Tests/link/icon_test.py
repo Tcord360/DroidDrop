@@ -132,10 +132,17 @@ try:
     wait("the website again", lambda: output().count("OPEN any") > before)
     print("ok  a click also works when the small app isn't running")
 
-    note(6, "Closed here")
-    wait("it to be posted", lambda: not waiting())
-    time.sleep(1.5); mouse(*MIDDLE, click=False); mouse(*CLOSE)
-    if expect(w, "note-dismiss")[0]["key"] != f"0|{PKG}|6|null|10123": fail("closed another one on the phone")
+    # A banner stays for only five seconds. On a slow Mac it can be gone before the pointer is there, so there are more tries.
+    w.sock.settimeout(8)
+    for n in range(6, 12):
+        note(n, f"Close {n}")
+        wait("it to be posted", lambda: not waiting())
+        mouse(*MIDDLE, click=False); mouse(*CLOSE)
+        try: key_closed = expect(w, "note-dismiss")[0]["key"]
+        except TimeoutError: continue
+        if key_closed != f"0|{PKG}|{n}|null|10123": fail(f"closed another one on the phone: {key_closed}")
+        break
+    else: fail("closing one here doesn't reach the phone")
     print("ok  closing one here clears it on the phone")
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")

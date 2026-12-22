@@ -226,7 +226,7 @@ struct ConnectGmailView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Connect Gmail").font(.headline)
             Text("Gmail doesn't tell other apps which email a notification is about. With an app password, this Mac can look it up in your Gmail and open that email.")
-            Text("An app password gives access to all your mail. It's kept in this Mac's keychain, goes only to Google, and is used only when you click a Gmail notification. You can take it back at Google at any time.")
+            Text("An app password gives access to all your mail. It's kept in this Mac's keychain, goes only to Google, and is only used to find the email you click. You can take it back at Google at any time.")
                 .foregroundStyle(.secondary)
             Link("Make an app password at Google…", destination: URL(string: "https://myaccount.google.com/apppasswords")!)
             Text("Google only offers this with 2-Step Verification on, and usually not for work or school accounts.")
