@@ -90,12 +90,17 @@ class AppE2ETest {
 
     private fun pairByIp() {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Enter IP address").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Enter IP address").performClick()
-        compose.onNodeWithText("Mac IP (shown in the Mac app)").performTextInput(mac)
-        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Enter IP address").performScrollTo().performClick()
+        compose.onNodeWithText("Mac IP (shown in the Mac app)").performScrollTo().performTextInput(mac)
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
         compose.onNodeWithText("Pairing code").performTextInput("123456")
         screenshot("02-pair-dialog")
         compose.onNodeWithText("Pair").performClick()
+    }
+
+    /** While a sync runs, Stop takes the place of this button, so it can go between looking and tapping. */
+    private fun tapSyncNow() = compose.waitUntil(60_000) {
+        runCatching { compose.onNodeWithText("Sync now").performScrollTo().performClick() }.isSuccess
     }
 
     @Test fun test1_pairAndSync() {
@@ -103,12 +108,12 @@ class AppE2ETest {
         screenshot("01-first-launch")
         val before = stats().getInt("uploads") // counted first: pairing already starts a sync by itself
         pairByIp()
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Sync now").performClick()
         waitFor("8 photos to reach the Mac") { stats().getInt("uploads") - before >= 8 }
         compose.waitUntil(30_000) { compose.onAllNodesWithText("Sent", substring = true).fetchSemanticsNodes().isNotEmpty() }
         screenshot("03-synced")
         assertEquals("the phone should tell the Mac it's done", true, stats().getInt("done") >= 1)
+        tapSyncNow()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun test2_reinstallRestoreSendsNothingTwice() {
@@ -121,8 +126,7 @@ class AppE2ETest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Restore from the Mac?").fetchSemanticsNodes().isNotEmpty() }
         screenshot("04-restore")
         compose.onAllNodesWithText("Paired", substring = true)[0].performClick()
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Sync now").performClick()
+        tapSyncNow()
         compose.waitUntil(60_000) { compose.onAllNodesWithText("Up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("no photo may be sent twice", before.getInt("uploads"), stats().getInt("uploads"))
         screenshot("05-up-to-date")
@@ -131,8 +135,7 @@ class AppE2ETest {
     @Test fun test3_stopReallyStops() {
         addPhotos("B", 40) // the mock waits per upload, so this takes a while
         val before = stats().getInt("uploads")
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Sync now").performClick()
+        tapSyncNow()
         waitFor("the first upload") { stats().getInt("uploads") > before }
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isNotEmpty() }
         screenshot("06-syncing")
@@ -146,7 +149,7 @@ class AppE2ETest {
     }
 
     @Test fun test4_newPhotoIsSentRightAway() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(60_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Send new photos right away").performScrollTo().performClick()
         compose.onNodeWithText("2 seconds").performScrollTo().performClick()
@@ -179,7 +182,7 @@ class AppE2ETest {
     }
 
     @Test fun test5_burstSendsBestShotAndShareSendsMore() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
         val names = listOf("20261221_091500_001.jpg", "20261221_091500_002.jpg", "20261221_091500_003_COVER.jpg",
                            "20261221_091500_004.jpg", "20261221_091500_005.jpg")
         val uris = addNamed(names)
@@ -201,7 +204,7 @@ class AppE2ETest {
     }
 
     @Test fun test6_allShotsWithBurstAlbums() {
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Best shot only").performScrollTo().performClick()
         compose.onNodeWithText("All shots, album per burst").performClick()
         screenshot("11-burst-mode")

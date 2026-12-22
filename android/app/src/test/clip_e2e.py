@@ -98,6 +98,7 @@ def sent(text): return any(c["text"] == text for c in mac()["clips"])
 # ---- Pair ----
 adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 adb("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+tap("Mac")
 tap("Set up clipboard sync", scroll=True)
 time.sleep(7)  # the search ends without a Mac: Bonjour doesn't reach out of the emulator
 for _ in range(3): adb("input", "swipe", "500", "1600", "500", "700", "300")

@@ -10,51 +10,31 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.photosync.android.Discovery
 import com.photosync.android.MacClient
 import com.photosync.android.Prefs
+import com.photosync.android.R
 import com.photosync.android.UnauthorizedException
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.PairedMac
 import com.photosync.android.clip.RefusedException
+import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CompletableFuture
 
-/** The "Phone and Mac" part of the app's screen. Only shown once the phone is paired for photos. */
+/** The "Phone and Mac" part of the app's screen. Only shown once the phone is paired for photos. [resumed] changes when the app comes back to the front. */
 @Composable
-fun LinkCard(photos: Prefs) {
+fun LinkCard(photos: Prefs, resumed: Int) {
     val context = LocalContext.current
     val prefs = remember { LinkPrefs(context) }
     var paired by remember { mutableStateOf(prefs.isPaired) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Phone and Mac", style = MaterialTheme.typography.titleMedium)
-            if (paired) Connected(prefs, onForget = { LinkService.forget(context); paired = false })
-            else SetUp(photos, prefs, onPaired = { LinkService.startIfOn(context); paired = true })
-        }
-    }
+    if (paired) key(resumed) { Connected(prefs, onForget = { LinkService.forget(context); paired = false }) }
+    else SetUp(photos, prefs, onPaired = { LinkService.startIfOn(context); paired = true })
 }
-
-@Composable
-private fun Small(text: String, error: Boolean = false) = Text(
-    text, style = MaterialTheme.typography.bodySmall,
-    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-)
-
-@Composable
-private fun Option(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) =
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(title); Small(detail) }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = on, onCheckedChange = onChange)
-    }
 
 @Composable
 private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
@@ -62,34 +42,38 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     val state by LinkService.state.collectAsState()
     var on by remember { mutableStateOf(prefs.enabled) }
     var notes by remember { mutableStateOf(prefs.sendNotifications) }
-    val allowed = PhoneNotifications.isAllowed(context) // the screen redraws when you come back from Settings
+    val allowed = PhoneNotifications.isAllowed(context)
     var explain by remember { mutableStateOf(false) }
+    var disconnect by remember { mutableStateOf(false) }
 
-    Option(prefs.macName, when {
-        !on -> "Off"
-        state.connected -> "Connected"
-        else -> "Looking for your Mac…"
-    }, on) {
-        on = it; prefs.enabled = it
-        if (it) LinkService.startIfOn(context) else LinkService.stop(context)
+    Group {
+        SwitchItem(R.drawable.sym_laptop_mac, prefs.macName, when {
+            !on -> "Off"
+            state.connected -> "Connected"
+            else -> "Looking for your Mac…"
+        }, on) {
+            on = it; prefs.enabled = it
+            if (it) LinkService.startIfOn(context) else LinkService.stop(context)
+        }
+        if (state.problem != null || state.event != null) Block {
+            state.problem?.let { Detail(it, error = true) }
+            state.event?.let { Detail(it) }
+        }
     }
-    state.problem?.let { Small(it, error = true) }
-    state.event?.let { Small(it) }
-
-    HorizontalDivider()
-    if (allowed) Option("Notifications on your Mac", "Close them or reply from the Mac.", notes) { notes = it; prefs.sendNotifications = it }
-    else {
-        Text("Notifications on your Mac")
-        Small("See this phone's notifications on your Mac, close them there, and reply to messages. Android asks you to allow this first.")
-        Button(onClick = { explain = true }) { Text("Allow notifications") }
+    Group("Phone and Mac") {
+        SwitchItem(R.drawable.sym_notifications, "Notifications on your Mac",
+            if (allowed) "Close them or reply from the Mac" else "Allow access to see and answer them there",
+            allowed && notes) {
+            if (allowed) { notes = it; prefs.sendNotifications = it } else explain = true
+        }
+        StorageOption(prefs)
+        Item(R.drawable.sym_download, "Files", "Share a file and choose Mac Downloads. Files from your Mac arrive in Download, in the DropDroid folder.")
+        Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DropDroid on your Mac and it rings, even on silent")
+        Item(R.drawable.sym_link_off, "Disconnect Phone and Mac", onClick = { disconnect = true })
     }
-    StorageOption(prefs)
-    Text("Files")
-    Small("Share any file and choose \"Mac Downloads\". Files from your Mac arrive in Download, in the DropDroid folder.")
-    Text("Find this phone")
-    Small("Click the bell in DropDroid on your Mac, and this phone rings, even on silent.")
-    TextButton(onClick = onForget) { Text("Disconnect Phone and Mac") }
 
+    if (disconnect) ConfirmDialog("Disconnect Phone and Mac?", "Notifications, files, storage and finding this phone stop. Photos keep syncing.",
+        "Disconnect", onDismiss = { disconnect = false }, onConfirm = onForget)
     if (explain) AlertDialog(
         onDismissRequest = { explain = false },
         title = { Text("Allow notifications") },
@@ -99,7 +83,9 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
                 Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
             }
         },
-        confirmButton = { TextButton(onClick = { explain = false; openListenerSettings(context) }) { Text("Open settings") } },
+        confirmButton = {
+            TextButton(onClick = { explain = false; notes = true; prefs.sendNotifications = true; openListenerSettings(context) }) { Text("Open settings") }
+        },
         dismissButton = {
             TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
@@ -115,13 +101,14 @@ private fun StorageOption(prefs: LinkPrefs) {
     var allowed by remember { mutableStateOf(PhoneStorage.isAllowed(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = PhoneStorage.isAllowed(context) }
     LaunchedEffect(on, allowed) { LinkService.storageChanged() }
-    if (allowed) Option("Storage on your Mac", "Open this phone's files in Finder.", on) { on = it; prefs.shareStorage = it }
-    else {
-        Text("Storage on your Mac")
-        Small("Open this phone's files in Finder, over Wi-Fi. Only your own Mac can, and it's encrypted. Android asks you to allow access to all files first.")
-        Button(onClick = {
+    SwitchItem(R.drawable.sym_folder_open, "Storage on your Mac",
+        if (allowed) "Open this phone's files in Finder" else "Allow file access to open this phone's files in Finder",
+        allowed && on) {
+        if (allowed) { on = it; prefs.shareStorage = it }
+        else {
+            on = true; prefs.shareStorage = true
             if (Build.VERSION.SDK_INT >= 30) context.startActivity(PhoneStorage.settings(context)) else ask.launch(PhoneStorage.OLD_PERMISSIONS)
-        }) { Text("Allow file access") }
+        }
     }
 }
 
@@ -155,13 +142,13 @@ private fun SetUp(photos: Prefs, prefs: LinkPrefs, onPaired: () -> Unit) {
         }
         return ClipLink.pair(photos.host!!, port, prefs.phoneId, prefs.phoneName) { code, name ->
             val answer = CompletableFuture<Boolean>()
-            scope.launch { answered = false; question = Triple(code, name, answer) }
+            // If this screen is gone, nobody can answer.
+            if (scope.launch { answered = false; question = Triple(code, name, answer) }.isCancelled) answer.complete(false)
             answer.get()
         } to port
     }
 
-    Small("Get this phone's notifications on your Mac, send files both ways, and ring this phone when you can't find it.")
-    Button(enabled = !busy, onClick = {
+    fun connect() {
         busy = true; error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { pair() } }
@@ -177,21 +164,22 @@ private fun SetUp(photos: Prefs, prefs: LinkPrefs, onPaired: () -> Unit) {
                 }
             }
         }
-    }) { Text(if (busy) "Connecting…" else "Connect") }
-    error?.let { Small(it, error = true) }
+    }
+
+    Group {
+        Block {
+            Text("Phone and Mac", style = MaterialTheme.typography.titleLarge)
+            Detail("Notifications on your Mac, files both ways, and a ring when you can't find this phone.")
+            error?.let { Detail(it, error = true) }
+            BigButton(if (busy) "Connecting…" else "Connect", enabled = !busy, onClick = ::connect)
+        }
+    }
 
     question?.let { (code, name, answer) ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Does $name show this code?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${code.take(3)} ${code.drop(3)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    if (answered) Text("Now click Yes, Same Code on your Mac.")
-                }
-            },
-            confirmButton = { TextButton(enabled = !answered, onClick = { answered = true; answer.complete(true) }) { Text("Yes, same code") } },
-            dismissButton = { TextButton(enabled = !answered, onClick = { answer.complete(false) }) { Text("No") } },
-        )
+        DisposableEffect(answer) { onDispose { answer.complete(false) } } // does nothing once it's answered
+        CodeDialog(name, code, if (answered) "Now click Yes, Same Code on your Mac." else null) { yes ->
+            if (yes) answered = true
+            answer.complete(yes)
+        }
     }
 }

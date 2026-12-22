@@ -4,82 +4,66 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.photosync.android.FoundMac
+import com.photosync.android.R
+import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CompletableFuture
 
-/** The Clipboard sync part of the app's screen. */
+/** The Clipboard sync part of the app's screen. [resumed] changes when the app comes back to the front. */
 @Composable
-fun ClipCard() {
+fun ClipCard(resumed: Int) {
     val context = LocalContext.current
     val prefs = remember { ClipPrefs(context) }
     var paired by remember { mutableStateOf(prefs.isPaired) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Clipboard sync", style = MaterialTheme.typography.titleMedium)
-            if (paired) Connected(prefs, onForget = { ClipSyncService.stop(context); prefs.forgetMac(); paired = false })
-            else SetUp(prefs, onPaired = { ClipSyncService.startIfOn(context); paired = true })
-        }
+    Group("Clipboard") {
+        if (paired) key(resumed) { Connected(prefs, onForget = { ClipSyncService.stop(context); prefs.forgetMac(); paired = false }) }
+        else SetUp(prefs, onPaired = { ClipSyncService.startIfOn(context); paired = true })
     }
 }
-
-@Composable
-private fun Small(text: String, error: Boolean = false) = Text(
-    text, style = MaterialTheme.typography.bodySmall,
-    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-)
 
 @Composable
 private fun Connected(prefs: ClipPrefs, onForget: () -> Unit) {
     val context = LocalContext.current
     val state by ClipSyncService.state.collectAsState()
     var on by remember { mutableStateOf(prefs.enabled) }
-    val automatic = CopyWatcherService.isOn(context) // the screen redraws when you come back from Settings
+    val automatic = CopyWatcherService.isOn(context)
     var explain by remember { mutableStateOf(false) }
+    var disconnect by remember { mutableStateOf(false) }
+    fun openAccessibility() = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(prefs.macName)
-            Small(when {
-                !on -> "Off"
-                state.connected -> "Connected"
-                else -> "Looking for your Mac…"
-            })
-        }
-        Switch(checked = on, onCheckedChange = {
-            on = it; prefs.enabled = it
-            if (it) ClipSyncService.startIfOn(context) else ClipSyncService.stop(context)
-        })
+    SwitchItem(R.drawable.sym_content_paste, "Clipboard sync", when {
+        !on -> "Off"
+        state.connected -> "Connected to ${prefs.macName}"
+        else -> "Looking for ${prefs.macName}…"
+    }, on) {
+        on = it; prefs.enabled = it
+        if (it) ClipSyncService.startIfOn(context) else ClipSyncService.stop(context)
     }
-    state.problem?.let { Small(it, error = true) }
-    state.event?.let { Small(it) }
-
-    HorizontalDivider()
-    Text("Mac to phone")
-    Small("What you copy on your Mac is ready to paste here.")
-    Text("Phone to Mac")
-    if (automatic) Small("What you copy here goes to your Mac by itself.")
-    else {
-        Small("Android doesn't let apps see what you copy in the background. Turn on DropDroid under Accessibility and it goes by itself. " +
-            "Without that, use \"Send to Mac\" in the menu of selected text, or the \"Send clipboard\" tile in Quick Settings.")
-        Button(onClick = { explain = true }) { Text("Send automatically") }
+    if (state.problem != null || state.event != null) Block {
+        state.problem?.let { Detail(it, error = true) }
+        state.event?.let { Detail(it) }
     }
-    TextButton(onClick = onForget) { Text("Disconnect from this Mac") }
+    SwitchItem(R.drawable.sym_bolt, "Send what I copy",
+        if (automatic) "Goes to your Mac by itself" else "Off. You can still use Send to Mac in the text menu, or the Quick Settings tile.",
+        automatic) { if (it) explain = true else openAccessibility() }
+    Item(R.drawable.sym_link_off, "Disconnect clipboard", onClick = { disconnect = true })
 
+    if (disconnect) ConfirmDialog("Disconnect the clipboard?", "Copying and pasting between this phone and ${prefs.macName} stops. You can set it up again any time.",
+        "Disconnect", onDismiss = { disconnect = false }, onConfirm = onForget)
     if (explain) AlertDialog(
         onDismissRequest = { explain = false },
-        title = { Text("Send automatically") },
+        title = { Text("Send what I copy") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"DropDroid: send what I copy\" and turn it on.")
@@ -87,9 +71,7 @@ private fun Connected(prefs: ClipPrefs, onForget: () -> Unit) {
                 Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
             }
         },
-        confirmButton = {
-            TextButton(onClick = { explain = false; context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
-        },
+        confirmButton = { TextButton(onClick = { explain = false; openAccessibility() }) { Text("Open Accessibility") } },
         dismissButton = {
             TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
@@ -128,7 +110,8 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
                 runCatching {
                     ClipLink.pair(mac.host, mac.port, prefs.phoneId, prefs.phoneName) { code, name ->
                         val answer = CompletableFuture<Boolean>()
-                        scope.launch { question = Triple(code, name, answer) }
+                        // If this screen is gone, nobody can answer.
+                        if (scope.launch { question = Triple(code, name, answer) }.isCancelled) answer.complete(false)
                         answer.get()
                     }
                 }
@@ -148,46 +131,35 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
         }
     }
 
-    Small("Copy on your Mac and paste here, and the other way around. Needs the Clipboard Sync tool in MacMod's.")
     if (!open) {
-        Button(onClick = { open = true; search() }) { Text("Set up clipboard sync") }
+        Item(R.drawable.sym_content_paste, "Set up clipboard sync", "Copy on your Mac and paste here, or the other way around",
+            onClick = { open = true; search() })
         return
     }
-    Small("On your Mac, open Clipboard Sync in MacMod's Settings and click Pair a Phone. Then choose your Mac:")
-    if (searching) Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp)); Text("Looking for Macs…")
+    Block {
+        Text("Choose your Mac", style = MaterialTheme.typography.titleLarge)
+        Detail("In MacMod's Settings on your Mac, open Clipboard Sync and click Pair a Phone.")
+        if (searching) Searching("Looking for Macs…")
+        error?.let { Detail(it, error = true) }
     }
-    macs.forEach { mac ->
-        OutlinedButton(onClick = { pair(mac) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(mac.serviceName) }
+    macs.forEach { mac -> Item(R.drawable.sym_laptop_mac, mac.serviceName, mac.host, onClick = { if (!busy) pair(mac) }) }
+    Item(R.drawable.sym_refresh, "Look again", onClick = { if (!searching && !busy) search() })
+    Block {
+        OutlinedTextField(
+            value = address, onValueChange = { address = it.trim() }, singleLine = true,
+            label = { Text("Or type the Mac's address") }, shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+        )
+        BigButton("Connect", enabled = !busy && address.isNotBlank()) {
+            pair(FoundMac("", address.substringBefore(':'), address.substringAfter(':', "").toIntOrNull() ?: ClipLink.DEFAULT_PORT))
+        }
     }
-    error?.let { Small(it, error = true) }
-    TextButton(onClick = { search() }, enabled = !searching && !busy) { Text("Look again") }
-    OutlinedTextField(
-        value = address, onValueChange = { address = it.trim() }, singleLine = true,
-        label = { Text("Or type the Mac's address") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-    )
-    Button(enabled = !busy && address.isNotBlank(), onClick = {
-        pair(FoundMac("", address.substringBefore(':'), address.substringAfter(':', "").toIntOrNull() ?: ClipLink.DEFAULT_PORT))
-    }) { Text("Connect") }
 
     question?.let { (code, name, answer) ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Does $name show this code?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${code.take(3)} ${code.drop(3)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    waiting?.let { Text(it) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = waiting == null, onClick = { waiting = "Now click Yes, Pair on your Mac."; answer.complete(true) }) { Text("Yes, same code") }
-            },
-            dismissButton = {
-                TextButton(enabled = waiting == null, onClick = { answer.complete(false) }) { Text("No") }
-            },
-        )
+        DisposableEffect(answer) { onDispose { answer.complete(false) } } // does nothing once it's answered
+        CodeDialog(name, code, waiting) { yes ->
+            if (yes) waiting = "Now click Yes, Pair on your Mac."
+            answer.complete(yes)
+        }
     }
 }
