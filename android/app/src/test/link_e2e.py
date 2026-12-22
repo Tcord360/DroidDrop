@@ -46,6 +46,9 @@ def nodes():
     if any("isn't responding" in (n.get("text") or "") for n in found):  # a slow emulator's launcher
         tap_node(next(n for n in found if n.get("text") == "Wait"))
         return []
+    if any("Viewing full screen" in (n.get("text") or "") for n in found):  # Android explains it the first time, on top of the app
+        tap_node(next(n for n in found if n.get("text") == "Got it"))
+        return []
     return found
 
 
