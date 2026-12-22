@@ -74,6 +74,8 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             allowed && notes) {
             if (allowed) { notes = it; prefs.sendNotifications = it } else explain = true
         }
+        if (allowed && notes) Item(R.drawable.sym_apps, "Apps that send notifications", prefs.noteChoice.summary(),
+            onClick = { context.startActivity(Intent(context, NoteAppsActivity::class.java)) })
         StorageOption(prefs)
         Item(R.drawable.sym_download, "Files", "Share a file and choose Mac Downloads. Files from your Mac arrive in Download, in the DroidDrop folder.")
         Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DroidDrop on your Mac and it rings, even on silent")

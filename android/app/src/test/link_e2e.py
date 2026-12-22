@@ -169,6 +169,55 @@ def notifications():
     print("ok  a text message can be answered from the Mac")
 
 
+def apps():
+    """Which apps send notifications, chosen on the Mac and on the phone."""
+    shell = "com.android.shell"  # what `cmd notification post` is
+    def listed(): return {a["pkg"]: a["on"] for a in said("apps")[-1]["apps"]}
+    def ask(**m):
+        n = len(said("apps"))
+        tell(**m)
+        wait("the list of apps", lambda: len(said("apps")) > n)
+        return listed()
+    def arrives(title):
+        adb(f"cmd notification post -t {title} {title} hello")
+        time.sleep(4)
+        return bool(said("note", title=title))
+
+    all = ask(t="apps-ask")
+    if len(all) < 5 or not {"com.android.settings", shell} <= set(all) or PKG in all or False in all.values(): fail(f"wrong list: {all}")
+    if ask(t="apps-set", pkg=shell, on=False) != dict(all, **{shell: False}): fail(f"one app off: {listed()}")
+    if arrives("Muted"): fail("an app that's off sent a notification")
+    if not ask(t="apps-set", pkg=shell, on=True)[shell] or not arrives("Unmuted"): fail("an app that's on again sent nothing")
+    if True in ask(t="apps-set", on=False).values() or arrives("Nothing"): fail("everything should be off")
+    print("ok  the Mac chooses which apps send notifications")
+
+    open_app()
+    tap("Mac", exact=True)
+    tap("Apps that send notifications", scroll=True)
+    wait("the list", lambda: find("Select all", exact=True) is not None and find("Calendar") is not None)
+    tap("Select all", exact=True)
+    wait("the button to turn around", lambda: find("Deselect all", exact=True) is not None)
+    shot("2-apps")
+    tap("Calendar", exact=True)
+    wait("one app to be off", lambda: find("Select all", exact=True) is not None)
+    n = len(said("apps"))
+    adb("input keyevent KEYCODE_BACK")
+    wait("the Mac to hear about it", lambda: len(said("apps")) > n)
+    if [k for k, on in listed().items() if not on] != [k for k in all if "calendar" in k][:1]: fail(f"chosen on the phone: {listed()}")
+    wait("the summary", lambda: find("All except 1") is not None)
+    ask(t="apps-set", on=True)
+    print("ok  so does the phone")
+
+
+def linked_note(tag, action):
+    """Posts a notification that opens a page of Android's settings, and gives its key."""
+    adb(f"cmd notification post -t {tag} -c activity -a {action} {tag} open-me")
+    return wait("a notification to click on", lambda: said("note", title=tag))[-1]["key"]
+
+
+def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
+
+
 def ringing():
     def alarm_volume(): return adb("cmd media_session volume --stream 4 --get")
     adb("cmd media_session volume --stream 4 --set 2")
@@ -389,6 +438,13 @@ def controlled():
     if "com.android.settings" in adb("dumpsys activity activities | grep -i topResumedActivity"): fail("Home did nothing")
     print("ok  scrolling and Home")
 
+    key = linked_note("Date", "android.settings.DATE_SETTINGS")
+    begin(); tell(t="note-open", key=key, pkg="com.android.shell")
+    wait("the notification to open", lambda: "DateTime" in in_front())
+    begin(); tell(t="note-open", key="gone", pkg="com.android.settings"); time.sleep(3)
+    if "com.android.settings" not in in_front(): fail(f"the app of a closed notification should open: {in_front()}")
+    print("ok  the Mac opens a notification here while it has control")
+
     open_app()
     tap("Mac", exact=True)
     tap("Set up clipboard sync", scroll=True)
@@ -459,7 +515,8 @@ def mac_screen():
 def phone_screen():
     """This screen on the Mac. Android's own question is answered like a person would."""
     adb("input keyevent KEYCODE_HOME")
-    tell(t="screen-ask", id="phone-screen")
+    key = linked_note("Display", "android.settings.DISPLAY_SETTINGS")
+    tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.shell")
     time.sleep(2)
     adb("cmd statusbar expand-notifications")
     wait("the question", lambda: find("Show this screen on Test Mac?") is not None)
@@ -472,6 +529,8 @@ def phone_screen():
                          [n for n in all if (n.get("resource-id") or "").endswith("id/button1")]), None)
     tap_node(wait("the button in Android's question", yes))
     wait("video", lambda: (mac()["screen"] or {}).get("pictures", 0) > 3)
+    wait("the clicked notification to open", lambda: "Display" in in_front())
+    shot("18-note-opened")
     adb("am start -W -a android.settings.SETTINGS"); time.sleep(2)  # the home screen doesn't turn
     adb("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     wait("video of the turned screen", lambda: len(mac()["screen"]["formats"]) > 1)
@@ -501,7 +560,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, ringing, files, storage, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, ringing, files, storage, trackpad, controlled, mac_screen, phone_screen, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

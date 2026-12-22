@@ -58,6 +58,27 @@ class LinkTest {
         assertFalse("silent", NoteFilter.wanted(false, 0, null, 2))
     }
 
+    @Test fun theChoiceOfAppsAlsoCoversNewOnes() {
+        var c = NoteChoice.all(true)
+        assertTrue(c.sends("a")); assertEquals("All apps", c.summary())
+        c = c.with("a", false).with("b", false).with("b", true)
+        assertTrue(!c.sends("a") && c.sends("b") && c.sends("new")); assertEquals("All except 1", c.summary())
+        c = NoteChoice.all(false).with("a", true)
+        assertTrue(c.sends("a") && !c.sends("new")); assertEquals("1 app", c.summary())
+        assertEquals("No apps", c.with("a", false).summary())
+    }
+
+    @Test fun findsAnAppsWebsite() {
+        fun pick(pkg: String, vararg hosts: String, country: String = "NL") = AppSite.pick(pkg, hosts.associate { it.removeSuffix("?") to !it.endsWith("?") }, country)
+        assertEquals("www.marktplaats.nl", pick("nl.marktplaats.android", "link.marktplaats.nl", "marktplaats.nl", "www.marktplaats.nl"))
+        assertEquals("www.amazon.nl", pick("com.amazon.mShop.android.shopping", "www.amazon.com", "www.amazon.nl", "amazon.nl", "www.amazon.de"))
+        assertEquals("www.bbc.co.uk", pick("bbc.mobile.news.ww", "www.bbc.co.uk", "bbc.app.link"))
+        assertEquals("a name of its own, but no doubt", "www.rabobank.nl", pick("nl.rabomobiel", "www.rabobank.nl", "bankieren.rabobank.nl"))
+        assertNull("which one?", pick("com.example.thing", "one.com", "two.com"))
+        assertNull("nobody checked it", pick("com.example.thing", "one.com?"))
+        assertNull(pick("com.shop.thing", "thing.app.link", "*.thing.com"))
+    }
+
     @Test fun readsWhatTheMacSaysAboutItself() {
         val mac = MacInfo.parse("""{"t":"mac","model":"MacBook Air (13-inch, M3, 2024)","memory":17179869184,"disk":494384795648,
             "free":212700000000,"screens":[{"builtin":true,"inches":13.6,"width":2560,"height":1664},{"name":"TV","width":1920,"height":1080}]}""")!!

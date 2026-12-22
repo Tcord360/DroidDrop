@@ -27,6 +27,16 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendNotifications", true)
         set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
 
+    /** Which apps' notifications go to the Mac. */
+    var noteChoice: NoteChoice
+        get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())
+        set(v) = sp.edit().putBoolean("notesFromNewApps", v.standard).putStringSet("notesExceptions", v.exceptions).apply()
+
+    /** Apps that sent something but aren't among the apps with an icon, so they can be turned off too. */
+    var noteSenders: Set<String>
+        get() = sp.getStringSet("noteSenders", null)?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("noteSenders", v).apply()
+
     /** Whether the Mac may open this phone's storage. Android has to allow it too (PhoneStorage). */
     var shareStorage: Boolean
         get() = sp.getBoolean("shareStorage", true)

@@ -90,6 +90,9 @@ class LinkService : Service() {
         /** Like [send], but the message is only made when it's its turn, so what comes in meanwhile can still be part of it. */
         fun sendLate(message: () -> JSONObject) { running?.postLate(message) ?: message() }
 
+        /** Tells the Mac which apps send notifications, after the person changed that here. */
+        fun appsChanged() { running?.sendApps() }
+
         /** Asks the Mac about itself; how much storage is free changes. Older Macs don't answer. */
         fun askAboutMac() = send(JSONObject().put("t", "mac-ask"))
 
@@ -295,6 +298,14 @@ class LinkService : Service() {
         when (m.type) {
             "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
+            "note-open" -> main.post { PhoneNotifications.open(applicationContext, m.header.optString("key"), m.header.optString("pkg")) }
+            "apps-ask" -> sendApps()
+            "apps-set" -> {
+                val on = m.header.optBoolean("on")
+                val pkg = m.header.optString("pkg")
+                NoteApps.change(this) { if (pkg.isEmpty()) NoteChoice.all(on) else it.with(pkg, on) }
+                sendApps()
+            }
             "mac" -> { prefs.macInfo = m.header.toString(); mac.value = MacInfo(m.header) }
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
@@ -302,7 +313,7 @@ class LinkService : Service() {
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
             "control" -> MacControl.heard(m)
-            "screen-ask" -> main.post { PhoneScreen.ask(applicationContext, m.header.optString("id")) }
+            "screen-ask" -> main.post { PhoneScreen.ask(applicationContext, m.header.optString("id"), m.header.optString("note"), m.header.optString("pkg")) }
             "screen-stop" -> main.post { PhoneScreen.stop(applicationContext) }
             "mac-screen" -> main.post { MacScreen.heard(m) }
             "file-begin", "file-data", "file-end" -> {
@@ -319,6 +330,9 @@ class LinkService : Service() {
             }
         }
     }
+
+    /** Made when it's its turn, so several changes in a row all end with the latest. */
+    private fun sendApps() { if (link != null) postLate { NoteApps.message(this) } }
 
     // ---- Files to the Mac ----
 

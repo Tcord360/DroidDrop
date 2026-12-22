@@ -3,7 +3,7 @@
 
     link_test.py <test program> <empty folder>
 """
-import os, re, shutil, stat, subprocess, sys, time, uuid
+import json, os, re, shutil, stat, subprocess, sys, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -92,6 +92,39 @@ try:
     if not 0 < about["free"] <= about["disk"]: fail("wrong storage")
     print("ok  tells the phone about this Mac")
     print("ok  battery, and unknown messages do no harm")
+
+    # ---- Which apps send notifications, and what a click opens ----
+    if output().count("APPS"): fail("no apps yet")
+    def apps(): tell("apps-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("APPS")][-1]
+    if apps() != "APPS  1": fail(f"before the phone told its apps: {apps()}")
+    a = {"org.muted": True, "org.example": True}
+    def tell_apps(): w.send({"t": "apps", "apps": [{"pkg": k, "name": k, "on": v} for k, v in a.items()]})
+    tell_apps()
+    if expect(w, "apps-set")[0] != {"t": "apps-set", "pkg": "org.muted", "on": False}: fail("an app muted here before should go to the phone")
+    if apps() != "APPS org.muted=false,org.example=true 0": fail(f"after handing it over: {apps()}")
+    tell("app org.example off")
+    if expect(w, "apps-set")[0] != {"t": "apps-set", "pkg": "org.example", "on": False}: fail("turning one app off")
+    tell("apps on")
+    if expect(w, "apps-set")[0] != {"t": "apps-set", "on": True}: fail("Select All")
+    if apps() != "APPS org.muted=true,org.example=true 0": fail(f"after Select All: {apps()}")
+    print("ok  the phone's apps can be chosen here, one by one or all at once")
+
+    mail = json.dumps({"t": "note", "key": "m1", "pkg": "com.google.android.gm", "title": "Anna", "text": "Dinner", "sub": "me@gmail.com"})
+    clock = json.dumps({"t": "note", "key": "c1", "pkg": "com.example.clock", "title": "Timer"})
+    opened = lambda: [l for l in output().splitlines() if l.startswith("OPEN")]
+    tell("click " + mail)
+    wait("Gmail", lambda: opened() and opened()[-1].startswith("OPEN any https://mail.google.com/mail/?authuser=me%40gmail.com#search/from%3A%22Anna%22"))
+    tell("opens browser"); tell("click " + mail)
+    wait("Gmail in the browser", lambda: opened()[-1].startswith("OPEN browser https://mail.google.com/"))
+    tell("click " + clock)  # no website: the phone's screen
+    ask = expect(w, "screen-ask")[0]
+    if (ask["note"], ask["pkg"]) != ("c1", "com.example.clock"): fail(f"the screen should open the notification: {ask}")
+    tell("screen-close"); expect(w, "touch-stop")
+    tell("opens phone"); tell("click " + mail)
+    if expect(w, "screen-ask")[0]["note"] != "m1": fail("the phone should open the mail")
+    tell("screen-close"); expect(w, "touch-stop")
+    if len(opened()) != 2: fail(f"opened too much: {opened()}")
+    print("ok  a click opens the website, the browser, or the notification on the phone's screen")
 
     tell("ring")
     if expect(w, "ring")[0]["on"] is not True: fail("ring")
@@ -206,6 +239,8 @@ try:
     for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
     def screen(): tell("screen-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("SCREEN")][-1]
     wait("the pictures", lambda: screen() == f"SCREEN showing true {len(pictures)} 640")
+    tell("opens phone"); tell("click " + mail)
+    if expect(w, "note-open")[0] != {"t": "note-open", "key": "m1", "pkg": "com.google.android.gm"}: fail("a click while the screen shows")
     s.sock.close()
     wait("the window to say it ended", lambda: screen().startswith("SCREEN ended"))
     tell("screen-close"); expect(w, "touch-stop")

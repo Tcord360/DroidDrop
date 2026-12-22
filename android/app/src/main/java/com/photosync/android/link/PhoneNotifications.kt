@@ -1,5 +1,6 @@
 package com.photosync.android.link
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.RemoteInput
@@ -9,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -44,6 +46,27 @@ class PhoneNotifications : NotificationListenerService() {
         fun dismiss(key: String) { running?.let { l -> runCatching { l.cancelNotification(key) } } }
 
         fun reply(key: String, text: String) { running?.answer(key, text) }
+
+        /**
+         * Clicked on the Mac, with this screen showing there: does what a tap on the notification does, or opens its
+         * app when it's gone. Android only allows that while one of our screens is in front, or Control from your Mac is on.
+         */
+        fun open(context: Context, key: String, pkg: String) {
+            val listener = running
+            val n = listener?.let { l -> runCatching { l.getActiveNotifications(arrayOf(key)) }.getOrNull()?.firstOrNull()?.notification }
+            val tap = n?.contentIntent
+            val opened = tap != null && runCatching {
+                val options = if (Build.VERSION.SDK_INT >= 34) ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+                tap.send(context, 0, null, null, null, null, options)
+            }.onFailure { Log.w(TAG, "Couldn't open the notification: $it") }.isSuccess
+            if (opened) {
+                if (n!!.flags and Notification.FLAG_AUTO_CANCEL != 0) dismiss(key)
+                return
+            }
+            val app = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+            runCatching { context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Log.w(TAG, "Couldn't open $pkg: $it") }
+        }
     }
 
     /** What the Mac was last told per notification, so progress ticks and re-posts don't repeat it. */
@@ -59,11 +82,14 @@ class PhoneNotifications : NotificationListenerService() {
     override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, ranking: RankingMap) {
-        if (!LinkPrefs(this).sendNotifications || !LinkService.isConnected) return
+        val prefs = LinkPrefs(this)
+        if (!prefs.sendNotifications || !LinkService.isConnected) return
         val n = sbn.notification
         val rank = Ranking()
         val importance = if (ranking.getRanking(sbn.key, rank)) rank.importance else NotificationManager.IMPORTANCE_DEFAULT
         if (!NoteFilter.wanted(sbn.packageName == packageName, n.flags, n.category, importance)) return
+        NoteApps.sent(this, sbn.packageName)
+        if (!prefs.noteChoice.sends(sbn.packageName)) return
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (n.extras.getCharSequence(Notification.EXTRA_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             ?.toString().orEmpty().take(1000)
@@ -75,6 +101,11 @@ class PhoneNotifications : NotificationListenerService() {
             .getOrDefault(sbn.packageName)
         val header = JSONObject().put("t", "note").put("key", sbn.key).put("pkg", sbn.packageName).put("app", app)
             .put("title", title.take(200)).put("text", text).put("reply", replyAction(n) != null)
+            // For a click on the Mac: what's needed to find the same thing on the app's website.
+            .put("time", sbn.postTime).put("group", n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
+        n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.let { header.put("sub", it.toString().take(200)) }
+        n.shortcutId?.let { header.put("chat", it.take(200)) }
+        AppSite.of(this, sbn.packageName)?.let { header.put("site", it) }
         LinkService.send(header) { icon(sbn) }
     }
 

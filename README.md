@@ -55,7 +55,8 @@ Copy on your Mac and paste on your phone, and the other way around. The Mac side
 
 Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in the app. Both screens show a 6-digit code; if it's the same, confirm on both. Then you get:
 
-- **Phone notifications on the Mac.** Allow DroidDrop to read notifications when the phone asks, and allow notifications on the Mac. Closing one on the Mac closes it on the phone, messages have a **Reply** button, and **Mute This App** keeps an app off your Mac. Silent and ongoing notifications stay on the phone. From Android 15 on, Android itself hides one-time codes from apps like this one.
+- **Phone notifications on the Mac.** Allow DroidDrop to read notifications when the phone asks, and allow notifications on the Mac. Closing one on the Mac closes it on the phone, messages have a **Reply** button, and **Mute This App** keeps an app off your Mac. Choose the apps under **Apps that send notifications** on the phone or in Settings › Phone on the Mac, with one button for all of them. Silent and ongoing notifications stay on the phone. From Android 15 on, Android itself hides one-time codes from apps like this one.
+- **Clicking a notification** opens the app's website. In Settings › Phone, choose what that opens: the web app if you added the site to the Dock with Safari (macOS 15 or newer) and otherwise your default browser, always the default browser, or the notification itself in a window with the phone's screen. Gmail doesn't tell other apps which mail a notification is about, so a click searches for its sender and subject. Telegram and Discord chats open directly, and WhatsApp's when it tells the number. Apps without a website open on the phone's screen. `NoteLink.swift` has the list of websites; for other apps the phone finds it in the app's own links (Android 12 or newer).
 - **Files both ways.** On the phone, share any file and choose **Mac Downloads**. On the Mac, click the paper plane next to your phone and drop files on the window; they arrive in the phone's *Download* folder. If the other side is away, they wait.
 - **Find my phone.** Click the bell in the Mac menu, and the phone rings at full volume, even on silent. It stops after a minute, or when you tap it.
 - **Battery.** The Mac menu shows how full the phone is.
@@ -113,9 +114,13 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | Message | From | |
 |---|---|---|
 | `status` | phone | `battery` in %, `charging` |
-| `note` | phone | `key`, `pkg`, `app`, `title`, `text`, `reply` (can be answered); a PNG icon follows |
+| `note` | phone | `key`, `pkg`, `app`, `title`, `text`, `reply` (can be answered); a PNG icon follows. To find it on the web: `time`, `group`, and when known `sub` (small text, often the account), `chat` (the app's id for the conversation) and `site` |
 | `note-gone` | phone | `key` of a notification that was closed |
 | `note-dismiss`, `note-reply` | Mac | `key`, and `text` for a reply |
+| `note-open` | Mac | `key`, `pkg`; opens the notification on the phone, or its app when it's gone |
+| `apps-ask` | Mac | asks for `apps` |
+| `apps` | phone | `apps`: a list of `pkg`, `name` and `on`, whether its notifications go to the Mac |
+| `apps-set` | Mac | `on`, and `pkg` for one app or without it for all, also ones installed later; the phone answers with `apps` |
 | `ring` | Mac | `on`; the phone answers with `ringing` and `on`, also when someone stops it there |
 | `file-begin`, `file-data`, `file-end` | both | `id`; `name` and `size` at the start, up to 512 KB per piece |
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
@@ -130,7 +135,7 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `touch-start`, `touch-stop` | Mac | starts and ends control of the phone |
 | `touch-state` | phone | `on`, `allowed` (by Android), `typing` (whether it can take text) |
 | `touch` | Mac | `k`: like `input`, with `key`'s `shift`, and `do` (`back`, `home`, `recents`, `copy`, …) |
-| `screen-ask`, `screen-stop` | Mac | asks to see the phone's screen, with the `id` of the connection for the video |
+| `screen-ask`, `screen-stop` | Mac | asks to see the phone's screen, with the `id` of the connection for the video, and `note` and `pkg` to open that notification once it's allowed |
 | `screen-off` | phone | `id`; the person said no |
 | `mac-screen-start`, `mac-screen-stop`, `mac-screen-next` | phone | starts and ends the Mac's screen, or goes to its next display |
 | `mac-screen` | Mac | `on` (the person's choice), `allowed` (by macOS), `id` of the connection for the video, `displays` |

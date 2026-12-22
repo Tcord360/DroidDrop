@@ -111,6 +111,7 @@ struct LinkSection: View {
 struct LinkSettings: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
+    @State private var choosing: LinkedPhone?
 
     var body: some View {
         Section {
@@ -125,12 +126,26 @@ struct LinkSettings: View {
                     Button("Open System Settings…") { link.openNotificationSettings() }
                 }
             }
+            Picker("Clicking one opens", selection: $link.noteOpening) {
+                ForEach(NoteOpening.allCases) { Text($0.label).tag($0) }
+            }
+            .disabled(!link.showNotifications)
+            ForEach(link.phones.filter { link.apps[$0.id] != nil }) { phone in
+                LabeledContent {
+                    Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
+                        .disabled(!link.online.contains(phone.id))
+                } label: {
+                    Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
+                    Text(PhoneApp.summary(link.apps[phone.id] ?? []))
+                }
+            }
             ForEach(link.mutedApps) { app in
                 LabeledContent("\(app.name) is muted") { Button("Unmute") { link.unmute(app) } }
             }
         } footer: {
-            FooterText("To mute an app, choose Mute This App from the options on one of its notifications.")
+            FooterText(link.noteOpening.explanation)
         }
+        .sheet(item: $choosing) { NoteAppsView(link: link, phone: $0) }
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")

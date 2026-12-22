@@ -1,0 +1,162 @@
+import AppKit
+
+/// What a click on a phone notification opens.
+enum NoteOpening: String, CaseIterable, Identifiable {
+    case webApp, browser, phone
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .webApp: return "Its web app, or the browser"
+        case .browser: return "The default browser"
+        case .phone: return "The app on the phone's screen"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .webApp: return "If you added the site to the Dock with Safari, that web app opens (macOS 15 or newer). Otherwise your default browser does. Apps without a website open on the phone's screen."
+        case .browser: return "Always your default browser, also when you have a web app for the site. Apps without a website open on the phone's screen."
+        case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown."
+        }
+    }
+}
+
+/// Where a phone notification leads. It travels inside the Mac's notification, so a click still works after a restart.
+struct NoteLink: Codable, Equatable {
+    var key: String
+    var package: String
+    var title = ""
+    var text = ""
+    /// The small text at the top. For mail apps that's usually the address the mail came in on.
+    var account: String?
+    /// The app's own name for the conversation (Android's shortcut id).
+    var chat: String?
+    var isGroup = false
+    /// The app's website, as the app itself told Android.
+    var site: String?
+    var posted = Date()
+
+    /// The closest page to this notification, or nil when the app has none.
+    var url: URL? {
+        if package == "com.google.android.gm" { return gmail }
+        if let page = conversation ?? Self.pages[package] { return URL(string: page) }
+        // A website's own notification; the browser puts the site in the notification's name.
+        if Self.browsers.contains(package) {
+            guard let r = key.range(of: #"https://[A-Za-z0-9.-]+"#, options: .regularExpression) else { return nil }
+            return URL(string: String(key[r]) + "/")
+        }
+        guard let site, site.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: "https://\(site)/")
+    }
+
+    /// Gmail doesn't say which mail it is, so this searches for the sender and subject around that day.
+    private var gmail: URL? {
+        let subject = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        var words: [String] = []
+        for (field, value) in [("from", title), ("subject", subject)] {
+            var v = value.replacingOccurrences(of: "\"", with: " ").trimmingCharacters(in: .whitespaces)
+            if v.hasSuffix("…") { // cut off, probably halfway a word
+                v = v.dropLast().split(separator: " ").dropLast().joined(separator: " ")
+            }
+            if !v.isEmpty { words.append("\(field):\"\(v)\"") }
+        }
+        var page = "https://mail.google.com/mail/"
+        if let account, account.contains("@"), !account.contains(" ") { page += "?authuser=\(Self.escape(account))" }
+        guard !words.isEmpty else { return URL(string: page + "#inbox") }
+        // A day of room, because phones can be late with mail.
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy/MM/dd"
+        words.append("after:\(day.string(from: posted.addingTimeInterval(-86400)))")
+        return URL(string: page + "#search/" + Self.escape(words.joined(separator: " ")))
+    }
+
+    /// The conversation itself, for apps whose own name for it works on their website too.
+    private var conversation: String? {
+        guard let chat else { return nil }
+        func digits(after prefix: String = "", before suffix: String = "") -> String? {
+            guard chat.hasPrefix(prefix), chat.hasSuffix(suffix), chat.count > prefix.count + suffix.count else { return nil }
+            let n = chat.dropFirst(prefix.count).dropLast(suffix.count)
+            return n.count <= 20 && n.allSatisfy { $0.isASCII && $0.isNumber } ? String(n) : nil
+        }
+        switch package {
+        case "com.whatsapp", "com.whatsapp.w4b":
+            return digits(before: "@s.whatsapp.net").map { "https://web.whatsapp.com/send?phone=\($0)" }
+        case "org.telegram.messenger", "org.telegram.messenger.web":
+            return digits(after: "ndid_").map { "https://web.telegram.org/a/#\($0)" }
+        case "com.discord":
+            return isGroup ? nil : digits().map { "https://discord.com/channels/@me/\($0)" }
+        default: return nil
+        }
+    }
+
+    private static func escape(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn:
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? ""
+    }
+
+    private static let browsers: Set = ["com.android.chrome", "com.chrome.beta", "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta",
+                                        "com.microsoft.emmx", "com.brave.browser", "com.vivaldi.browser", "com.opera.browser", "org.mozilla.firefox"]
+
+    /// Apps whose website isn't simply the address they open links from.
+    private static let pages = [
+        "com.google.android.apps.messaging": "https://messages.google.com/web/conversations",
+        "com.google.android.calendar": "https://calendar.google.com/",
+        "com.google.android.apps.docs": "https://drive.google.com/",
+        "com.google.android.apps.docs.editors.docs": "https://docs.google.com/document/",
+        "com.google.android.apps.docs.editors.sheets": "https://docs.google.com/spreadsheets/",
+        "com.google.android.apps.docs.editors.slides": "https://docs.google.com/presentation/",
+        "com.google.android.apps.photos": "https://photos.google.com/",
+        "com.google.android.keep": "https://keep.google.com/",
+        "com.google.android.apps.dynamite": "https://chat.google.com/",
+        "com.google.android.apps.tachyon": "https://meet.google.com/",
+        "com.google.android.youtube": "https://www.youtube.com/",
+        "com.google.android.apps.youtube.music": "https://music.youtube.com/",
+        "com.google.android.apps.maps": "https://www.google.com/maps",
+        "com.google.android.googlequicksearchbox": "https://www.google.com/",
+        "com.google.android.apps.magazines": "https://news.google.com/",
+        "com.google.android.apps.chromecast.app": "https://home.google.com/",
+        "com.microsoft.office.outlook": "https://outlook.live.com/mail/",
+        "com.microsoft.teams": "https://teams.microsoft.com/v2/",
+        "com.microsoft.skydrive": "https://onedrive.live.com/",
+        "com.whatsapp": "https://web.whatsapp.com/",
+        "com.whatsapp.w4b": "https://web.whatsapp.com/",
+        "org.telegram.messenger": "https://web.telegram.org/a/",
+        "org.telegram.messenger.web": "https://web.telegram.org/a/",
+        "com.discord": "https://discord.com/channels/@me",
+        "com.Slack": "https://app.slack.com/client",
+        "com.facebook.orca": "https://www.facebook.com/messages/",
+        "com.facebook.katana": "https://www.facebook.com/notifications",
+        "com.instagram.android": "https://www.instagram.com/",
+        "com.instagram.barcelona": "https://www.threads.com/",
+        "com.twitter.android": "https://x.com/notifications",
+        "com.linkedin.android": "https://www.linkedin.com/notifications/",
+        "com.reddit.frontpage": "https://www.reddit.com/notifications",
+        "com.snapchat.android": "https://www.snapchat.com/web",
+        "com.zhiliaoapp.musically": "https://www.tiktok.com/",
+        "com.pinterest": "https://www.pinterest.com/",
+        "com.spotify.music": "https://open.spotify.com/",
+        "com.netflix.mediaclient": "https://www.netflix.com/",
+        "tv.twitch.android.app": "https://www.twitch.tv/",
+        "com.github.android": "https://github.com/notifications",
+        "com.anthropic.claude": "https://claude.ai/",
+        "com.openai.chatgpt": "https://chatgpt.com/",
+        "notion.id": "https://www.notion.so/",
+        "com.todoist": "https://app.todoist.com/",
+        "com.dropbox.android": "https://www.dropbox.com/home",
+        "com.yahoo.mobile.client.android.mail": "https://mail.yahoo.com/",
+        "ch.protonmail.android": "https://mail.proton.me/",
+        "com.strava": "https://www.strava.com/dashboard",
+    ]
+
+    /// macOS itself picks the web app from the Dock when one covers the address (since macOS 15).
+    /// Naming the browser goes around that.
+    static func open(_ url: URL, inBrowser: Bool) {
+        if inBrowser, let browser = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com/")!) {
+            NSWorkspace.shared.open([url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
