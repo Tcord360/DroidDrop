@@ -17,6 +17,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/DroidDrop"
 cp helper/droiddrop-sleephelper.sh "$APP/Contents/Resources/"
+# The program of the small apps that show notifications with the phone app's own icon (NoteAppMaker.swift).
+xcrun -sdk macosx swiftc -O -swift-version 5 -target "$BUILD_ARCH-apple-macos13.0" NoteApp/main.swift -o "$APP/Contents/Resources/NoteApp"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -58,6 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # A stable signature lets macOS remember the Photos permission across updates.
+codesign --force --sign - "$APP/Contents/Resources/NoteApp"
 codesign --force --deep --sign "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$APP"
 echo
 echo "Done: $(pwd)/$APP"

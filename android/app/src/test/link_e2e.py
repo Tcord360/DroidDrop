@@ -160,6 +160,10 @@ def notifications():
     adb("cmd notification post -t Anna msg1 'See you at eight?'")
     note = wait("the notification on the Mac", lambda: said("note", title="Anna"))[0]
     if note["text"] != "See you at eight?" or note["payload"] == 0: fail(f"wrong contents: {note}")
+    if abs(note["when"] - note["time"]) > 60_000 or note["photo"]: fail(f"wrong time or picture: {note}")
+    tell(t="icon-ask", pkg="com.android.settings"); tell(t="icon-ask", pkg="not.there")
+    if wait("an app's icon", lambda: said("app-icon", pkg="com.android.settings"))[0]["payload"] < 1000: fail("an app's icon is empty")
+    if wait("no icon", lambda: said("app-icon", pkg="not.there"))[0]["payload"]: fail("an icon of nothing")
     adb("cmd notification post -t Anna msg1 'See you at eight?'")
     time.sleep(3)
     if len(said("note", title="Anna")) != 1: fail("the same notification was sent twice")

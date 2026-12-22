@@ -317,6 +317,10 @@ class LinkService : Service() {
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
             "note-open" -> main.post { PhoneNotifications.open(applicationContext, m.header.optString("key"), m.header.optString("pkg")) }
             "apps-ask" -> sendApps()
+            "icon-ask" -> {
+                val pkg = m.header.optString("pkg")
+                post(JSONObject().put("t", "app-icon").put("pkg", pkg)) { AppIcon.png(applicationContext, pkg) }
+            }
             "apps-set" -> {
                 val on = m.header.optBoolean("on")
                 val pkg = m.header.optString("pkg")

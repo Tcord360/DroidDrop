@@ -4,9 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -64,6 +69,30 @@ object NoteApps {
         list(context).forEach { apps.put(JSONObject().put("pkg", it.pkg).put("name", it.name.take(100)).put("on", choice.sends(it.pkg))) }
         return JSONObject().put("t", "apps").put("apps", apps)
     }
+}
+
+/** An app's icon for the Mac: a full square, because macOS rounds the corners its own way. */
+object AppIcon {
+    private const val SIZE = 512
+
+    /** Empty when there's no such app. */
+    fun png(context: Context, pkg: String): ByteArray = runCatching {
+        val icon = context.packageManager.getApplicationIcon(pkg)
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        if (icon is AdaptiveIconDrawable) {
+            // Its layers are half as big again as what's visible of them.
+            listOfNotNull(icon.background, icon.foreground).forEach {
+                it.setBounds(-SIZE / 4, -SIZE / 4, SIZE + SIZE / 4, SIZE + SIZE / 4)
+                it.draw(canvas)
+            }
+        } else {
+            icon.setBounds(SIZE / 8, SIZE / 8, SIZE - SIZE / 8, SIZE - SIZE / 8)
+            icon.draw(canvas)
+        }
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }.getOrDefault(ByteArray(0))
 }
 
 /** An app's website, from the addresses the app opens itself ("app links"). */

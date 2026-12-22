@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import DroidDropMac
 
@@ -32,6 +33,29 @@ final class NoteLinkTests: XCTestCase {
         XCTAssertEqual(search("Hi!", from: "Anna, Bob…"), "from:(anna) subject:(hi) after:2026/12/21")
         XCTAssertEqual(search("🎉", from: "Zoë"), "from:(zoë) after:2026/12/21")
         XCTAssertNil(search("…", from: "…")?.range(of: "search"))
+    }
+
+    func testGmailByTime() {
+        func search(_ came: Double, _ posted: Double) -> String? {
+            url("com.google.android.gm") { $0.text = "Dinner"; $0.time = Date(timeIntervalSince1970: came); $0.posted = Date(timeIntervalSince1970: posted) }?
+                .removingPercentEncoding?.replacingOccurrences(of: "https://mail.google.com/mail/#search/", with: "")
+        }
+        XCTAssertEqual(search(1_800_000_000, 1_800_000_300), "-in:sent after:1799999940 before:1800000060")
+        XCTAssertEqual(search(1_800_000_000, 1_800_000_001), "-in:sent after:1799999400 before:1800000060") // maybe the notification's own time
+        XCTAssertTrue(search(1_800_009_000, 1_800_000_000)!.hasPrefix("subject:(dinner)")) // a time that can't be right
+        let note = PhoneNote(LinkMessage(["t": "note", "key": "k", "pkg": "com.google.android.gm", "title": "a", "time": 1_800_000_300_000.0, "when": 1_800_000_000_000.0]))
+        XCTAssertEqual(note?.link.time, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertNil(PhoneNote(LinkMessage(["t": "note", "key": "k", "pkg": "p", "title": "a", "when": 0.0]))?.link.time)
+    }
+
+    @MainActor func testMacIconFromThePhones() throws {
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+                                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<64 { for y in 0..<64 { rep.setColor(.red, atX: x, y: y) } }
+        let icon = try XCTUnwrap(NoteAppMaker.icns(try XCTUnwrap(rep.representation(using: .png, properties: [:]))))
+        let image = try XCTUnwrap(NSImage(data: icon))
+        XCTAssertEqual(Set(image.representations.map(\.pixelsWide)), [128, 256, 512])
+        XCTAssertNil(NoteAppMaker.icns(Data("no picture".utf8)))
     }
 
     func testConversations() {

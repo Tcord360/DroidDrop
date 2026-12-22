@@ -37,6 +37,13 @@ for ARCH in arm64 x86_64; do
 done
 lipo -create "$OUT/obj/$MODULE-arm64" "$OUT/obj/$MODULE-x86_64" -output "$BUNDLE/Contents/MacOS/$MODULE"
 
+# The program of the small apps that show notifications with the phone app's own icon (NoteAppMaker.swift).
+for ARCH in arm64 x86_64; do
+  xcrun -sdk macosx swiftc -O -swift-version 5 -target "$ARCH-apple-macos$MIN_OS" mac/NoteApp/main.swift -o "$OUT/obj/NoteApp-$ARCH"
+done
+lipo -create "$OUT/obj/NoteApp-arm64" "$OUT/obj/NoteApp-x86_64" -output "$BUNDLE/Contents/Resources/NoteApp"
+codesign --force --sign - "$BUNDLE/Contents/Resources/NoteApp"
+
 for r in ${RESOURCES[@]+"${RESOURCES[@]}"}; do cp "$r" "$BUNDLE/Contents/Resources/"; done
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST

@@ -102,12 +102,14 @@ class PhoneNotifications : NotificationListenerService() {
         val header = JSONObject().put("t", "note").put("key", sbn.key).put("pkg", sbn.packageName).put("app", app)
             .put("title", title.take(200)).put("text", text).put("reply", replyAction(n) != null)
             // For a click on the Mac: what's needed to find the same thing on the app's website.
-            .put("time", sbn.postTime).put("group", n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
+            .put("time", sbn.postTime).put("when", n.`when`).put("group", n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
             .put("msg", n.category == Notification.CATEGORY_MESSAGE ||
                 n.extras.getString(Notification.EXTRA_TEMPLATE) == Notification.MessagingStyle::class.java.name)
         n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.let { header.put("sub", it.toString().take(200)) }
         n.shortcutId?.let { header.put("chat", it.take(200)) }
         AppSite.of(this, sbn.packageName)?.let { header.put("site", it) }
+        // A sender's picture or just the app's icon: a Mac that shows the app's icon already doesn't need the second.
+        header.put("photo", n.getLargeIcon() != null)
         LinkService.send(header) { icon(sbn) }
     }
 

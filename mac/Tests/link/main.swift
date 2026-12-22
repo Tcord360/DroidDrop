@@ -86,6 +86,8 @@ MainActor.assumeIsolated {
             print("MENU", m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "|"))
         case "menu-off": menu.set(parts[1], on: false)
         case "menu-up": menu.move(parts[1], by: -1)
+        case "gmail": link.gmailOpening = GmailOpening(rawValue: parts[1])!
+        case "icons": link.ownIcons = parts[1] == "on"
         case "opens": link.noteOpening = NoteOpening(rawValue: parts[1])!
         case "click":
             let header = try! JSONSerialization.jsonObject(with: Data(parts[1].utf8)) as! [String: Any]
