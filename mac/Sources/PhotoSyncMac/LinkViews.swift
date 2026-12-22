@@ -134,10 +134,13 @@ struct LinkSettings: View {
             }
             ForEach(link.phones) { phone in
                 LabeledContent {
-                    if storage.isOpen(phone.id) { Button("Eject") { storage.eject(phone.id) } }
-                    else { Button("Open Storage") { storage.open(phone) }.disabled(!link.online.contains(phone.id)) }
-                    Button("Send Files…") { link.showSendWindow(for: phone) }
-                    Button("Disconnect") { link.disconnect(phone) }
+                    HStack(spacing: 8) {
+                        if storage.isOpen(phone.id) { Button("Eject") { storage.eject(phone.id) } }
+                        else { Button("Open Storage") { storage.open(phone) }.disabled(!link.online.contains(phone.id)) }
+                        Button("Send Files…") { link.showSendWindow(for: phone) }
+                        Button("Disconnect") { link.disconnect(phone) }
+                    }
+                    .fixedSize()
                 } label: {
                     Text(phone.name)
                     Text(status(phone))

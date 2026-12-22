@@ -278,6 +278,7 @@ def update():
     wait("the phone to be back after the update", lambda: mac()["online"] and len(said("status")) > before, 60)
     time.sleep(3)
     if find("Sync now", exact=True) is None: fail("the app lost its pairing")
+    wait("the newer version on GitHub to be offered", lambda: find("is ready") is not None and find("Update", exact=True) is not None)
     print("ok  an update keeps the settings and the paired Mac")
 
 

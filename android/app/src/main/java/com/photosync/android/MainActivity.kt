@@ -241,12 +241,17 @@ private class UpdateState(private val context: Context, private val scope: Corou
     var progress by mutableFloatStateOf(0f)
         private set
     private var checkedAt = 0L
+    private var checking = false
 
     /** When the app opens, at most once an hour. Says nothing unless there's a newer version. */
-    suspend fun checkQuietly() {
-        if (busy || latest != null || (checkedAt != 0L && SystemClock.elapsedRealtime() - checkedAt < 3_600_000)) return
-        checkedAt = SystemClock.elapsedRealtime()
-        withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }.onSuccess(::found)
+    fun checkQuietly() {
+        if (busy || checking || latest != null || (checkedAt != 0L && SystemClock.elapsedRealtime() - checkedAt < 3_600_000)) return
+        checking = true
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }
+                .onSuccess { checkedAt = SystemClock.elapsedRealtime(); found(it) }
+            checking = false
+        }
     }
 
     private fun found(release: Updater.Release) {

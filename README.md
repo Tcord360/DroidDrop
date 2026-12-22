@@ -59,6 +59,8 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **Files both ways.** On the phone, share any file and choose **Mac Downloads**. On the Mac, click the paper plane next to your phone and drop files on the window; they arrive in *Download › DropDroid*. If the other side is away, they wait.
 - **Find my phone.** Click the bell in the Mac menu, and the phone rings at full volume, even on silent. It stops after a minute, or when you tap it.
 - **Battery.** The Mac menu shows how full the phone is.
+- **The phone's storage in Finder.** Click the disk next to your phone in the Mac menu. The first time, the phone asks for access to all files. Turn on **Open the phone's storage automatically** in Settings › Phone to have it there whenever the phone is connected. It disappears about 20 seconds after the phone does. What you delete there is gone at once, not in the Trash. An SD card shows up as a second folder (Android 11 or newer).
+- **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 
 ## Receiving while the Mac sleeps
 
@@ -74,11 +76,11 @@ Rough cost: about 2–5 minutes awake per wake-up, so roughly 0.5–1% battery p
 
 ## Updates
 
-Both apps have an update button: in the Mac menu bar at the bottom, and on Android at the bottom of the screen. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/photosync/releases/tag/latest).
+Both apps have an **Update** button: at the bottom of the Mac menu, and at the bottom of the Android app, or at the top of either when a newer version is ready. It downloads the newest build from this repository's [latest release](https://github.com/Tcord360/photosync/releases/tag/latest).
 
 - **Your settings are kept.** On the Mac, preferences, paired phones and sync history live outside the app (`~/Library/Preferences/com.photosync.mac.plist`, `~/Library/Application Support/PhotoSync`). Only the app itself is replaced, and a backup goes into `Application Support/PhotoSync/Backups` first. On Android, the system keeps an app's data when an update is signed with the same key.
 - **A new version is built automatically** every time code is pushed to `main`, through GitHub Actions (`.github/workflows/build.yml`).
-- **Reinstalling the Android app:** each cloud build is signed with a new key, so Android makes you uninstall before installing a newer version. The update button detects this and saves the new APK to Downloads. After reinstalling, pair with the Mac and choose **Restore**. The Mac keeps a copy of each phone's settings, updated whenever you change one, plus its history of sent photos. Restoring brings both back, so nothing is sent twice.
+- **If the Android app was signed with another key** (builds made without the `ANDROID_KEYSTORE` secret below), Android makes you uninstall it before installing a newer version. The update button detects this and saves the new APK to Downloads. After reinstalling, pair with the Mac and choose **Restore**. The Mac keeps a copy of each phone's settings, updated whenever you change one, plus its history of sent photos. Restoring brings both back, so nothing is sent twice.
 - **Optional: two repository secrets keep the signing key the same between builds:** `ANDROID_KEYSTORE` and `MAC_SIGNING_P12`. Without them, Android refuses to install the update, and macOS asks for Photos access again after each one.
 
 ## Good to know
@@ -113,7 +115,12 @@ Both apps have an update button: in the Mac menu bar at the bottom, and on Andro
 | `ring` | Mac | `on`; the phone answers with `ringing` and `on`, also when someone stops it there |
 | `file-begin`, `file-data`, `file-end` | both | `id`; `name` and `size` at the start, up to 512 KB per piece |
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
-| `ping`, `pong` | | every 25 seconds while the phone is awake |
+| `storage` | phone | `on` (the person's choice), `allowed` (by Android), `camera` (the camera's folder) |
+| `storage-ask` | Mac | shows the question about access to all files on the phone |
+| `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |
+| `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
+
+**Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.
