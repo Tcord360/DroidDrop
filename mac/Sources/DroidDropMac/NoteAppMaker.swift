@@ -205,7 +205,7 @@ final class NoteAppMaker {
         var info: [String: Any] = ["CFBundleName": title, "CFBundleDisplayName": title, "CFBundleIdentifier": "com.photosync.note." + package,
                                    "CFBundleExecutable": "NoteApp", "CFBundlePackageType": "APPL", "CFBundleIconFile": "AppIcon",
                                    "CFBundleVersion": "1", "CFBundleShortVersionString": "1", "LSUIElement": true, "LSMinimumSystemVersion": "13.0"]
-        // Stays on screen until someone chooses, unless the person picked another style.
+        // Asks for the style that stays on screen. macOS 15 doesn't listen, so NoteApp shows an alarm again and again.
         if package == alarm { info["NSUserNotificationAlertStyle"] = "alert" }
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
         let app = home.appendingPathComponent(title + ".app")

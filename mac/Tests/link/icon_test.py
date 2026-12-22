@@ -159,28 +159,34 @@ try:
     mouse(*MIDDLE, click=False); time.sleep(1); mouse(*OPTIONS); time.sleep(1)
     key(125); time.sleep(0.3); key(36)
     wait("the answer about alarms", lambda: read("allowed") == "yes")
-    def ring(id, title):
+    def ring(id, title, hover=False):
         mouse(WIDTH / 2, 500, click=False)
         w.send({"t": "alarm", "id": id, "title": title, "time": time.time() * 1000})
         time.sleep(1); wait("the alarm to be posted", lambda: not waiting())
         time.sleep(2)
+        if hover:  # it's only there for a few seconds, and stays under the pointer
+            mouse(*MIDDLE, click=False); time.sleep(1)
         text = words(f"4-{id}")
         if "Ringing on" not in text: fail(f"no alarm {title} on screen")
         print("    title read:", title in text)
     def choose(id, downs, kind):
-        mouse(*MIDDLE, click=False); time.sleep(1); mouse(*OPTIONS); time.sleep(1); words(f"4-{id}-options")
+        mouse(*OPTIONS); time.sleep(1); words(f"4-{id}-options")
         for _ in range(downs): key(125); time.sleep(0.3)
         key(36)
-        if expect(w, kind)[0]["id"] != id: fail(f"{kind} for another alarm")
+        try: got = expect(w, kind)
+        except OSError: fail(f"no {kind} after choosing it")
+        if got[0]["id"] != id: fail(f"{kind} for another alarm")
         w.send({"t": "alarm-gone", "id": id}); time.sleep(3)
     ring("ring1", "Wake up")
-    time.sleep(10)
-    print("    stays on screen:", "Ringing on" in words("4-ring1-later"))
+    for i in range(12):  # longer than macOS shows a notification for
+        time.sleep(2)
+        if i > 3 and "Ringing on" in words("4-ring1-later"): break
+    else: fail("an alarm that still rings doesn't come back")
     w.send({"t": "alarm-gone", "id": "ring1"}); time.sleep(3)
     if "Ringing on" in words("4-ring1-gone"): fail("an alarm that stopped on the phone stays on screen")
     print("ok  an alarm shows as Alarm, and goes away when it stops on the phone")
-    ring("ring2", "Swimming"); choose("ring2", 1, "alarm-dismiss")
-    ring("ring3", "Groceries"); choose("ring3", 2, "alarm-snooze")
+    ring("ring2", "Swimming", hover=True); choose("ring2", 1, "alarm-dismiss")
+    ring("ring3", "Groceries", hover=True); choose("ring3", 2, "alarm-snooze")
     print("ok  Dismiss and Snooze on the notification go to the phone")
     tell("alarms off"); home = os.path.join(folder, "Notification Apps", PKG)
 

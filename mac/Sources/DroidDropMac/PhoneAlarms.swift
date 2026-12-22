@@ -154,7 +154,7 @@ struct AlarmSettings: View {
             .disabled(!alarms.isOn)
         } footer: {
             FooterText(alarms.minutes == 0
-                ? "macOS asks once whether “Alarm” may send notifications. To keep an alarm on screen until you choose, set its style to Persistent or Alerts in System Settings › Notifications."
+                ? "macOS asks once whether “Alarm” may send notifications. An alarm comes back every few seconds until you choose or close it. To keep it on screen instead, set Alarm's style to Persistent or Alerts in System Settings › Notifications."
                 : "DroidDrop on the phone rings again after \(alarms.minutes) minutes, with the phone's standard alarm sound. The phone's clock then shows the alarm as dismissed.")
         }
     }
