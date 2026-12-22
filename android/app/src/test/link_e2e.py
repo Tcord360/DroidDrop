@@ -252,11 +252,12 @@ def alarms():
     if said("note", title="Dismissed"): fail("an alarm also came as a notification")
     tell(t="alarm-dismiss", id=id); stops(id)
     if said("alarm", title="Snoozed"): fail("snoozed, not dismissed")
-    id = ring("Later")
-    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
-    wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
-    time.sleep(5)
-    if pending(): fail("the clock snoozed, so this app shouldn't")
+    for i in range(8):  # it once went wrong in one of two runs
+        id = ring(f"Later{i}")
+        tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+        wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
+        time.sleep(5)
+        if pending(): fail("the clock snoozed, so this app shouldn't")
     id = ring("Onphone"); adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
     print("ok  Samsung's clock: dismiss, snooze, and stopping it on the phone")
 
@@ -264,6 +265,7 @@ def alarms():
     tell(t="alarm-snooze", id=id, minutes=0); stops(id)
     wait("this app to snooze for now", pending)
     wait("this app to leave it to the clock", lambda: not pending())
+    print(adb("logcat -d -v time -s Link:V | grep -i -E 'alarm|snooze'"))
     print("ok  doesn't ring twice when the clock snoozes late")
 
     id = ring("Deaf", "--ez deaf true")
