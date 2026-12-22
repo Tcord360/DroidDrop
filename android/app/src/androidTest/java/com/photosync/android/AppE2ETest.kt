@@ -92,7 +92,12 @@ class AppE2ETest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Enter IP address").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Enter IP address").performScrollTo().performClick()
         compose.onNodeWithText("Mac IP (shown in the Mac app)").performScrollTo().performTextInput(mac)
-        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        // Search results and the keyboard can move this button just before the tap, which then lands beside it.
+        compose.waitUntil(15_000) {
+            val open = compose.onAllNodesWithText("Pairing code").fetchSemanticsNodes().isNotEmpty()
+            if (!open) runCatching { compose.onNodeWithText("Continue").performScrollTo().performClick() }
+            open
+        }
         compose.onNodeWithText("Pairing code").performTextInput("123456")
         screenshot("02-pair-dialog")
         compose.onNodeWithText("Pair").performClick()
