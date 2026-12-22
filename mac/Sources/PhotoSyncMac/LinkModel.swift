@@ -156,6 +156,8 @@ final class LinkModel: ObservableObject {
             storage.phoneSaid(m, phone)
         case "control-start", "control-stop", "input": macControl.handle(m, from: phone)
         case "touch-state": phoneControl.heard(m, from: phone)
+        case "mac-ask":
+            server?.send(MacInfo.message(), to: phone.id)
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)

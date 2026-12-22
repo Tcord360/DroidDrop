@@ -47,8 +47,14 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     var explain by remember { mutableStateOf(false) }
     var disconnect by remember { mutableStateOf(false) }
 
+    val live by LinkService.mac.collectAsState()
+    val saved = remember { MacInfo.parse(prefs.macInfo) }
+    val info = live ?: saved
+    LaunchedEffect(state.connected) { if (state.connected) LinkService.askAboutMac() }
+
+    MacDetails(prefs.macName, info, connected = state.connected)
     Group {
-        SwitchItem(R.drawable.sym_laptop_mac, prefs.macName, when {
+        SwitchItem(R.drawable.sym_sync, "Connection", when {
             !on -> "Off"
             state.connected -> "Connected"
             else -> "Looking for your Mac…"

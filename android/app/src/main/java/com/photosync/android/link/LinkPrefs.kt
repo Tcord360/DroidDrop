@@ -32,11 +32,16 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("shareStorage", true)
         set(v) = sp.edit().putBoolean("shareStorage", v).apply()
 
+    /** The last "mac" message, so the Mac's details are there when it's away too. */
+    var macInfo: String?
+        get() = sp.getString("macInfo", null)
+        set(v) = sp.edit().putString("macInfo", v).apply()
+
     fun savePairing(mac: PairedMac, port: Int) = sp.edit()
         .putString("macName", mac.name).putInt("port", port)
         .putString("key", Base64.getEncoder().encodeToString(mac.key)).putBoolean("enabled", true).apply()
 
     fun savePort(port: Int) = sp.edit().putInt("port", port).apply()
 
-    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").apply()
+    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").remove("macInfo").apply()
 }

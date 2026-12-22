@@ -118,6 +118,8 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `file-begin`, `file-data`, `file-end` | both | `id`; `name` and `size` at the start, up to 512 KB per piece |
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
 | `storage` | phone | `on` (the person's choice), `allowed` (by Android), `camera` (the camera's folder) |
+| `mac-ask` | phone | asks for the Mac's details |
+| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height` |
 | `storage-ask` | Mac | shows the question about access to all files on the phone |
 | `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |
 | `control-start`, `control-stop` | phone | its trackpad is open or closed |

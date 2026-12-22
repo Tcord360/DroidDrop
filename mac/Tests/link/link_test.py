@@ -83,6 +83,14 @@ try:
     wait("the battery level", lambda: state("battery=57,true"))
     w.send({"t": "note", "key": "k", "pkg": "org.example", "app": "Example", "title": "Hi", "text": "there", "reply": True})
     w.send({"t": "something-new"})
+    w.send({"t": "mac-ask"})
+    about = expect(w, "mac")[0]
+    print("    ", about)
+    real = lambda key: subprocess.check_output(["sysctl", "-n", key], text=True).strip()
+    if about["memory"] != int(real("hw.memsize")) or about["chip"] != real("machdep.cpu.brand_string"): fail("wrong memory or chip")
+    if not about["model"] or not about["system"].startswith("macOS "): fail("no model or system")
+    if not 0 < about["free"] <= about["disk"]: fail("wrong storage")
+    print("ok  tells the phone about this Mac")
     print("ok  battery, and unknown messages do no harm")
 
     tell("ring")
