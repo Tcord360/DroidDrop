@@ -16,8 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The second one is macOS 27. The last one starts right away when GitHub has a queue for Apple silicon.
-        os: [macos-26, xcode-27, macos-15-intel]
+        os: [macos-26, xcode-27]  # the second one is macOS 27
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode
