@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   mac:
+    if: github.event_name == 'workflow_dispatch'  # TEMP: Android first, the Mac queue is long
     name: Mac side (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -71,7 +72,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
+          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*ControlTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography

@@ -1,0 +1,55 @@
+package com.photosync.android.control
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.photosync.android.R
+import com.photosync.android.ui.*
+
+/** The Mac tab's part about controlling one with the other. */
+@Composable
+fun ControlCard(connected: Boolean) {
+    val context = LocalContext.current
+    val allowed = PhoneControlService.isOn(context)
+    var explain by remember { mutableStateOf(false) }
+
+    Group("Remote control") {
+        Item(R.drawable.sym_trackpad_input, "Trackpad and keyboard",
+            if (connected) "Use this phone to control your Mac" else "Works once your Mac is connected",
+            onClick = if (connected) ({ context.startActivity(Intent(context, TrackpadActivity::class.java)) }) else null)
+        SwitchItem(R.drawable.sym_touch_app, "Control this phone from your Mac",
+            if (allowed) "Choose Control Phone in DroidDrop on your Mac" else "Use your Mac's trackpad and keyboard here",
+            allowed) { if (it) explain = true else openAccessibility(context) }
+    }
+
+    if (explain) AlertDialog(
+        onDismissRequest = { explain = false },
+        title = { Text("Control from your Mac") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("In Accessibility, open Installed apps (or Downloaded apps), choose \"DroidDrop: control from your Mac\" and turn it on.")
+                Text("Only your paired Mac can use it, and you see a pointer while it does." +
+                    if (Build.VERSION.SDK_INT < 33) " Typing from the Mac needs Android 13 or newer." else "")
+                Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { explain = false; openAccessibility(context) }) { Text("Open Accessibility") } },
+        dismissButton = {
+            TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }) { Text("App info") }
+        },
+    )
+}
+
+private fun openAccessibility(context: Context) = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

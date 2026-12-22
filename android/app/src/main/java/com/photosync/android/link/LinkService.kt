@@ -30,6 +30,8 @@ import com.photosync.android.R
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.ClipMessage
 import com.photosync.android.clip.RefusedException
+import com.photosync.android.control.MacControl
+import com.photosync.android.control.PhoneControlService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -79,6 +81,9 @@ class LinkService : Service() {
 
         /** Sends a message if the Mac is connected right now. [payload] is made off the main thread. */
         fun send(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) { running?.post(header, payload) }
+
+        /** Like [send], but the message is only made when it's its turn, so what comes in meanwhile can still be part of it. */
+        fun sendLate(message: () -> JSONObject) { running?.postLate(message) ?: message() }
 
         /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
         fun storageChanged() { running?.sendStorage() }
@@ -189,6 +194,17 @@ class LinkService : Service() {
         runCatching { sender.execute { runCatching { open.send(header, payload()) }.onFailure { open.close() } } }
     }
 
+    private fun postLate(message: () -> JSONObject) {
+        // Made even without a connection: whoever collects has to know that this one is gone.
+        runCatching {
+            sender.execute {
+                val m = message()
+                val open = link ?: return@execute
+                runCatching { open.send(m) }.onFailure { open.close() }
+            }
+        }.onFailure { message() }
+    }
+
     private fun run() {
         val waits = longArrayOf(1, 3, 8, 20, 60, 180) // seconds
         var attempt = 0
@@ -214,6 +230,8 @@ class LinkService : Service() {
                     open.close()
                     closeTunnels()
                     receiver.reset()
+                    PhoneControlService.lost()
+                    MacControl.lost()
                     main.post { ringer.stop() } // nobody could stop it from the Mac any more
                     if (!stopped) update { it.copy(connected = false) }
                 }
@@ -272,6 +290,8 @@ class LinkService : Service() {
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
+            "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
+            "control" -> MacControl.heard(m)
             "file-begin", "file-data", "file-end" -> {
                 val answer = receiver.handle(m) ?: return
                 post(answer)
