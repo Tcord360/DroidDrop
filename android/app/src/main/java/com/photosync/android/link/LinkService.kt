@@ -80,6 +80,9 @@ class LinkService : Service() {
         /** Sends a message if the Mac is connected right now. [payload] is made off the main thread. */
         fun send(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) { running?.post(header, payload) }
 
+        /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
+        fun storageChanged() { running?.sendStorage() }
+
         /** Something new is in the outbox. */
         fun sendFiles(context: Context) {
             val service = running
@@ -97,6 +100,9 @@ class LinkService : Service() {
     private val receiver = FileReceiver { name -> Downloads.target(applicationContext, name) }
     /** Files the Mac has all of but hasn't confirmed yet on this connection. */
     private val awaiting = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val tunnels = java.util.Collections.synchronizedSet(HashSet<StorageTunnel>())
+    private val tunnelThreads = Executors.newCachedThreadPool()
+    private lateinit var awake: PhoneStorage.Awake
     @Volatile private var link: ClipLink? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
@@ -109,6 +115,7 @@ class LinkService : Service() {
         super.onCreate()
         prefs = LinkPrefs(this)
         ringer = Ringer(this) { on -> ringingChanged(on) }
+        awake = PhoneStorage.Awake(this)
         running = this
         getSystemService(NotificationManager::class.java).run {
             createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN))
@@ -147,8 +154,10 @@ class LinkService : Service() {
         files.shutdownNow()
         sender.shutdown()
         worker?.interrupt()
+        tunnelThreads.shutdown()
+        awake.end()
         val open = link
-        Thread { open?.close() }.start() // closing touches the network
+        Thread { open?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
 
@@ -192,7 +201,9 @@ class LinkService : Service() {
                 lastHeard = System.currentTimeMillis()
                 update { it.copy(connected = true, problem = null) }
                 lastStatus = ""
+                lastStorage = ""
                 sendStatus()
+                sendStorage()
                 wakeFileSender()
                 try {
                     while (!stopped) { val m = open.receive(); lastHeard = System.currentTimeMillis(); handle(m) }
@@ -201,6 +212,7 @@ class LinkService : Service() {
                 } finally {
                     link = null
                     open.close()
+                    closeTunnels()
                     receiver.reset()
                     main.post { ringer.stop() } // nobody could stop it from the Mac any more
                     if (!stopped) update { it.copy(connected = false) }
@@ -256,6 +268,9 @@ class LinkService : Service() {
         when (m.type) {
             "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
+            "ping" -> post(JSONObject().put("t", "pong"))
+            "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
+            "storage-ask" -> if (!PhoneStorage.isAllowed(this)) PhoneStorage.ask(this, prefs.macName)
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "file-begin", "file-data", "file-end" -> {
                 val answer = receiver.handle(m) ?: return
@@ -301,6 +316,45 @@ class LinkService : Service() {
             }
         }
     }
+
+    // ---- Storage ----
+
+    @Volatile private var lastStorage = ""
+
+    /** Tells the Mac whether it can open the storage, when that changed. */
+    private fun sendStorage() {
+        if (link == null) return
+        val allowed = PhoneStorage.isAllowed(this)
+        if (allowed) PhoneStorage.answered(this)
+        val camera = if (allowed) PhoneStorage.cameraPath(this) else ""
+        val now = "${prefs.shareStorage} $allowed $camera"
+        if (now == lastStorage) return
+        lastStorage = now
+        post(JSONObject().put("t", "storage").put("on", prefs.shareStorage).put("allowed", allowed).put("camera", camera))
+        if (!prefs.shareStorage || !allowed) runCatching { tunnelThreads.execute { closeTunnels() } }
+    }
+
+    /** The Mac has something to ask about files: give it a connection of its own, so nothing else has to wait. */
+    private fun openStorage(id: String, base: String) {
+        val key = prefs.key ?: return
+        val host = Prefs(this).host ?: return
+        if (!prefs.shareStorage || !PhoneStorage.isAllowed(this)) return sendStorage()
+        if (base.length < 16 || tunnels.size >= 32) return
+        awake.busy()
+        val main = link
+        runCatching {
+            tunnelThreads.execute {
+                try {
+                    StorageTunnel(ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id), awake::busy).use {
+                        tunnels += it
+                        try { if (link === main && !stopped) PhoneStorage.serve(this, it, base) } finally { tunnels -= it }
+                    }
+                } catch (e: Exception) { Log.i(TAG, "Storage connection ended: $e") }
+            }
+        }
+    }
+
+    private fun closeTunnels() = synchronized(tunnels) { tunnels.toList() }.forEach { it.close() }
 
     // ---- Battery ----
 

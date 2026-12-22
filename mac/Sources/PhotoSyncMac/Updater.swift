@@ -47,7 +47,7 @@ enum Updater {
         let backups = Store.supportDir.appendingPathComponent("Backups", isDirectory: true)
         let dir = backups.appendingPathComponent("before-update-\(stamp)", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        for name in ["received.json", "devices.json"] {
+        for name in ["received.json", "devices.json", "linked-phones.json"] {
             let src = Store.supportDir.appendingPathComponent(name)
             if fm.fileExists(atPath: src.path) { try fm.copyItem(at: src, to: dir.appendingPathComponent(name)) }
         }

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -81,6 +83,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         Small("See this phone's notifications on your Mac, close them there, and reply to messages. Android asks you to allow this first.")
         Button(onClick = { explain = true }) { Text("Allow notifications") }
     }
+    StorageOption(prefs)
     Text("Files")
     Small("Share any file and choose \"Mac Downloads\". Files from your Mac arrive in Download, in the DropDroid folder.")
     Text("Find this phone")
@@ -103,6 +106,23 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             }) { Text("App info") }
         },
     )
+}
+
+@Composable
+private fun StorageOption(prefs: LinkPrefs) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(prefs.shareStorage) }
+    var allowed by remember { mutableStateOf(PhoneStorage.isAllowed(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = PhoneStorage.isAllowed(context) }
+    LaunchedEffect(on, allowed) { LinkService.storageChanged() }
+    if (allowed) Option("Storage on your Mac", "Open this phone's files in Finder.", on) { on = it; prefs.shareStorage = it }
+    else {
+        Text("Storage on your Mac")
+        Small("Open this phone's files in Finder, over Wi-Fi. Only your own Mac can, and it's encrypted. Android asks you to allow access to all files first.")
+        Button(onClick = {
+            if (Build.VERSION.SDK_INT >= 30) context.startActivity(PhoneStorage.settings(context)) else ask.launch(PhoneStorage.OLD_PERMISSIONS)
+        }) { Text("Allow file access") }
+    }
 }
 
 private fun openListenerSettings(context: Context) {

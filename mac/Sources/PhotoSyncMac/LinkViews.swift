@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// The menu's section for connected phones: battery, ringing and sending files.
 struct LinkSection: View {
     @ObservedObject var link: LinkModel
+    @ObservedObject var storage: PhoneStorage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -42,6 +43,12 @@ struct LinkSection: View {
                 .disabled(!online)
                 .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
+                Button { storage.open(phone) } label: {
+                    Image(systemName: storage.isOpen(phone.id) ? "externaldrive.fill" : "externaldrive").frame(width: 18, height: 16)
+                }
+                .disabled(!online || storage.states[phone.id] == .opening)
+                .help("Show \(phone.name)'s files in Finder")
+                .accessibilityLabel("Open phone storage")
                 Button { link.showSendWindow(for: phone) } label: {
                     Image(systemName: "paperplane").frame(width: 18, height: 16)
                 }
@@ -57,6 +64,7 @@ struct LinkSection: View {
         guard link.online.contains(phone.id) else { return "Not connected right now" }
         if link.ringing.contains(phone.id) { return "Ringing…" }
         guard let b = link.battery[phone.id] else { return "Connected" }
+        if storage.states[phone.id] == .opening { return "Opening its storage…" }
         return "\(b.percent)%\(b.charging ? " · charging" : "")"
     }
 
@@ -91,6 +99,7 @@ struct LinkSection: View {
 /// The settings tab for connected phones.
 struct LinkSettings: View {
     @ObservedObject var link: LinkModel
+    @ObservedObject var storage: PhoneStorage
 
     var body: some View {
         Section {
@@ -111,17 +120,27 @@ struct LinkSettings: View {
         } footer: {
             FooterText("To mute an app, choose Mute This App from the options on one of its notifications.")
         }
+        Section {
+            Toggle(isOn: $storage.automatic) {
+                Text("Open the phone's storage automatically")
+                Text("It appears in Finder whenever the phone is connected, and goes away when the phone does.")
+            }
+        } footer: {
+            FooterText("Files go over your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
+        }
         Section("Connected phones") {
             if link.phones.isEmpty {
                 Text("In DropDroid on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
             }
             ForEach(link.phones) { phone in
                 LabeledContent {
+                    if storage.isOpen(phone.id) { Button("Eject") { storage.eject(phone.id) } }
+                    else { Button("Open Storage") { storage.open(phone) }.disabled(!link.online.contains(phone.id)) }
                     Button("Send Files…") { link.showSendWindow(for: phone) }
                     Button("Disconnect") { link.disconnect(phone) }
                 } label: {
                     Text(phone.name)
-                    Text(link.online.contains(phone.id) ? "Connected" : "Not connected right now")
+                    Text(status(phone))
                 }
             }
         }
@@ -132,6 +151,18 @@ struct LinkSettings: View {
                 Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
             }
             .font(.callout)
+        }
+    }
+}
+
+private extension LinkSettings {
+    func status(_ phone: LinkedPhone) -> String {
+        guard link.online.contains(phone.id) else { return "Not connected right now" }
+        switch storage.states[phone.id] {
+        case .opening: return "Opening its storage…"
+        case .open: return "Connected, storage open in Finder"
+        case .failed(let why): return why
+        default: return "Connected"
         }
     }
 }

@@ -5,11 +5,15 @@
 
 The control port answers GET with everything the phone said. POST /send sends the JSON in the body
 as a message, POST /file?<name> sends the body as a file, POST /drop loses the connection.
+Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer does.
 """
 import argparse, http.server, json, os, socket, sys, threading, time, urllib.parse, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_peer import Mac, b64, unb64
+
+
+BASE = "/dropdroid-0123456789abcdef/Test Phone"
 
 
 class LinkMac(Mac):
@@ -19,6 +23,8 @@ class LinkMac(Mac):
         super().__init__(port, control)
         self.control.server_close()
         mac = self
+        self.waiting = {}
+        threading.Thread(target=self._storage, args=(socket.create_server(("127.0.0.1", 8770)),), daemon=True).start()
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -46,6 +52,26 @@ class LinkMac(Mac):
             def log_message(self, *a): pass
         self.control = http.server.ThreadingHTTPServer(("", control), Control)
 
+    def _storage(self, srv):
+        while True:
+            client, _ = srv.accept()
+            tid = str(uuid.uuid4())
+            self.waiting[tid] = client
+            if self.live: self.live.send({"t": "storage-open", "id": tid, "base": BASE})
+            else: client.close()
+
+    def _tunnel(self, w, client):
+        def to_phone():
+            try:
+                while data := client.recv(256 * 1024): w.send({"t": "data"}, data)
+            except OSError: pass
+            try: w.sock.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+        threading.Thread(target=to_phone, daemon=True).start()
+        try:
+            while True: client.sendall(w.recv()[1])
+        finally: client.close()
+
     def _session(self, w, m):
         key = self.phones.get(m["id"])
         if not key: return w.write_plain({"t": "error", "code": "unknown-phone"})
@@ -53,7 +79,9 @@ class LinkMac(Mac):
         w.write_plain({"t": "hello-ok", "n": b64(n_m)})
         w.secure(key, unb64(m["n"]), n_m)
         w.send({"t": "ready", "name": "Test Mac"})
-        assert w.recv()[0]["t"] == "ready"
+        ready = w.recv()[0]
+        assert ready["t"] == "ready"
+        if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
         print("phone connected", flush=True)
         while True:

@@ -27,6 +27,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendNotifications", true)
         set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
 
+    /** Whether the Mac may open this phone's storage. Android has to allow it too (PhoneStorage). */
+    var shareStorage: Boolean
+        get() = sp.getBoolean("shareStorage", true)
+        set(v) = sp.edit().putBoolean("shareStorage", v).apply()
+
     fun savePairing(mac: PairedMac, port: Int) = sp.edit()
         .putString("macName", mac.name).putInt("port", port)
         .putString("key", Base64.getEncoder().encodeToString(mac.key)).putBoolean("enabled", true).apply()

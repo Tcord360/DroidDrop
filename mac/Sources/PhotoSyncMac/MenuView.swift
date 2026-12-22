@@ -100,10 +100,11 @@ struct MenuView: View {
                 .padding(.bottom, 12)
 
             VStack(alignment: .leading, spacing: 12) {
+                if !AppDefaults.embedded { updateCard }
                 statusCard
                 if model.photosDenied && model.importToPhotos { photosWarning }
                 phonesSection
-                if !model.devices.isEmpty { LinkSection(link: model.link) }
+                if !model.devices.isEmpty { LinkSection(link: model.link, storage: model.link.storage) }
                 sleepCard
                 if !model.activity.isEmpty { activitySection }
             }
@@ -119,6 +120,7 @@ struct MenuView: View {
             guard !model.isPreview else { return }
             model.refresh(scanDisk: true)
             model.link.recheckNotifications()
+            model.checkForUpdatesNowAndThen()
             Task { await model.loadAlbums() }
         }
     }
@@ -184,6 +186,31 @@ struct MenuView: View {
         guard model.port != nil else { return model.serverStatus }
         if let ip = model.addresses.first { return "Ready · \(ip)" }
         return "Ready for phones"
+    }
+
+    // MARK: Update
+
+    /// Only when there's something to say; the Update button in the footer is always there.
+    @ViewBuilder private var updateCard: some View {
+        switch model.update {
+        case let .available(build):
+            Card {
+                CardRow(symbol: "arrow.down.circle.fill", title: "Version 1.0.\(build) is ready",
+                        subtitle: "Keeps your settings and phones") {
+                    Button("Update") { Task { await model.updateNow() } }.glassButton(prominent: true).controlSize(.small)
+                }
+            }
+        case .checking: updateRow("Looking for a newer version…")
+        case let .working(message): updateRow(message)
+        case .upToDate: Card { CardRow(symbol: "checkmark.circle.fill", tint: .green, title: "You have the latest version", subtitle: Updater.currentVersion) }
+        case let .failed(message):
+            Card { CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Updating didn't work", subtitle: message) }.help(message)
+        case .idle: EmptyView()
+        }
+    }
+
+    private func updateRow(_ text: String) -> some View {
+        Card { CardRow(symbol: "arrow.down.circle", title: text) { ProgressView().controlSize(.small) } }
     }
 
     // MARK: Status
@@ -390,18 +417,11 @@ struct MenuView: View {
             Button { model.openInbox() } label: { Label("Inbox", systemImage: "folder") }
             OpenSettingsButton { Label("Settings", systemImage: "gearshape") }
             Spacer()
-            if AppDefaults.embedded {
-                // MacMod's handles updates and quitting.
-            } else if case let .available(build) = model.update {
-                Button { Task { await model.installUpdate(build: build) } } label: {
-                    Label("Update", systemImage: "arrow.down.circle.fill")
-                }
-                .glassButton(prominent: true)
-                .help("Install version 1.0.\(build). Settings, phones and photos are kept.")
-            } else if case let .working(message) = model.update {
-                ProgressView().controlSize(.small).help(message)
-            }
+            // MacMod's handles updates and quitting.
             if !AppDefaults.embedded {
+                Button("Update") { Task { await model.updateNow() } }
+                    .disabled(model.isUpdating)
+                    .help("Installs the newest version. Settings, phones and photos are kept.")
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }
@@ -443,6 +463,26 @@ struct OpenSettingsButton<Content: View>: View {
                 openSettings()
             } label: { content }
         }
+    }
+}
+
+/// Opens Settings from outside SwiftUI, for the phone icon's menu.
+@MainActor
+enum SettingsWindow {
+    private static var window: NSWindow?
+
+    static func open(_ model: AppModel) {
+        if let action = OpenSettingsHook.action { return action() }
+        if window == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(model)))
+            w.title = "DropDroid Settings"
+            w.styleMask = [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 }
 

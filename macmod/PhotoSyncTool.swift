@@ -75,6 +75,11 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
             let item = ModMenu.item("Send Files to \(phone.name)…", target: self, action: #selector(sendFiles))
             item.representedObject = phone.id
             menu.addItem(item)
+            if model?.link.online.contains(phone.id) == true {
+                let storage = ModMenu.item("Open \(phone.name)'s Storage", target: self, action: #selector(openStorage))
+                storage.representedObject = phone.id
+                menu.addItem(storage)
+            }
         }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
     }
@@ -82,6 +87,11 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     @objc private func sendFiles(_ item: NSMenuItem) {
         guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
         link.showSendWindow(for: phone)
+    }
+
+    @objc private func openStorage(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        link.storage.open(phone)
     }
 
     @objc private func openInbox() { model?.openInbox() }

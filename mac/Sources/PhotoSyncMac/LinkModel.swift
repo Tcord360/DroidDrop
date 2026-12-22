@@ -34,6 +34,7 @@ final class LinkModel: ObservableObject {
     var onLog: ((_ text: String, _ symbol: String, _ isError: Bool) -> Void)?
 
     let server: LinkServer?
+    let storage: PhoneStorage
     private let isPreview: Bool
     private let notifier = PhoneNotifier()
     private let panels = LinkPanels()
@@ -46,7 +47,7 @@ final class LinkModel: ObservableObject {
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
-        guard !preview else { server = nil; return }
+        guard !preview else { server = nil; storage = PhoneStorage(server: nil); return }
 
         if let data = d.data(forKey: "mutedPhoneApps"),
            let apps = try? JSONDecoder().decode([MutedApp].self, from: data) { mutedApps = apps }
@@ -59,7 +60,9 @@ final class LinkModel: ObservableObject {
         let server = LinkServer(macID: macID, macName: macName, phones: saved,
                                 tempDir: folder.appendingPathComponent("incoming-link", isDirectory: true))
         self.server = server
+        storage = PhoneStorage(server: server)
         phones = saved
+        storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
         server.onOnline = { [weak self] ids in MainActor.assumeIsolated { self?.onlineChanged(ids) } }
         server.onPairRequest = { [weak self] r in MainActor.assumeIsolated { self?.pairRequestChanged(r) } }
@@ -82,6 +85,7 @@ final class LinkModel: ObservableObject {
     private func onlineChanged(_ ids: Set<String>) {
         online = ids
         ringing.formIntersection(ids)
+        storage.onlineChanged(ids, phones: phones)
     }
 
     private func pairRequestChanged(_ request: LinkRequest?) {
@@ -105,6 +109,7 @@ final class LinkModel: ObservableObject {
     }
 
     func disconnect(_ phone: LinkedPhone) {
+        storage.forget(phone.id)
         server?.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
@@ -133,6 +138,8 @@ final class LinkModel: ObservableObject {
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
+        case "storage":
+            storage.phoneSaid(m, phone)
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
@@ -270,6 +277,7 @@ final class LinkModel: ObservableObject {
         phones = [phone]
         online = ["p"]
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
+        storage.loadPreviewData(phoneID: "p", open: busy)
         mutedApps = [MutedApp(id: "com.example.game", name: "Candy Game")]
         if busy {
             ringing = ["p"]

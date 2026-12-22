@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, photos, phone, sleep, updates
+    case general, photos, phone, menu, sleep, updates
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: return "General"
         case .photos: return "Photos"
         case .phone: return "Phone"
+        case .menu: return "Phone Icon"
         case .sleep: return "Sleep"
         case .updates: return "Updates"
         }
@@ -18,6 +19,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .photos: return "photo.on.rectangle"
         case .phone: return "iphone"
+        case .menu: return "menubar.rectangle"
         case .sleep: return "moon"
         case .updates: return "arrow.down.circle"
         }
@@ -26,10 +28,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @State var tab: SettingsTab = .general
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: $model.settingsTab) {
             ForEach(SettingsTab.allCases.filter { !(AppDefaults.embedded && $0 == .updates) }) { t in
                 SettingsPage(tab: t)
                     .tabItem { Label(t.title, systemImage: t.symbol) }
@@ -50,7 +51,8 @@ struct SettingsPage: View {
             switch tab {
             case .general: general
             case .photos: photos
-            case .phone: LinkSettings(link: model.link)
+            case .phone: LinkSettings(link: model.link, storage: model.link.storage)
+            case .menu: PhoneMenuSettings(menu: model.phoneMenu)
             case .sleep: sleep
             case .updates: updates
             }
@@ -270,14 +272,12 @@ struct SettingsPage: View {
             }
             HStack {
                 Spacer()
-                Button("Check Now") { Task { await model.checkForUpdates() } }
-                if case let .available(build) = model.update {
-                    Button("Install and Restart") { Task { await model.installUpdate(build: build) } }
-                        .buttonStyle(.borderedProminent)
-                }
+                Button("Check Now") { Task { await model.checkForUpdates() } }.disabled(model.isUpdating)
+                Button("Update") { Task { await model.updateNow() } }
+                    .buttonStyle(.borderedProminent).disabled(model.isUpdating)
             }
         } footer: {
-            FooterText("Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
+            FooterText("Update installs the newest version and restarts DropDroid. Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
         }
     }
 }

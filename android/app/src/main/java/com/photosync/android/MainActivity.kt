@@ -1,9 +1,11 @@
 package com.photosync.android
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -31,9 +33,12 @@ import com.photosync.android.clip.ClipCard
 import com.photosync.android.clip.ClipSyncService
 import com.photosync.android.link.LinkCard
 import com.photosync.android.link.LinkService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,6 +140,11 @@ private fun App() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        val updates = remember { UpdateState(context, scope) }
+        LaunchedEffect(refresh) { updates.checkQuietly() }
+        // Up here when there's something to install, otherwise at the bottom.
+        if (updates.latest != null) UpdateCard(updates)
+
         if (!full) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,71 +225,95 @@ private fun App() {
         // Works on its own: the Mac side is the Clipboard Sync tool in MacMod's.
         key(refresh) { ClipCard() }
 
-        UpdateCard()
+        if (updates.latest == null) UpdateCard(updates)
+    }
+}
+
+/** What the Update button is doing. Android keeps settings and paired Macs when it installs over this version. */
+private class UpdateState(private val context: Context, private val scope: CoroutineScope) {
+    var status by mutableStateOf<String?>(null)
+        private set
+    /** Set when there's a newer version. */
+    var latest by mutableStateOf<Updater.Release?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var checkedAt = 0L
+
+    /** When the app opens, at most once an hour. Says nothing unless there's a newer version. */
+    suspend fun checkQuietly() {
+        if (busy || latest != null || (checkedAt != 0L && SystemClock.elapsedRealtime() - checkedAt < 3_600_000)) return
+        checkedAt = SystemClock.elapsedRealtime()
+        withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }.onSuccess(::found)
+    }
+
+    private fun found(release: Updater.Release) {
+        if (release.build > Updater.currentBuild) { latest = release; status = null }
+    }
+
+    /** The button: looks for a newer version and installs it. */
+    fun update() {
+        if (busy) return
+        busy = true; progress = 0f; status = "Checking…"
+        scope.launch {
+            try {
+                val release = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+                found(release)
+                if (latest == null) { status = "You have the latest version."; return@launch }
+                status = "Downloading version 1.0.${release.build}…"
+                val apk = withContext(Dispatchers.IO) { Updater.download(context) { p -> progress = p } }
+                install(apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status = "That didn't work: ${e.message}"
+            } finally { busy = false }
+        }
+    }
+
+    private fun install(apk: File) {
+        when {
+            Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
+                status = "Allow DropDroid to install updates, then come back and tap Update again."
+                Updater.openInstallPermissionSettings(context)
+            }
+            Updater.sameSigner(context, apk) -> {
+                status = "Confirm the update in the window that opens."
+                Updater.install(context, apk)
+            }
+            Updater.saveToDownloads(context, apk) -> {
+                status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
+                    "1. Uninstall DropDroid.\n2. Open PhotoSync-android.apk from Downloads.\n" +
+                    "3. Pair with your Mac and choose Restore: your settings and history come back."
+            }
+            else -> {
+                status = "Uninstall DropDroid, install the new version from the page that opens, then pair and choose Restore."
+                Updater.openReleasePage(context)
+            }
+        }
     }
 }
 
 @Composable
-private fun UpdateCard() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    var latest by remember { mutableStateOf<Updater.Release?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-
-    fun check() {
-        busy = true; status = "Checking…"; latest = null
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }
-            busy = false
-            r.onSuccess {
-                if (it.build > Updater.currentBuild) { latest = it; status = "Version 1.0.${it.build} is available" }
-                else status = "You have the latest version"
-            }.onFailure { status = "Couldn't check: ${it.message}" }
-        }
-    }
-
-    fun update() {
-        busy = true; progress = 0f; status = "Downloading…"
-        scope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching { Updater.download(context) { p -> progress = p } }
-            }
-            busy = false
-            r.onSuccess { apk ->
-                when {
-                    Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
-                        status = "Allow DropDroid to install updates, then come back and tap Update again."
-                        Updater.openInstallPermissionSettings(context)
-                    }
-                    Updater.sameSigner(context, apk) -> {
-                        status = "Confirm the update in the window that opens. Your pairing and settings are kept."
-                        Updater.install(context, apk)
-                    }
-                    Updater.saveToDownloads(context, apk) -> {
-                        status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
-                            "1. Uninstall DropDroid.\n2. Open PhotoSync-android.apk from Downloads.\n" +
-                            "3. Pair with your Mac and choose Restore: your settings and history come back."
-                    }
-                    else -> {
-                        status = "Uninstall DropDroid, install the new version from the page that opens, then pair and choose Restore."
-                        Updater.openReleasePage(context)
-                    }
-                }
-            }.onFailure { status = "Download failed: ${it.message}" }
-        }
-    }
-
-    Card(Modifier.fillMaxWidth()) {
+private fun UpdateCard(state: UpdateState) {
+    val latest = state.latest
+    Card(Modifier.fillMaxWidth(), colors = if (latest == null) CardDefaults.cardColors()
+        else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("App version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
-            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (busy && progress > 0f) LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { check() }, enabled = !busy) { Text("Check for updates") }
-                latest?.let { Button(onClick = { update() }, enabled = !busy) { Text("Update") } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (latest == null) "DropDroid ${BuildConfig.VERSION_NAME}" else "Version 1.0.${latest.build} is ready",
+                        style = MaterialTheme.typography.titleSmall)
+                    Text("Updating keeps your settings and paired devices.", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.width(12.dp))
+                if (latest == null) OutlinedButton(onClick = state::update, enabled = !state.busy) { Text("Update") }
+                else Button(onClick = state::update, enabled = !state.busy) { Text("Update") }
             }
+            state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (state.busy && state.progress > 0f) LinearProgressIndicator(progress = { state.progress }, Modifier.fillMaxWidth())
         }
     }
 }
