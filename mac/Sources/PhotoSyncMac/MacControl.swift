@@ -31,6 +31,9 @@ final class MacControl: ObservableObject {
     private var checking: Timer?
     private var panel: NSPanel?
 
+    /// The display the phone is looking at, where its taps go.
+    var shownDisplay: CGDirectDisplayID?
+
     private var position = CGPoint.zero
     private var movedAt = Date.distantPast
     private var buttons: Set<String> = []
@@ -95,17 +98,31 @@ final class MacControl: ObservableObject {
 
     // MARK: Permission
 
-    private static func tryMoving(_ done: @escaping (Bool) -> Void) {
+    /// Moves the pointer by a point and looks whether it's there. Someone may be moving it at the same time;
+    /// then neither answer is certain, so it tries again for a moment.
+    private static func tryMoving(_ done: @escaping (Bool) -> Void) { tryMoving(12, done) }
+
+    private static func tryMoving(_ tries: Int, _ done: @escaping (Bool) -> Void) {
         guard let start = CGEvent(source: nil)?.location else { return done(false) }
         let there = CGPoint(x: start.x > 1 ? start.x - 1 : start.x + 1, y: start.y)
         func move(_ p: CGPoint) {
             CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
         }
+        func near(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 0.6 && abs(a.y - b.y) < 0.6 }
+        // Looks often, to see it arrive before a hand moves it on.
+        func arrives(_ from: CGPoint, _ to: CGPoint, looks: Int = 60, then: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.002) {
+                guard let now = CGEvent(source: nil)?.location else { return done(false) }
+                if near(now, to) { return then() }
+                if near(now, from) { return looks > 1 ? arrives(from, to, looks: looks - 1, then: then) : done(false) }
+                if tries > 1 { tryMoving(tries - 1, done) } else { done(false) }
+            }
+        }
+        // There and back: a hand that happens to go the same way doesn't return at once.
         move(there)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            let works = CGEvent(source: nil).map { abs($0.location.x - there.x) < 0.6 && abs($0.location.y - there.y) < 0.6 } ?? false
-            if works { move(start) }
-            done(works)
+        arrives(start, there) {
+            move(start)
+            arrives(there, start) { done(true) }
         }
     }
 
@@ -160,14 +177,20 @@ final class MacControl: ObservableObject {
     /// The app macOS lists: ours, or MacMod's when this runs inside it.
     static var appName: String { AppDefaults.embedded ? "MacMod's" : "DroidDrop" }
 
+    /// A name in System Settings, which is in the Mac's language while this app is in English.
+    static func setting(_ english: String, dutch: String) -> String {
+        Locale.preferredLanguages.first?.hasPrefix("nl") == true ? "\(dutch) (\(english))" : english
+    }
+    static var privacy: String { setting("Privacy & Security", dutch: "Privacy en beveiliging") }
+
     static var steps: [String] {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         if v.majorVersion > 27 || (v.majorVersion == 27 && v.minorVersion >= 3) {
-            return ["Open Privacy & Security › System & App Protection Override.",
+            return ["Open \(privacy) › \(setting("System & App Protection Override", dutch: "Opheffing systeem- en appbeveiliging")).",
                     "Click + and choose \(appName).",
                     "Choose Override System Protections, click OK next to each item, and then Allow."]
         }
-        return ["Open Privacy & Security › \(v.majorVersion == 27 ? "Device Control and Data Access" : "Accessibility").",
+        return ["Open \(privacy) › \(v.majorVersion == 27 ? "Device Control and Data Access" : setting("Accessibility", dutch: "Toegankelijkheid")).",
                 "Turn on \(appName). If it isn't in the list, add it with +."]
     }
 
@@ -189,6 +212,9 @@ final class MacControl: ObservableObject {
         wake()
         switch m["k"] as? String {
         case "move": move(number("x"), number("y"))
+        case "to":
+            let d = CGDisplayBounds(shownDisplay ?? CGMainDisplayID())
+            place(CGPoint(x: d.minX + min(max(number("x"), 0), 1) * (d.width - 1), y: d.minY + min(max(number("y"), 0), 1) * (d.height - 1)), from: here())
         case "button":
             guard let name = m["b"] as? String, ["left", "right"].contains(name) else { return }
             button(name, m["on"] as? Bool ?? false)
@@ -207,7 +233,10 @@ final class MacControl: ObservableObject {
 
     private func move(_ dx: CGFloat, _ dy: CGFloat) {
         let from = here()
-        let to = Self.onScreen(CGPoint(x: from.x + dx, y: from.y + dy), from: from, displays: Self.displays())
+        place(Self.onScreen(CGPoint(x: from.x + dx, y: from.y + dy), from: from, displays: Self.displays()), from: from)
+    }
+
+    private func place(_ to: CGPoint, from: CGPoint) {
         position = to
         movedAt = Date()
         let type: CGEventType = buttons.contains("left") ? .leftMouseDragged : buttons.contains("right") ? .rightMouseDragged : .mouseMoved

@@ -10,7 +10,7 @@ Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer
 import argparse, http.server, json, os, socket, sys, threading, time, urllib.parse, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from clip_peer import Mac, b64, unb64
+from clip_peer import Mac, b64, unb64, video
 
 
 BASE = "/dropdroid-0123456789abcdef/Test Phone"
@@ -24,7 +24,7 @@ ABOUT = {"t": "mac", "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple 
 
 class LinkMac(Mac):
     def __init__(self, folder, port, control):
-        self.folder, self.messages, self.files = folder, [], []
+        self.folder, self.messages, self.files, self.screen = folder, [], [], None
         os.makedirs(folder, exist_ok=True)
         super().__init__(port, control)
         self.control.server_close()
@@ -34,7 +34,7 @@ class LinkMac(Mac):
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files})
+                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -66,6 +66,24 @@ class LinkMac(Mac):
             if self.live: self.live.send({"t": "storage-open", "id": tid, "base": BASE})
             else: client.close()
 
+    def _show_screen(self, w):
+        """What the phone's screen sends. The control port gives its size and the number of pictures; the video goes to a file."""
+        self.screen = {"pictures": 0, "formats": [], "open": True}
+        try:
+            with open(os.path.join(self.folder, "screen.h264"), "wb") as f:
+                while True:
+                    h, p = w.recv()
+                    if h["t"] == "format": self.screen["formats"].append([h["w"], h["h"]])
+                    else: self.screen["pictures"] += 1
+                    f.write(p); f.flush()
+        finally: self.screen["open"] = False
+
+    def _send_screen(self, w):
+        config, pictures = video()
+        w.send({"t": "format", "w": 640, "h": 400}, config)
+        while True:
+            for key, p in pictures: w.send({"t": "frame", "key": key}, p); time.sleep(1 / 30)
+
     def _tunnel(self, w, client):
         def to_phone():
             try:
@@ -87,6 +105,8 @@ class LinkMac(Mac):
         w.send({"t": "ready", "name": "Test Mac"})
         ready = w.recv()[0]
         assert ready["t"] == "ready"
+        if ready.get("tunnel") == "phone-screen": return self._show_screen(w)
+        if ready.get("tunnel") == "mac-screen": return self._send_screen(w)
         if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
         print("phone connected", flush=True)

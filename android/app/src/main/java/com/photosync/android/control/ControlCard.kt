@@ -27,8 +27,11 @@ fun ControlCard(connected: Boolean) {
         Item(R.drawable.sym_trackpad_input, "Trackpad and keyboard",
             if (connected) "Use this phone to control your Mac" else "Works once your Mac is connected",
             onClick = if (connected) ({ context.startActivity(Intent(context, TrackpadActivity::class.java)) }) else null)
+        Item(R.drawable.sym_desktop_mac, "Your Mac's screen",
+            if (connected) "See it here, tap and type on it" else "Works once your Mac is connected",
+            onClick = if (connected) ({ context.startActivity(Intent(context, MacScreenActivity::class.java)) }) else null)
         SwitchItem(R.drawable.sym_touch_app, "Control this phone from your Mac",
-            if (allowed) "Choose Control Phone in DroidDrop on your Mac" else "Use your Mac's trackpad and keyboard here",
+            if (allowed) "Choose Control Phone or Show Phone Screen in DroidDrop on your Mac" else "Use your Mac's trackpad and keyboard here",
             allowed) { if (it) explain = true else openAccessibility(context) }
     }
 

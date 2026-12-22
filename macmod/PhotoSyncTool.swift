@@ -79,6 +79,9 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 let storage = ModMenu.item("Open \(phone.name)'s Storage", target: self, action: #selector(openStorage))
                 storage.representedObject = phone.id
                 menu.addItem(storage)
+                let screen = ModMenu.item("Show \(phone.name)'s Screen", target: self, action: #selector(showScreen))
+                screen.representedObject = phone.id
+                menu.addItem(screen)
                 let control = ModMenu.item("Control \(phone.name)", target: self, action: #selector(controlPhone))
                 control.representedObject = phone.id
                 menu.addItem(control)
@@ -95,6 +98,11 @@ final class PhotoSyncTool: NSObject, MacModPlugin, NSPopoverDelegate {
     @objc private func openStorage(_ item: NSMenuItem) {
         guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
         link.storage.open(phone)
+    }
+
+    @objc private func showScreen(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { link.phoneScreen.start(phone) } }
     }
 
     @objc private func controlPhone(_ item: NSMenuItem) {

@@ -15,8 +15,9 @@ env:
 
 jobs:
   mac:
-    # macos-26 runners often sit in the queue; macos-15 with the newest Xcode (26 SDK) builds the same app.
-    runs-on: macos-15
+    # GitHub's Apple silicon Macs can have a queue so long that it gives up on the job. Its Intel ones don't,
+    # and with the newest Xcode (26 SDK) they build the same Apple silicon app.
+    runs-on: macos-15-intel
     env:
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
@@ -49,7 +50,11 @@ jobs:
 
       - name: Build PhotoSync.app
         working-directory: mac
-        run: BUILD_NUMBER=$((100 + RUN)) ./build_app.sh
+        run: |
+          BUILD_NUMBER=$((100 + RUN)) BUILD_ARCH=arm64 ./build_app.sh
+          lipo -archs PhotoSync.app/Contents/MacOS/PhotoSync | grep -x arm64
+          codesign --verify --deep --strict PhotoSync.app
+          codesign -d -r- PhotoSync.app
 
       # Optional: with an Apple Developer account, add these repository secrets and the
       # app is signed + notarized, so it opens with no security warning at all:

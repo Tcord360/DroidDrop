@@ -1,0 +1,16 @@
+package com.photosync.android.link
+
+import android.content.Context
+import com.photosync.android.Prefs
+import com.photosync.android.clip.ClipLink
+
+/** More encrypted connections to the Mac, for what would hold up the main one. */
+object LinkTunnels {
+    /** [id] tells the Mac what this one is for. Returns null when the phone isn't paired. */
+    fun open(context: Context, id: String): ClipLink? {
+        val prefs = LinkPrefs(context)
+        val key = prefs.key ?: return null
+        val host = Prefs(context).host ?: return null
+        return ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id)
+    }
+}

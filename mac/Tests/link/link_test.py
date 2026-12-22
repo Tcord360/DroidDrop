@@ -7,7 +7,7 @@ import os, re, shutil, stat, subprocess, sys, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
-from clip_peer import Phone
+from clip_peer import Phone, video
 
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
@@ -191,6 +191,50 @@ try:
         print("ok  this Mac's trackpad and keyboard go to the phone, and come back")
     else:
         print("--  the window can't get the focus on this test Mac, so catching the pointer wasn't tested:", output().splitlines()[-1])
+
+    # ---- The phone's screen in a window ----
+    tell("screen")
+    ask = expect(w, "screen-ask")[0]
+    if expect(w, "touch-start")[0]["screen"] is not True: fail("the window should say it has its own pointer")
+    w.send({"t": "touch-state", "on": True, "allowed": True, "typing": True})
+    try: phone.connect(tunnel="made-up").recv(); fail("a made-up id got a connection")
+    except (ConnectionError, OSError): pass
+    s = phone.connect(tunnel=ask["id"])
+    config, pictures = video()
+    s.send({"t": "format", "w": 640, "h": 400}, config)
+    s.send({"t": "frame", "key": False}, pictures[1][1])  # nothing to build on yet: skipped
+    for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
+    def screen(): tell("screen-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("SCREEN")][-1]
+    wait("the pictures", lambda: screen() == f"SCREEN showing true {len(pictures)} 640")
+    s.sock.close()
+    wait("the window to say it ended", lambda: screen().startswith("SCREEN ended"))
+    tell("screen-close"); expect(w, "touch-stop")
+    print("ok  the phone's screen plays in a window")
+
+    # ---- This Mac's screen ----
+    tell("may-capture"); wait("macOS's answer", lambda: "MAYCAPTURE" in output())
+    w.send({"t": "mac-screen-start"})
+    m = expect(w, "mac-screen")[0]
+    if "MAYCAPTURE true" not in output():
+        if m["allowed"]: fail("it promised a picture macOS doesn't allow")
+        print("--  this test Mac doesn't allow screen recording, so only the refusal was tested")
+    else:
+        s = phone.connect(tunnel=m["id"])
+        h, config = s.recv()
+        if h["t"] != "format" or h["w"] < 600: fail(f"no format first: {h}")
+        h, p = s.recv()
+        if h != {"t": "frame", "key": True} or p[:4] != b"\0\0\0\1" or p[4] & 31 not in (5, 6): fail(f"the first picture doesn't stand on its own: {h} {p[:8]}")
+        open(os.path.join(folder, "mac-screen.h264"), "wb").write(config + p)
+        w.send({"t": "control-start"}); expect(w, "control")
+        before = len(events())
+        control("to", x=0.5, y=0.5)
+        wait("the pointer in the middle", lambda: len(events()) > before)
+        w.send({"t": "mac-screen-stop"})
+        try:
+            while True: s.recv()
+        except (ConnectionError, OSError): pass
+        w.send({"t": "control-stop"})
+        print(f"ok  this Mac's screen goes to the phone, {len(p)} bytes for the first picture")
 
     tell("forget")
     try:

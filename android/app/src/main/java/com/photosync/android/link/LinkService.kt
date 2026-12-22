@@ -31,7 +31,9 @@ import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.ClipMessage
 import com.photosync.android.clip.RefusedException
 import com.photosync.android.control.MacControl
+import com.photosync.android.control.MacScreen
 import com.photosync.android.control.PhoneControlService
+import com.photosync.android.control.PhoneScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -300,6 +302,9 @@ class LinkService : Service() {
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
             "control" -> MacControl.heard(m)
+            "screen-ask" -> main.post { PhoneScreen.ask(applicationContext, m.header.optString("id")) }
+            "screen-stop" -> main.post { PhoneScreen.stop(applicationContext) }
+            "mac-screen" -> main.post { MacScreen.heard(m) }
             "file-begin", "file-data", "file-end" -> {
                 val answer = receiver.handle(m) ?: return
                 post(answer)

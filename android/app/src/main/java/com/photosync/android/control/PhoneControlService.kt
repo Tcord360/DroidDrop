@@ -60,13 +60,15 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
 
         /** Whether the Mac asked for this and Android didn't allow it yet. */
         @Volatile private var wanted = false
+        @Volatile private var wantedScreen = false
 
         fun handle(context: Context, m: ClipMessage) {
             main.post {
                 val service = running
                 when (m.type) {
-                    "touch-start" -> if (service != null) service.begin() else {
+                    "touch-start" -> if (service != null) service.begin(m.header.optBoolean("screen")) else {
                         wanted = true
+                        wantedScreen = m.header.optBoolean("screen")
                         report(on = false, allowed = false)
                         ask(context)
                     }
@@ -113,7 +115,7 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
     override fun onServiceConnected() {
         running = this
         answered(this)
-        if (wanted) { wanted = false; begin() }
+        if (wanted) { wanted = false; begin(wantedScreen) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean { leave(); return super.onUnbind(intent) }
@@ -131,7 +133,8 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
 
     // ---- Start and stop ----
 
-    private fun begin() {
+    /** [screen]: the Mac shows this screen and has its own pointer on it, so there's no need for ours. */
+    private fun begin(screen: Boolean) {
         if (pointer == null) {
             val view = Pointer(this)
             val params = WindowManager.LayoutParams(
@@ -164,6 +167,7 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
                     .apply { setReferenceCounted(false); acquire() }
             }.getOrNull()
         }
+        pointer?.hidden = screen
         wakeScreen()
         report(on = true, allowed = true)
     }
@@ -198,6 +202,12 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
             "move" -> {
                 x = (x + dx).coerceIn(0f, view.right() - 1)
                 y = (y + dy).coerceIn(0f, view.bottom() - 1)
+                view.show(x, y, pressed)
+                if (pressed) finger.move(Finger.Point(x, y))
+            }
+            "to" -> {
+                x = (m.optDouble("x", 0.0).toFloat() * view.right()).coerceIn(0f, view.right() - 1)
+                y = (m.optDouble("y", 0.0).toFloat() * view.bottom()).coerceIn(0f, view.bottom() - 1)
                 view.show(x, y, pressed)
                 if (pressed) finger.move(Finger.Point(x, y))
             }
@@ -396,6 +406,8 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
         private var py = 0f
         private var down = false
         private var placed = false
+        var hidden = false
+            set(v) { field = v; invalidate() }
 
         fun right(): Float = (origin[0] + width).coerceAtLeast(1).toFloat()
         fun bottom(): Float = (origin[1] + height).coerceAtLeast(1).toFloat()
@@ -413,6 +425,7 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (hidden) return
             canvas.translate(px - origin[0], py - origin[1])
             if (down) canvas.drawCircle(0f, 0f, 16 * unit, ring)
             canvas.drawPath(arrow, edge)

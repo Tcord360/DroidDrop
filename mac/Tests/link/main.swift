@@ -86,6 +86,10 @@ MainActor.assumeIsolated {
             case "text": key(0, "a", "a"); key(36, "\r", "\r"); key(53, "\u{1b}", "\u{1b}"); key(4, "h", "h", .command)
             default: break
             }
+        case "screen": link.phoneScreen.start(link.phones[0])
+        case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
+        case "screen-close": link.phoneScreen.stop()
+        case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",

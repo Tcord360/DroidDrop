@@ -83,6 +83,38 @@ class ControlTest {
         assertEquals(listOf("left"), touch { slide(3, -90f, 5f) }.all)
     }
 
+    @Test fun screenTouch() {
+        class Out(override var isZoomed: Boolean = false) : ScreenTouch.Out {
+            val all = ArrayList<String>()
+            private fun add(s: String) { if (all.lastOrNull() != s) all += s }
+            override fun point(x: Float, y: Float) = add("at ${x.toInt()}")
+            override fun click(button: String) = add(button)
+            override fun hold(on: Boolean) = add(if (on) "hold" else "release")
+            override fun scroll(phase: String, x: Float, y: Float) = add(phase)
+            override fun pan(dx: Float, dy: Float) = add("pan")
+            override fun zoom(factor: Float, x: Float, y: Float) = add(if (factor > 1) "bigger" else "smaller")
+            override fun felt() {}
+        }
+        fun on(zoomed: Boolean = false, run: ScreenTouch.() -> Unit) = Out(zoomed).also { ScreenTouch(it, 1f).run() }.all
+        fun ScreenTouch.slide() { for (i in 1..5) moved(1, 50f + 10 * i, 50f, 0f, 16L * i) }
+
+        assertEquals(listOf("at 50", "left"), on { fingers(1, 50f, 50f, 0f, 0); moved(1, 53f, 50f, 0f, 20); fingers(0, 53f, 50f, 0f, 80) })
+        assertEquals(listOf("at 50", "right"), on { fingers(1, 50f, 50f, 0f, 0); heldLongEnough(); fingers(0, 50f, 50f, 0f, 600) })
+        assertEquals(listOf("at 50", "hold", "at 70", "at 80", "at 90", "at 100", "release"),
+            on { fingers(1, 50f, 50f, 0f, 0); heldLongEnough(); slide(); fingers(0, 100f, 50f, 0f, 700) })
+        assertEquals(listOf("at 50", "begin", "move", "end"), on { fingers(1, 50f, 50f, 0f, 0); slide(); fingers(0, 100f, 50f, 0f, 90) })
+        assertEquals(listOf("pan"), on(zoomed = true) { fingers(1, 50f, 50f, 0f, 0); slide(); fingers(0, 100f, 50f, 0f, 90) })
+        assertEquals(listOf("pan", "bigger"), on {
+            fingers(1, 50f, 50f, 0f, 0); fingers(2, 80f, 50f, 60f, 10); moved(2, 80f, 50f, 90f, 20)
+            fingers(1, 50f, 50f, 0f, 30); fingers(0, 50f, 50f, 0f, 40)
+        })
+    }
+
+    @Test fun videoSizes() {
+        assertEquals(VideoSize(880, 1920), VideoSize.fit(1080, 2340, 1920))
+        assertEquals(VideoSize(720, 1280), VideoSize.fit(720, 1280, 1920))
+    }
+
     @Test fun mirrorsTyping() {
         fun c(a: String, b: String) = TextMirror.change(a, b).let { it.backspaces to it.text }
         assertEquals(0 to "l", c("hel", "hell"))

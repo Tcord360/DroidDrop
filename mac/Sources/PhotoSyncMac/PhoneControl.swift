@@ -33,7 +33,8 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     private var panel: NSPanel?
     private let typist = Typist()
     private var monitor: Any?
-    private var pressed = false
+    private(set) var pressed = false
+    private var screenChanged: ((Bool) -> Void)?
     private var scrolling = false
     private var endScroll: DispatchWorkItem?
 
@@ -48,8 +49,16 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
 
     // MARK: Start and stop
 
+    /// For the window with the phone's screen: control without catching the pointer. `changed` hears whether it works.
+    func attach(_ phone: LinkedPhone, changed: @escaping (Bool) -> Void) {
+        if state != .off { stop() }
+        self.phone = phone
+        screenChanged = changed
+        ask()
+    }
+
     func start(_ phone: LinkedPhone) {
-        if self.phone?.id != phone.id { stop() }
+        if self.phone?.id != phone.id || screenChanged != nil { stop() }
         self.phone = phone
         ask()
         show()
@@ -58,7 +67,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     private func ask() {
         guard let phone else { return }
         state = .asking
-        send(["t": "touch-start"], phone.id)
+        send(["t": "touch-start", "screen": screenChanged != nil], phone.id)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if self?.state == .asking { self?.state = .tooOld }
         }
@@ -69,6 +78,9 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         if let phone { send(["t": "touch-stop"], phone.id) }
         phone = nil
         state = .off
+        pressed = false
+        scrolling = false
+        screenChanged = nil
         let p = panel
         panel = nil
         p?.delegate = nil
@@ -81,10 +93,12 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         if m.header["on"] as? Bool == true {
             guard state != .controlling else { return }
             state = .ready
+            screenChanged?(true)
             catchPointer()
         } else {
             letGo()
             state = .notAllowed
+            screenChanged?(false)
         }
     }
 
@@ -137,14 +151,14 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
 
     // MARK: Events
 
-    private func touch(_ m: [String: Any]) {
+    func touch(_ m: [String: Any]) {
         guard let phone else { return }
         send(m.merging(["t": "touch"]) { a, _ in a }, phone.id)
     }
 
-    private func action(_ name: String) { touch(["k": "do", "do": name]) }
+    func action(_ name: String) { touch(["k": "do", "do": name]) }
 
-    private func button(_ on: Bool) {
+    func button(_ on: Bool) {
         pressed = on
         touch(["k": "button", "b": "left", "on": on])
     }
@@ -170,7 +184,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
 
     private func round(_ v: CGFloat) -> Double { (Double(v) * speed * 100).rounded() / 100 }
 
-    private func scroll(_ e: NSEvent) {
+    func scroll(_ e: NSEvent) {
         guard e.momentumPhase.isEmpty else { return } // Android rolls on by itself
         let wheel = e.phase.isEmpty // a mouse, which doesn't say when it starts or stops
         let scale: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 24
@@ -190,7 +204,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    private func finishScroll() {
+    func finishScroll() {
         endScroll?.cancel()
         endScroll = nil
         guard scrolling else { return }
@@ -208,7 +222,8 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         "c": "copy", "x": "cut", "v": "paste", "a": "all", "z": "undo",
     ]
 
-    private func key(_ e: NSEvent) {
+    func key(_ e: NSEvent, typist: Typist? = nil) {
+        let typist = typist ?? self.typist
         if e.modifierFlags.contains(.command) {
             if !e.isARepeat, let name = Self.shortcuts[e.charactersIgnoringModifiers?.lowercased() ?? ""] { action(name) }
             return

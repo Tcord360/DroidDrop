@@ -105,8 +105,9 @@ final class PhoneStorage: ObservableObject {
         ejected[phoneID] = .some(nil)
         FileManager.default.unmountVolume(at: disk, options: [.withoutUI]) { [weak self] error in
             Task { @MainActor in
-                guard let self else { return }
-                if let error, self.isOpen(phoneID) {
+                // The notification about the disk often comes first, and by now it may be opening again.
+                guard let self, case .open(disk) = self.states[phoneID] else { return }
+                if let error {
                     self.ejected[phoneID] = nil
                     self.onProblem?("Couldn't eject the phone: \(error.localizedDescription)")
                 } else { self.closed(phoneID) }

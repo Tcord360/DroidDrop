@@ -3,5 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p .build/linktest
-xcrun -sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name DroidDropLinkTest \
+# SDKROOT picks another SDK: the command line tools can't build SwiftUI with their newest one.
+SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}" xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name DroidDropLinkTest \
   $(ls Sources/PhotoSyncMac/*.swift | grep -v /PhotoSyncApp.swift) Tests/link/main.swift -o .build/linktest/linktest
