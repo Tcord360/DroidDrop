@@ -91,7 +91,8 @@ struct NoteLink: Codable, Equatable {
         case "com.discord":
             // A channel in a server also needs the server's id, which the notification doesn't have.
             if isGroup && title.contains("#") { return nil }
-            let ids = chat.split { !($0.isASCII && $0.isNumber) }.filter { (17...20).contains($0.count) }
+            let numbers: [Substring] = chat.split(whereSeparator: { !($0.isASCII && $0.isNumber) })
+            let ids = numbers.map(String.init).filter { (17...20).contains($0.count) }
             return ids.count == 1 ? "https://discord.com/channels/@me/\(ids[0])" : nil
         default: return nil
         }
