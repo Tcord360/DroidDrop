@@ -43,11 +43,6 @@ jobs:
         run: |
           (cd mac && ./build_app.sh)
           mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens"
-      - name: TEMP show pictures
-        if: always()
-        run: |
-          cd screens; for f in menu-busy-light settings-menu-light settings-phone-light menu-idle-dark; do
-            g=$f.glass.png; [ -f $g ] || g=$f.png; sips -Z 1100 -s format jpeg $g --out /tmp/$f.jpg >/dev/null; echo "PIC $f $(base64 -i /tmp/$f.jpg | tr -d '\n')"; done
       - name: The Update button keeps settings and phones
         if: always()
         run: mac/Tests/link/update_test.sh mac/PhotoSync.app
@@ -95,11 +90,6 @@ jobs:
           script: |
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk
-      - name: TEMP show pictures
-        if: always()
-        run: |
-          pip -q install pillow; cd screens-link; for f in 7-storage-question 8-storage-permission 9-storage 10-app; do
-            python3 -c "from PIL import Image; i=Image.open('$f.png').convert('RGB'); i.thumbnail((700,1000)); i.save('/tmp/$f.jpg',quality=70)"; echo "PIC $f $(base64 -w0 /tmp/$f.jpg)"; done
       - name: Stand-in Mac log
         if: always()
         run: cat photos.log link.log

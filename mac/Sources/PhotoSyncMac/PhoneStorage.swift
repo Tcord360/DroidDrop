@@ -212,6 +212,8 @@ final class PhoneStorage: ObservableObject {
             try fm.createDirectory(at: point, withIntermediateDirectories: true)
             let tool = Process()
             tool.executableURL = URL(fileURLWithPath: "/sbin/mount_webdav")
+            // -S: no "server disconnected" windows, and no hanging Finder, each time a phone leaves. The price is
+            // that macOS doesn't ask for the free space; Finder leaves it out. The phone refuses what doesn't fit.
             tool.arguments = ["-S", "-v", name, url.absoluteString, point.path]
             tool.standardOutput = FileHandle.nullDevice
             tool.standardError = FileHandle.nullDevice
@@ -221,9 +223,6 @@ final class PhoneStorage: ObservableObject {
             tool.waitUntilExit()
             limit.cancel()
             if tool.terminationStatus == 0 {
-                // Has macOS ask for the free space now; until it knows, it thinks the disk is full.
-                var disk = statfs()
-                for _ in 0..<10 where statfs(point.path, &disk) == 0 && disk.f_bavail == 0 { usleep(200_000) }
                 return .success(point)
             }
             remove(point.path)

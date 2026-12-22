@@ -66,6 +66,8 @@ class DavServer(
 
     private fun handle(r: Request, answer: Answer) {
         val parts = parts(r.path)
+        // Take in the whole question before answering: an answer that comes too early confuses macOS.
+        if (r.method == "PROPFIND" || r.method == "PROPPATCH" || r.method == "LOCK") r.body.readSmall()
         when (r.method) {
             "OPTIONS" -> answer.send(200, mapOf("DAV" to "1, 2", "MS-Author-Via" to "DAV",
                 "Allow" to "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, MOVE, COPY, PROPFIND, PROPPATCH, LOCK, UNLOCK"))

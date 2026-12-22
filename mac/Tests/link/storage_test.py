@@ -120,10 +120,14 @@ try:
     if os.path.exists(f"{shared}/New folder") or open(f"{shared}/Second/renamed.txt").read() != "hello world": fail("copying or deleting a folder")
     litter = [n for _, ds, fs in os.walk(shared) for n in ds + fs if n.startswith(".")]
     if litter: fail(f"the Mac left files on the phone: {litter}")
-    start = time.time()
-    wait("the free space", lambda: shutil.disk_usage(d).free > 1_000_000_000, 80)
-    print(f"    the free space was right after {time.time() - start:.0f} s")
     print("ok  copies, renames, changes and deletes, and leaves nothing behind on the phone")
+
+    # macOS doesn't know this disk's free space, and that mustn't keep Finder from copying to it.
+    os.rename(big, f"{folder}/From Finder.bin")
+    script = f'tell application "Finder" to duplicate (POSIX file "{folder}/From Finder.bin" as alias) to (POSIX file "{d}/Second" as alias)'
+    run("osascript", "-e", script, seconds=90)
+    if digest(f"{shared}/Second/From Finder.bin") != digest(f"{folder}/From Finder.bin"): fail("Finder's copy differs")
+    print("ok  Finder copies a big file to the phone too")
 
     if "Eject Phone Storage" not in menu(): fail("no Eject in the menu")
     mac.tell("eject")
