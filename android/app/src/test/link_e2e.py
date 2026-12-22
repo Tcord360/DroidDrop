@@ -209,10 +209,11 @@ def apps():
     print("ok  so does the phone")
 
 
-def linked_note(tag, page):
-    """Posts a notification that opens a page of Android's settings, and gives its key."""
-    adb(f"cmd notification post -t {tag} -c activity 'com.android.settings/.Settings${page}SettingsActivity' {tag} open-me")
-    return wait("a notification to click on", lambda: said("note", title=tag))[-1]["key"]
+def message_from(number):
+    """A text message's notification has something to open, which the shell's own can't have. Gives its key."""
+    text = f"Open me, {number}"
+    subprocess.run(["adb", "emu", "sms", "send", number, text], check=True)
+    return wait("a notification to click on", lambda: [m for m in said("note") if text in m["text"]], 60)[-1]["key"]
 
 
 def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
@@ -438,9 +439,10 @@ def controlled():
     if "com.android.settings" in adb("dumpsys activity activities | grep -i topResumedActivity"): fail("Home did nothing")
     print("ok  scrolling and Home")
 
-    key = linked_note("Date", "DateTime")
-    begin(); tell(t="note-open", key=key, pkg="com.android.shell")
-    wait("the notification to open", lambda: "DateTime" in in_front())
+    key = message_from("5550001")
+    # With another app's name, so only the notification itself can open Messages.
+    begin(); tell(t="note-open", key=key, pkg="com.android.settings")
+    wait("the notification to open", lambda: "messaging" in in_front())
     begin(); tell(t="note-open", key="gone", pkg="com.android.settings"); time.sleep(3)
     if "com.android.settings" not in in_front(): fail(f"the app of a closed notification should open: {in_front()}")
     print("ok  the Mac opens a notification here while it has control")
@@ -515,8 +517,8 @@ def mac_screen():
 def phone_screen():
     """This screen on the Mac. Android's own question is answered like a person would."""
     adb("input keyevent KEYCODE_HOME")
-    key = linked_note("Display", "Display")
-    tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.shell")
+    key = message_from("5550002")
+    tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.settings")
     time.sleep(2)
     adb("cmd statusbar expand-notifications")
     wait("the question", lambda: find("Show this screen on Test Mac?") is not None)
@@ -529,7 +531,7 @@ def phone_screen():
                          [n for n in all if (n.get("resource-id") or "").endswith("id/button1")]), None)
     tap_node(wait("the button in Android's question", yes))
     wait("video", lambda: (mac()["screen"] or {}).get("pictures", 0) > 3)
-    wait("the clicked notification to open", lambda: "Display" in in_front())
+    wait("the clicked notification to open", lambda: "messaging" in in_front())
     shot("18-note-opened")
     adb("am start -W -a android.settings.SETTINGS"); time.sleep(2)  # the home screen doesn't turn
     adb("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
