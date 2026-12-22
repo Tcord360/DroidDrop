@@ -273,8 +273,9 @@ def alarms():
     adb("cmd statusbar expand-notifications"); time.sleep(2)
     if find("Dismiss", exact=True) is None:  # a silent notification starts out folded
         title = find("Nosnooze", exact=True)
-        arrows = [n for n in nodes() if n.get("content-desc") == "Expand"]
-        tap_node(min(arrows, key=lambda n: abs(top(n) - top(title)))); time.sleep(1)
+        bottom = int(re.findall(r"\d+", title.get("bounds"))[3])
+        arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its title or above it
+        tap_node(max(arrows, key=top)); time.sleep(1)
     shot("20-snoozed")
     tap("Dismiss", exact=True)
     wait("that to be off again", lambda: not pending())
