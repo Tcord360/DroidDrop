@@ -40,7 +40,7 @@ def wait(what, check, seconds=30):
 
 
 def nodes():
-    adb("uiautomator dump /sdcard/ui.xml")
+    adb("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")  # it leaves the old one when the screen keeps moving
     try: found = list(ET.fromstring(adb("cat /sdcard/ui.xml")).iter("node"))
     except ET.ParseError: return []
     if any("isn't responding" in (n.get("text") or "") for n in found):  # a slow emulator's launcher
@@ -248,13 +248,14 @@ def media():
     cover = io.BytesIO(); Image.new("RGB", (480, 270), (20, 160, 60)).save(cover, "JPEG")
     post("/picture?" + urllib.parse.quote(json.dumps(song)), cover.getvalue())
     wait("a widget app to see it", lambda: widget() == "sees Mac video/Channel/playing/480")
-    adb("cmd statusbar expand-notifications"); time.sleep(3)
-    shot("20-mac-media")
-    if find("Mac video") is None: fail("Android's own player doesn't show it")
-    adb("cmd statusbar collapse")
     widget("pause"); wait("Pause to reach the Mac", lambda: said("media-do", do="pause"))
     if widget() != "sees Mac video/Channel/paused/480": fail("it should show as paused at once")
     tell(**dict(song, playing=False))
+    adb("cmd statusbar expand-notifications"); time.sleep(3)
+    # Paused, because uiautomator waits for a screen that stands still, and Android's player moves while something plays.
+    wait("Android's own player to show it", lambda: find("Mac video"))
+    shot("20-mac-media")
+    adb("cmd statusbar collapse")
     widget("next"); wait("Next to reach the Mac", lambda: said("media-do", do="next"))
     widget("seek", "--ei pos 90000"); wait("the new place to reach the Mac", lambda: said("media-do", do="seek", pos=90_000))
     if re.search(rf"{PKG}.*(GAIN|requestAudioFocus)", adb("dumpsys audio | grep -i -A15 'audio focus stack'")): fail("it took audio focus")
