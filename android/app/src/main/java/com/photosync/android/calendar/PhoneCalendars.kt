@@ -187,14 +187,19 @@ class PhoneCalendars(context: Context) {
     private fun takeOut(id: Long, times: List<Long>) {
         if (times.isEmpty()) return
         val uri = ContentUris.withAppendedId(Events.CONTENT_URI, id)
-        val (sync, before, allDay) = query(uri, arrayOf(Events._SYNC_ID, Events.EXDATE, Events.ALL_DAY)) {
-            Triple(it.getString(0).orEmpty(), it.getString(1).orEmpty(), it.getInt(2) == 1)
+        val now = query(uri, arrayOf(Events._SYNC_ID, Events.EXDATE, Events.ALL_DAY, Events.DTSTART, Events.RRULE)) {
+            contentValuesOf(Events._SYNC_ID to it.getString(0), Events.EXDATE to it.getString(1), Events.ALL_DAY to it.getInt(2),
+                Events.DTSTART to it.getLong(3), Events.RRULE to it.getString(4))
         }.firstOrNull() ?: throw CalendarProblem("The event is gone")
-        if (sync.isEmpty()) {
+        val before = now.getAsString(Events.EXDATE).orEmpty()
+        val allDay = now.getAsInteger(Events.ALL_DAY) == 1
+        if (now.getAsString(Events._SYNC_ID).isNullOrEmpty()) {
             val format = DateTimeFormatter.ofPattern(if (allDay) "yyyyMMdd" else "yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
             // Lists in another time zone are on lines of their own.
             val all = (listOf(before).filter { it.isNotEmpty() } + times.joinToString(",") { format.format(Instant.ofEpochMilli(it)) }).joinToString("\n")
-            if (resolver.update(uri, contentValuesOf(Events.EXDATE to all), null, null) == 1) return
+            // Android only works out the times again when the start and the rule are part of the change.
+            if (resolver.update(uri, contentValuesOf(Events.EXDATE to all, Events.DTSTART to now.getAsLong(Events.DTSTART),
+                    Events.RRULE to now.getAsString(Events.RRULE)), null, null) == 1) return
         } else if (times.all { resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id),
                 contentValuesOf(Events.ORIGINAL_INSTANCE_TIME to it, Events.STATUS to Events.STATUS_CANCELED)) != null }) return
         throw CalendarProblem("The phone couldn't leave out one of the times")
