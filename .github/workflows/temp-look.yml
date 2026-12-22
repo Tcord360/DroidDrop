@@ -1,0 +1,24 @@
+name: Temp icons
+on:
+  push:
+    branches: ["claude/project-thread-ca2d8l"]
+    paths: [".github/workflows/temp-look.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 51167475521 -R $GITHUB_REPOSITORY -n screens-icons -D a; gh run download 51167475521 -R $GITHUB_REPOSITORY -n screens-link-xcode-27 -D b
+          find a b -type f
+          pip -q install pillow
+          python3 - <<'P'
+          import glob, os, io, base64
+          from PIL import Image
+          for f in glob.glob("a/**/*.png", recursive=True) + [x for x in glob.glob("b/**/*light.png", recursive=True) if "connect-gmail" in x or "settings-phone" in x]:
+              i = Image.open(f).convert("RGB"); i.thumbnail((1100, 1600)); o = io.BytesIO(); i.save(o, "JPEG", quality=60)
+              print("BEGIN", os.path.basename(f)[:-4] + ".jpg"); print(base64.encodebytes(o.getvalue()).decode().strip()); print("END")
+          P
