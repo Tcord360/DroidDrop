@@ -16,6 +16,12 @@ from clip_peer import Mac, b64, unb64
 BASE = "/dropdroid-0123456789abcdef/Test Phone"
 
 
+ABOUT = {"t": "mac", "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple M3", "system": "macOS 27.3",
+         "memory": 16 << 30, "disk": 494_384_795_648, "free": 212_700_000_000,
+         "screens": [{"name": "Built-in Retina Display", "builtin": True, "inches": 13.6, "width": 2560, "height": 1664},
+                     {"name": "Studio Display", "builtin": False, "inches": 27, "width": 5120, "height": 2880}]}
+
+
 class LinkMac(Mac):
     def __init__(self, folder, port, control):
         self.folder, self.messages, self.files = folder, [], []
@@ -88,6 +94,7 @@ class LinkMac(Mac):
             h, p = w.recv()
             t = h["t"]
             if t == "ping": w.send({"t": "pong"}); continue
+            if t == "mac-ask": w.send(ABOUT); continue
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
             elif t == "file-data": incoming[h["id"]][1].extend(p); continue
             elif t == "file-end":

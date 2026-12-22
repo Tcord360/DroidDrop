@@ -115,6 +115,9 @@ wait("the connection", lambda: mac()["online"])
 time.sleep(1)
 adb("input swipe 500 1600 500 1000 300")
 shot("2-connected")
+adb("input swipe 500 1000 500 1700 300")
+for text in ("MacBook Air (13-inch, M3, 2024)", "16 GB", "13.6-inch", "macOS 27.3", "213 GB free of 494 GB"): find_scrolling(text)
+print("ok  the Mac's details are in the app")
 print("ok  connected, with the same code on both sides")
 
 def battery():

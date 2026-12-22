@@ -82,4 +82,10 @@ final class StoreTests: XCTestCase {
             _ = s.missing((0..<2_000).map { "nope\($0)" }, deviceId: "x")
         }
     }
+
+    func testIntelMacsGetTheirFamilyName() {
+        XCTAssertEquals(MacInfo.family(of: "MacBookAir9,1"), "MacBook Air")
+        XCTAssertEquals(MacInfo.family(of: "iMac20,2"), "iMac")
+        XCTAssertEquals(MacInfo.family(of: "VirtualMac2,1"), "Mac")
+    }
 }
