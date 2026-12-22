@@ -103,6 +103,9 @@ def type_in(label, text):
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
 
 
+# A slow emulator's launcher can stop responding again and again, and the message about it covers our app.
+adb("settings put global hide_error_dialogs 1")
+
 # ---- Pair for photos, then connect ----
 for p in ("POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"):
     adb(f"pm grant {PKG} android.permission.{p}")

@@ -22,6 +22,7 @@ def fail(what):
     shot("FAILED")
     print("On screen:", [n.get("text") for n in nodes() if n.get("text")])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "ClipSync:V", "AndroidRuntime:E", "ActivityManager:E"], capture_output=True, text=True).stdout)
+    print("Reading the screen:", adb("uiautomator", "dump", "/sdcard/ui.xml", "2>&1"))
     print(adb("dumpsys", "accessibility")[:3000])
     raise SystemExit("FAILED: " + what)
 
@@ -94,6 +95,9 @@ def search_field(text=None):
 
 def sent(text): return any(c["text"] == text for c in mac()["clips"])
 
+
+# A slow emulator's launcher can stop responding again and again, and the message about it covers our app.
+adb("settings", "put", "global", "hide_error_dialogs", "1")
 
 # ---- Pair ----
 adb("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
