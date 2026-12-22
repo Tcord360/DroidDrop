@@ -6,9 +6,11 @@ cd "$(dirname "$0")"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"          # set by the cloud build; the update button compares it
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"        # "-" = ad-hoc; the cloud build passes a stable certificate
 
+BUILD_ARCH="${BUILD_ARCH:-$(uname -m)}"    # the cloud build makes the Apple silicon app on an Intel Mac
+
 echo "Building…"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/PhotoSyncMac"
+swift build -c release --arch "$BUILD_ARCH"
+BIN="$(swift build -c release --arch "$BUILD_ARCH" --show-bin-path)/PhotoSyncMac"
 
 APP="PhotoSync.app"
 rm -rf "$APP"
