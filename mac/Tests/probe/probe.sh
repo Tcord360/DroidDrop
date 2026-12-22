@@ -23,3 +23,4 @@ try "tool in Library again" "$HOME/Library/D/My Phone" mount_webdav -S -v "My Ph
 try "netfs" /Volumes/127.0.0.1 /tmp/p/mount $U
 try "netfs again" /Volumes/127.0.0.1 /tmp/p/mount $U
 exit 0
+# again
