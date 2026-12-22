@@ -270,7 +270,12 @@ def alarms():
     tell(t="alarm-snooze", id=id, minutes=0); stops(id)
     wait("this app to snooze instead", pending)
     print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
-    adb("cmd statusbar expand-notifications"); time.sleep(2); shot("20-snoozed")
+    adb("cmd statusbar expand-notifications"); time.sleep(2)
+    if find("Dismiss", exact=True) is None:  # a silent notification starts out folded
+        title = find("Nosnooze", exact=True)
+        arrows = [n for n in nodes() if n.get("content-desc") == "Expand"]
+        tap_node(min(arrows, key=lambda n: abs(top(n) - top(title)))); time.sleep(1)
+    shot("20-snoozed")
     tap("Dismiss", exact=True)
     wait("that to be off again", lambda: not pending())
     adb("cmd statusbar collapse")
