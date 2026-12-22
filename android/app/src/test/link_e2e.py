@@ -439,16 +439,19 @@ def look_around_the_mac():
     adb("am start -W -a android.intent.action.OPEN_DOCUMENT -c android.intent.category.OPENABLE -t '*/*'")
     time.sleep(3)
     tap_desc("Show roots")
-    # Places come in one by one, and each moves the ones below it.
-    where = lambda: (n := find("Test Mac", exact=True)) is not None and n.get("bounds")
+    # The page behind the list has "Test Mac" too; only the list has this line under it. Places come in one by one.
+    where = lambda: (n := find("Your Mac's files", exact=True)) is not None and n.get("bounds")
     for _ in range(8):
         before = where()
         time.sleep(1.5)
         if before and before == where(): break
         if not before: adb("input swipe 300 1600 300 1000 600")
     shot("24-places")
-    tap("Test Mac", scroll=True)
-    tap("anna"); tap("Documents")
+    tap("Your Mac's files", exact=True)
+    tap("anna", exact=True)
+    time.sleep(3)
+    # Android has a button with this name above the files.
+    tap_node(max((n for n in nodes() if n.get("text") == "Documents"), key=top))
     wait("the files in Android's own list", lambda: find("Hello.txt") is not None)
     shot("25-android-files")
     for _ in range(4): adb("input keyevent KEYCODE_BACK"); time.sleep(0.5)
