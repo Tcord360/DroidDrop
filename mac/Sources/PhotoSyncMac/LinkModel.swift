@@ -140,6 +140,8 @@ final class LinkModel: ObservableObject {
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
             storage.phoneSaid(m, phone)
+        case "mac-ask":
+            server?.send(MacInfo.message(), to: phone.id)
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)

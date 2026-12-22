@@ -57,4 +57,17 @@ class LinkTest {
         assertFalse("music player", NoteFilter.wanted(false, 0, Notification.CATEGORY_TRANSPORT, normal))
         assertFalse("silent", NoteFilter.wanted(false, 0, null, 2))
     }
+
+    @Test fun readsWhatTheMacSaysAboutItself() {
+        val mac = MacInfo.parse("""{"t":"mac","model":"MacBook Air (13-inch, M3, 2024)","memory":17179869184,"disk":494384795648,
+            "free":212700000000,"screens":[{"builtin":true,"inches":13.6,"width":2560,"height":1664},{"name":"TV","width":1920,"height":1080}]}""")!!
+        assertEquals("16 GB", mac.memory)
+        assertEquals("213 GB of 494 GB", "${MacInfo.size(mac.free)} of ${MacInfo.size(mac.disk)}")
+        assertEquals(listOf(MacInfo.Screen("Built-in screen", "13.6-inch", "2560 × 1664"), MacInfo.Screen("TV", "1920 × 1080", "")), mac.screens)
+        assertTrue(mac.isLaptop)
+        assertEquals("2 TB", MacInfo.size(2_000_000_000_000))
+        val empty = MacInfo.parse("{}")!!
+        assertTrue(empty.model == null && empty.memory == null && empty.screens.isEmpty() && empty.disk == 0L)
+        assertEquals(null, MacInfo.parse("not json"))
+    }
 }

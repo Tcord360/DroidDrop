@@ -53,6 +53,8 @@ class LinkService : Service() {
         private const val TAG = "Link"
 
         val state = MutableStateFlow(State())
+        /** About the paired Mac, once it answered since the app started. */
+        val mac = MutableStateFlow<MacInfo?>(null)
         val isConnected: Boolean get() = running?.link != null
 
         @Volatile private var running: LinkService? = null
@@ -74,11 +76,15 @@ class LinkService : Service() {
         fun forget(context: Context) {
             stop(context)
             LinkPrefs(context).forgetMac()
+            mac.value = null
             Outbox.clear(context)
         }
 
         /** Sends a message if the Mac is connected right now. [payload] is made off the main thread. */
         fun send(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) { running?.post(header, payload) }
+
+        /** Asks the Mac about itself; how much storage is free changes. Older Macs don't answer. */
+        fun askAboutMac() = send(JSONObject().put("t", "mac-ask"))
 
         /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
         fun storageChanged() { running?.sendStorage() }
@@ -204,6 +210,7 @@ class LinkService : Service() {
                 lastStorage = ""
                 sendStatus()
                 sendStorage()
+                askAboutMac()
                 wakeFileSender()
                 try {
                     while (!stopped) { val m = open.receive(); lastHeard = System.currentTimeMillis(); handle(m) }
@@ -268,6 +275,7 @@ class LinkService : Service() {
         when (m.type) {
             "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
+            "mac" -> { prefs.macInfo = m.header.toString(); mac.value = MacInfo(m.header) }
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
