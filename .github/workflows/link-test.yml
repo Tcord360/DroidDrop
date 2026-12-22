@@ -42,10 +42,17 @@ jobs:
         if: always()
         run: |
           (cd mac && ./build_app.sh)
-          mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens"
+          mac/DroidDrop.app/Contents/MacOS/DroidDrop --render-ui "$PWD/screens"
       - name: The Update button keeps settings and phones
         if: always()
-        run: mac/Tests/link/update_test.sh mac/PhotoSync.app
+        run: mac/Tests/link/update_test.sh mac/DroidDrop.app
+      # As long as releases carry the PhotoSync file names (see build.yml).
+      - name: The version from before the rename to DroidDrop still updates
+        if: always()
+        run: |
+          git fetch -q --depth 1 origin a70e648d45987069cb4581ec9c68c2406558398c && git worktree add -q "$RUNNER_TEMP/before" FETCH_HEAD
+          (cd "$RUNNER_TEMP/before/mac" && ./build_app.sh)
+          mac/Tests/link/update_test.sh "$RUNNER_TEMP/before/mac/PhotoSync.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-link-${{ matrix.os }}", path: screens, if-no-files-found: ignore }

@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 @main
-struct PhotoSyncApp: App {
+struct DroidDropApp: App {
     @StateObject private var model = AppModel()
 
     init() {
-        // `PhotoSync --render-ui <folder>` draws the menu and settings to PNGs and quits
+        // `DroidDrop --render-ui <folder>` draws the menu and settings to PNGs and quits
         // (used by the cloud build to check the design).
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--render-ui"), i + 1 < args.count {

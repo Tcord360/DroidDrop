@@ -41,7 +41,7 @@ final class HTTPServer: @unchecked Sendable {
     let tempDir: URL
     var onState: (@Sendable (_ status: String, _ port: UInt16?) -> Void)?
 
-    private let queue = DispatchQueue(label: "photosync.http.listener")
+    private let queue = DispatchQueue(label: "droiddrop.http.listener")
     private var listener: NWListener?
 
     init(tempDir: URL, gate: @escaping Gate, handler: @escaping Handler) {
@@ -103,7 +103,7 @@ final class HTTPServer: @unchecked Sendable {
 private final class HTTPConnection {
     private let connection: NWConnection
     private let server: HTTPServer
-    private let queue = DispatchQueue(label: "photosync.http.connection")
+    private let queue = DispatchQueue(label: "droiddrop.http.connection")
 
     private var headerBuffer = Data()
     private var headerDone = false

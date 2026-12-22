@@ -31,7 +31,7 @@ class Discovery(private val context: Context) {
     /** Browses for one kind of Bonjour service and resolves what it finds. */
     suspend fun browse(serviceType: String, durationMs: Long): List<FoundMac> {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val lock = wifi.createMulticastLock("photosync-discovery").apply { setReferenceCounted(false); acquire() }
+        val lock = wifi.createMulticastLock("droiddrop-discovery").apply { setReferenceCounted(false); acquire() }
         val found = mutableListOf<NsdServiceInfo>()
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(info: NsdServiceInfo) {

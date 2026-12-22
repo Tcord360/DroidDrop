@@ -277,7 +277,7 @@ struct SettingsPage: View {
                     .buttonStyle(.borderedProminent).disabled(model.isUpdating)
             }
         } footer: {
-            FooterText("Update installs the newest version and restarts DroidDrop. Updates come from github.com/Tcord360/photosync. Your settings, paired phones and photos are kept; a backup is made first.")
+            FooterText("Update installs the newest version and restarts DroidDrop. Updates come from github.com/Tcord360/DroidDrop. Your settings, paired phones and photos are kept; a backup is made first.")
         }
     }
 }

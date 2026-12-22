@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A sleeping Mac runs no apps, so this installs a tiny root helper (a LaunchDaemon,
 /// after the user's password) that schedules wake-ups and keeps the Mac awake for a
-/// short window after each one. See helper/photosync-sleephelper.sh.
+/// short window after each one. See helper/droiddrop-sleephelper.sh.
 enum SleepHelper {
     static let label = "com.photosync.sleephelper"
     static let installedScript = "/Library/PrivilegedHelperTools/\(label)"
@@ -25,7 +25,7 @@ enum SleepHelper {
     }
 
     private static var bundledScript: URL? {
-        Bundle(for: Store.self).url(forResource: "photosync-sleephelper", withExtension: "sh")
+        Bundle(for: Store.self).url(forResource: "droiddrop-sleephelper", withExtension: "sh")
     }
 
     private static func version(ofScriptAt path: String) -> Int? {
@@ -52,7 +52,7 @@ enum SleepHelper {
     static func install() throws {
         guard let script = bundledScript else { throw HelperError.message("Helper missing from the app bundle.") }
         let fm = FileManager.default
-        let tmp = URL(fileURLWithPath: "/tmp/photosync-helper-\(UUID().uuidString)", isDirectory: true)
+        let tmp = URL(fileURLWithPath: "/tmp/droiddrop-helper-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmp) }
 

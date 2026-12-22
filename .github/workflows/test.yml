@@ -24,34 +24,34 @@ jobs:
         working-directory: mac
         run: swift test 2>&1 | tail -40
 
-      - name: Build PhotoSync.app
+      - name: Build DroidDrop.app
         working-directory: mac
         run: BUILD_NUMBER=999 ./build_app.sh
 
       - name: Render the menu and settings
         run: |
           mkdir -p screens/mac
-          mac/PhotoSync.app/Contents/MacOS/PhotoSync --render-ui "$PWD/screens/mac"
+          mac/DroidDrop.app/Contents/MacOS/DroidDrop --render-ui "$PWD/screens/mac"
           ls -la screens/mac
 
       - name: Start the real Mac app
         run: |
           defaults write com.photosync.mac importToPhotos -bool false
-          PHOTOSYNC_PAIRING_CODE=246810 PHOTOSYNC_NO_UPDATE_CHECK=1 \
-            mac/PhotoSync.app/Contents/MacOS/PhotoSync > mac-app.log 2>&1 &
+          DROIDDROP_PAIRING_CODE=246810 DROIDDROP_NO_UPDATE_CHECK=1 \
+            mac/DroidDrop.app/Contents/MacOS/DroidDrop > mac-app.log 2>&1 &
           for i in $(seq 1 40); do nc -z 127.0.0.1 8765 && break; sleep 1; done
           nc -z 127.0.0.1 8765 && echo "Mac app is listening"
 
       - name: Phone protocol against the real Mac app
         working-directory: e2e
         env:
-          PHOTOSYNC_E2E_HOST: 127.0.0.1
-          PHOTOSYNC_E2E_CODE: "246810"
+          DROIDDROP_E2E_HOST: 127.0.0.1
+          DROIDDROP_E2E_CODE: "246810"
         run: gradle test --console=plain
 
       - name: Files arrived exactly once in the Mac inbox
         run: |
-          INBOX="$HOME/Pictures/PhotoSync Inbox"
+          INBOX="$HOME/Pictures/DroidDrop Inbox"
           find "$INBOX" -type f | sort
           COUNT=$(find "$INBOX" -type f | wc -l | tr -d ' ')
           echo "files: $COUNT"

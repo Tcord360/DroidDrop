@@ -17,7 +17,7 @@ android {
         versionCode = build
         versionName = "1.0.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "UPDATE_BASE", "\"https://github.com/Tcord360/photosync/releases/download/latest\"")
+        buildConfigField("String", "UPDATE_BASE", "\"https://github.com/Tcord360/DroidDrop/releases/download/latest\"")
     }
 
     signingConfigs {
