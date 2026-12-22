@@ -11,8 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.work.WorkManager
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,21 +21,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import java.net.URL
-import kotlin.coroutines.CoroutineContext
-
-/**
- * Tells the Compose test tool which dispatcher to use, without becoming part of the app's coroutine contexts. The
- * tool would otherwise keep [dispatcher] next to its own, and WorkManager's flows then fail with "Flow invariant is violated".
- */
-private class DispatcherOnly(private val dispatcher: TestDispatcher) : CoroutineContext {
-    @Volatile var taken = false
-        private set
-
-    override fun <E : CoroutineContext.Element> get(key: CoroutineContext.Key<E>): E? = dispatcher[key]?.also { taken = true }
-    override fun <R> fold(initial: R, operation: (R, CoroutineContext.Element) -> R): R = initial
-    override fun minusKey(key: CoroutineContext.Key<*>): CoroutineContext = this
-    override fun plus(context: CoroutineContext): CoroutineContext = context
-}
 
 /**
  * Drives the real app on an emulator against the stand-in Mac (mock_mac.py) running
@@ -58,13 +41,8 @@ class AppE2ETest {
         Manifest.permission.POST_NOTIFICATIONS,
     )
 
-    private val onTestClock = DispatcherOnly(StandardTestDispatcher())
-
     @get:Rule(order = 1)
-    // By default the test tool redraws the screen on whatever thread brings news, such as WorkManager's, and
-    // Android then stops the test. This way it waits for the test's clock, which runs on the main thread.
-    @OptIn(ExperimentalTestApi::class)
-    val compose = createAndroidComposeRule<MainActivity>(effectContext = onTestClock)
+    val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule(order = 2)
     val onFailure = object : org.junit.rules.TestWatcher() {
@@ -74,7 +52,6 @@ class AppE2ETest {
     }
 
     @Before fun setUp() {
-        assertTrue("the test tool should use the dispatcher it's given", onTestClock.taken)
         Prefs(context).wifiOnly = false // the emulator's network may count as metered
     }
 
@@ -105,7 +82,6 @@ class AppE2ETest {
     private fun waitFor(what: String, timeoutMs: Long = 90_000, check: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
-            compose.mainClock.advanceTimeByFrame() // the app's own work waits for this clock
             if (runCatching(check).getOrDefault(false)) return
             Thread.sleep(500)
         }
