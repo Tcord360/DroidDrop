@@ -22,6 +22,7 @@ def shot(name):
 
 def fail(what):
     shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
+    print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "Screen:V", "AndroidRuntime:E", "ActivityManager:W"], capture_output=True, text=True).stdout[-6000:])
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
     raise SystemExit("FAILED: " + what)
@@ -406,6 +407,7 @@ def controlled():
         slowly = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
         fail(f"typing gave {typed}, and two slow arrows and a + after that {slowly}")
     begin(); tell(t="touch-stop"); time.sleep(1)
+    if "mInputShown=true" in adb("dumpsys input_method"): adb("input keyevent KEYCODE_BACK")  # the phone's keyboard is back, over the tabs
     adb("settings delete secure enabled_accessibility_services")
     print("ok  typing from the Mac, with accents, Delete and arrows")
 
@@ -428,6 +430,7 @@ def mac_screen():
     tell(t="control", on=True, allowed=True)
     tell(t="mac-screen", on=True, allowed=False)
     wait("the hint about permission", lambda: find("Follow the steps in the window on your Mac") is not None)
+    if len(said("mac-screen-start")) != 1: fail("the phone asked for the picture more than once")
     tap("Try again", exact=True)
     wait("the phone to ask again", lambda: len(said("mac-screen-start")) == 2)
     tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2)
@@ -461,18 +464,19 @@ def phone_screen():
     tap("Show this screen on Test Mac?")
     time.sleep(3)
     shot("17-screen-question")
-    for label in ("Share screen", "Start", "Start now", "Next"):
-        n = find(label, exact=True)
-        if n is not None: tap_node(n); break
-    else: fail("Android's question has no button we know")
+    def yes():
+        all = nodes()
+        return next((n for n in all if n.get("text") in ("Share screen", "Start", "Start now")), None) or \
+            next((n for n in all if (n.get("resource-id") or "").endswith("id/button1")), None)
+    tap_node(wait("the button in Android's question", yes))
     wait("video", lambda: (mac()["screen"] or {}).get("pictures", 0) > 3)
+    adb("am start -W -a android.settings.SETTINGS"); time.sleep(2)  # the home screen doesn't turn
     adb("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     wait("video of the turned screen", lambda: len(mac()["screen"]["formats"]) > 1)
     formats = mac()["screen"]["formats"]
     if not (formats[0][0] < formats[0][1] and formats[-1][0] > formats[-1][1]): fail(f"wrong shapes: {formats}")
     adb("settings put system user_rotation 0")
     wait("it turning back", lambda: mac()["screen"]["formats"][-1][0] < mac()["screen"]["formats"][-1][1])
-    adb("am start -W -a android.settings.SETTINGS"); time.sleep(3)
     tell(t="screen-stop")
     wait("the video to stop", lambda: not mac()["screen"]["open"])
     wait("the phone to say so", lambda: said("screen-off"))

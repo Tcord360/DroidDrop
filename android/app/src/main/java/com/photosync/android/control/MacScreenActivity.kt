@@ -59,10 +59,11 @@ private fun Screen(onClose: () -> Unit) {
     var picture by remember { mutableStateOf<MacScreenView?>(null) }
     var slow by remember { mutableStateOf(false) }
 
+    // The first time, the activity and the picture's view ask by themselves.
+    var wasConnected by remember { mutableStateOf(link.connected) }
     LaunchedEffect(link.connected) {
-        if (!link.connected) return@LaunchedEffect
-        if (control == MacControl.Answer.NONE) MacControl.start()
-        picture?.restart()
+        if (link.connected && !wasConnected) { MacControl.start(); picture?.restart() }
+        wasConnected = link.connected
     }
     LaunchedEffect(screen.width == 0, screen.problem) {
         slow = false
