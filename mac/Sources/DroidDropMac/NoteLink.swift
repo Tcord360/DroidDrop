@@ -53,26 +53,30 @@ struct NoteLink: Codable, Equatable {
         return URL(string: "https://\(site)/")
     }
 
-    /// Gmail doesn't say which mail it is, so this searches for the sender and subject around that day.
+    /// Gmail doesn't say which mail it is, so this searches for its subject around that day.
     private var gmail: URL? {
-        let subject = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        var words: [String] = []
-        for (field, value) in [("from", title), ("subject", subject)] {
-            var v = value.replacingOccurrences(of: "\"", with: " ").trimmingCharacters(in: .whitespaces)
-            if v.hasSuffix("…") { // cut off, probably halfway a word
-                v = v.dropLast().split(separator: " ").dropLast().joined(separator: " ")
-            }
-            if !v.isEmpty { words.append("\(field):\"\(v)\"") }
-        }
         var page = "https://mail.google.com/mail/"
         if let account, account.contains("@"), !account.contains(" ") { page += "?authuser=\(Self.escape(account))" }
-        guard !words.isEmpty else { return URL(string: page + "#inbox") }
+        let subject = Self.searchWords(text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
+        // A few words of the subject are enough. Every condition more is another chance to find nothing.
+        let sender = subject.count >= 3 ? [] : Self.searchWords(title)
+        var search = [("from", sender), ("subject", subject)].filter { !$1.isEmpty }.map { "\($0):(\($1.joined(separator: " ")))" }
+        guard !search.isEmpty else { return URL(string: page + "#inbox") }
         // A day of room, because phones can be late with mail.
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")
         day.dateFormat = "yyyy/MM/dd"
-        words.append("after:\(day.string(from: posted.addingTimeInterval(-86400)))")
-        return URL(string: page + "#search/" + Self.escape(words.joined(separator: " ")))
+        search.append("after:\(day.string(from: posted.addingTimeInterval(-86400)))")
+        return URL(string: page + "#search/" + Self.escape(search.joined(separator: " ")))
+    }
+
+    /// The words that are surely whole in the mail itself. Gmail shortens names and subjects with "…", also in the
+    /// middle ("[Tcord3…] Run failed"), and reads signs such as - and : as part of the search.
+    static func searchWords(_ text: String) -> [String] {
+        let words = text.split(whereSeparator: \.isWhitespace).filter { !$0.contains("…") && !$0.contains("...") }
+            .map { $0.trimmingCharacters(in: CharacterSet.alphanumerics.inverted).lowercased() }
+            .filter { $0.count >= 2 && $0.allSatisfy { $0.isLetter || $0.isNumber } && !["re", "fw", "fwd"].contains($0) }
+        return Array(words.prefix(10))
     }
 
     /// The conversation itself, for apps whose own name for it works on their website too.
