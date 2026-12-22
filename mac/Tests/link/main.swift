@@ -2,6 +2,7 @@
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
+// "alarms on|off", "snooze-for <minutes>", "alarm dismiss|snooze" (the first that rings), "alarms-state",
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
@@ -49,6 +50,7 @@ MainActor.assumeIsolated {
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
     // Muted with a version from before the phone kept the choice.
     AppDefaults.store.set(try! JSONEncoder().encode([MutedApp(id: "org.muted", name: "Muted")]), forKey: "mutedPhoneApps")
+    AppDefaults.store.set(false, forKey: "phoneAlarms") // it would have macOS ask something right away
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder)
     let menu = PhoneMenu(link: link, preview: false)
     link.macControl.post = { e in
@@ -97,6 +99,11 @@ MainActor.assumeIsolated {
         case "apps": link.setAllApps(parts[1] == "on", on: link.phones[0])
         case "apps-state":
             print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
+        case "alarms": link.alarms.isOn = parts[1] == "on"
+        case "snooze-for": link.alarms.minutes = Int(parts[1])!
+        case "alarm":
+            if let a = link.alarms.shown.first { parts[1] == "snooze" ? link.alarms.snooze(a.id, on: a.phoneID) : link.alarms.dismiss(a.id, on: a.phoneID) }
+        case "alarms-state": print("ALARMS", link.alarms.shown.map { "\($0.title)\($0.stuck ? "!" : "")" }.joined(separator: ","))
         case "control": allowed = parts[1] == "yes"
         case "control-real":
             // On its own, against macOS itself.

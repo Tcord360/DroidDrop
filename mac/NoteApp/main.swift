@@ -21,6 +21,10 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "note", actions: [mute], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: "reply", actions: [reply, mute], intentIdentifiers: [], options: [.customDismissAction]),
+            // For alarms. Closing one does nothing: it shouldn't silence an alarm by accident.
+            UNNotificationCategory(identifier: "alarm", actions: [UNNotificationAction(identifier: "alarm-dismiss", title: "Dismiss", options: []),
+                                                                  UNNotificationAction(identifier: "alarm-snooze", title: "Snooze", options: [])],
+                                   intentIdentifiers: []),
         ])
     }
 
@@ -57,7 +61,7 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             content.body = m["body"] as? String ?? ""
             content.sound = .default
             content.threadIdentifier = m["thread"] as? String ?? ""
-            content.categoryIdentifier = m["reply"] as? Bool == true ? "reply" : "note"
+            content.categoryIdentifier = m["alarm"] != nil ? "alarm" : m["reply"] as? Bool == true ? "reply" : "note"
             content.userInfo = m["info"] as? [String: Any] ?? [:]
             if let path = m["picture"] as? String,
                let picture = try? UNNotificationAttachment(identifier: "picture", url: URL(fileURLWithPath: path)) {

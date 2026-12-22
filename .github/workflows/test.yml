@@ -93,7 +93,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            cd android && chmod +x gradlew && ./gradlew connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /data/local/tmp/screens ../screens-android; exit 1)
+            cd android && chmod +x gradlew && ./gradlew :app:connectedDebugAndroidTest --no-daemon --console=plain || (adb pull /data/local/tmp/screens ../screens-android; exit 1)
             adb pull /data/local/tmp/screens screens-android || true
       - name: What went wrong
         if: failure()

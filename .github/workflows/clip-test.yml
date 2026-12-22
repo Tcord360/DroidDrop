@@ -36,7 +36,7 @@ jobs:
         timeout-minutes: 12
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*ClipLinkTest' assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*ClipLinkTest' :app:assembleDebug --no-daemon --console=plain
       - name: Copy and paste on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

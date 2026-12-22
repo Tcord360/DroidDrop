@@ -160,6 +160,32 @@ try:
     if len(opened()) != 2: fail(f"opened too much: {opened()}")
     print("ok  a click opens the website, the browser, or the notification on the phone's screen")
 
+    # ---- Alarms ----
+    def alarms(): tell("alarms-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("ALARMS")][-1][7:]
+    def alarm(kind, id, **m): w.send(dict({"t": kind, "id": id}, **m)); time.sleep(0.3)
+    alarm("alarm", "a1", title="Wake up", time=time.time() * 1000)
+    if alarms(): fail("alarms are off")
+    tell("alarms on")
+    alarm("alarm", "a1", title="Wake up", time=time.time() * 1000)  # said again, as after a lost connection
+    alarm("alarm", "a2", title="", time=time.time() * 1000)
+    if alarms() != "Wake up,Alarm": fail(f"two alarms ring: {alarms()}")
+    tell("alarm snooze")
+    if expect(w, "alarm-snooze")[0] != {"t": "alarm-snooze", "id": "a1", "minutes": 0}: fail("snoozing as the clock does")
+    tell("snooze-for 10"); tell("alarm snooze")
+    if expect(w, "alarm-snooze")[0]["minutes"] != 10: fail("snoozing for a chosen time")
+    tell("alarm dismiss")
+    if expect(w, "alarm-dismiss")[0] != {"t": "alarm-dismiss", "id": "a1"}: fail("dismissing")
+    if alarms() != "Wake up,Alarm": fail("an alarm went away before the phone said it stopped")
+    alarm("alarm-stuck", "a1")
+    if alarms() != "Wake up!,Alarm": fail(f"the clock didn't react: {alarms()}")
+    alarm("alarm-gone", "a1"); alarm("alarm-gone", "nothing")
+    if alarms() != "Alarm": fail(f"stopped on the phone: {alarms()}")
+    w.sock.close(); wait("offline", lambda: state("online=0"))
+    if alarms(): fail("nobody knows whether an alarm still rings without a connection")
+    w = phone.connect(); wait("online again", lambda: state("online=1"))
+    tell("alarms off")
+    print("ok  alarms show while they ring, and Dismiss and Snooze go to the phone")
+
     tell("ring")
     if expect(w, "ring")[0]["on"] is not True: fail("ring")
     w.send({"t": "ringing", "on": True})

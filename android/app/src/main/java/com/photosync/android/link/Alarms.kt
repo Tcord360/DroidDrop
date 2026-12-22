@@ -1,0 +1,169 @@
+package com.photosync.android.link
+
+import android.app.Notification
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import org.json.JSONObject
+
+/** What a clock app's notification is about. Kept free of Android calls so it can be tested. */
+enum class AlarmNote {
+    RINGING, SNOOZED, OTHER;
+
+    companion object {
+        const val SAMSUNG = "com.sec.android.app.clockpackage"
+        private val desk = setOf("com.google.android.deskclock", "com.android.deskclock")
+        private const val PINNED = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR or Notification.FLAG_FOREGROUND_SERVICE
+
+        /** Clock apps that are known to show a notification while an alarm is snoozed. */
+        fun showsSnoozed(pkg: String) = pkg == SAMSUNG || pkg in desk
+
+        fun of(pkg: String, category: String?, flags: Int, channel: String?, fullScreen: Boolean): AlarmNote {
+            val pinned = flags and PINNED != 0
+            val alarm = category == Notification.CATEGORY_ALARM
+            return when {
+                // Samsung's snoozed alarm has the alarm category too, and its timer shares the ringing alarm's channel.
+                pkg == SAMSUNG -> when {
+                    !pinned || !alarm -> OTHER
+                    channel.orEmpty().startsWith("notification_channel_firing_alarm") -> RINGING
+                    channel.orEmpty().contains("snoozed") -> SNOOZED
+                    else -> OTHER
+                }
+                // A running timer has the alarm category as well, but doesn't fill the screen.
+                pinned && alarm && fullScreen -> RINGING
+                pkg in desk && !alarm -> SNOOZED // or an alarm that's coming up; only looked at right after snoozing one
+                else -> OTHER
+            }
+        }
+    }
+}
+
+/** Which of a notification's buttons does what. Clock apps only give them a name, in the phone's language. */
+object AlarmButtons {
+    private val snooze = listOf("snooze", "sluimer", "schlummer", "später", "rappel", "répéter", "posponer", "aplazar", "repetir",
+        "posticipa", "ritarda", "soneca", "adiar", "suspender")
+    private val stop = listOf("dismiss", "stop", "turn off", "sluit", "beëindig", "uitzetten", "uitschakelen", "verwijder", "beenden",
+        "schließen", "ausschalten", "arrêter", "ignorer", "fermer", "descartar", "detener", "cerrar", "ignora", "interrompi",
+        "chiudi", "dispensar", "parar", "encerrar")
+
+    /** The button's place, or null when it can't be told. */
+    fun find(names: List<String>, dismiss: Boolean): Int? {
+        fun place(words: List<String>) = names.indexOfFirst { n -> words.any { it in n.lowercase() } }.takeIf { it >= 0 }
+        val snoozeAt = place(snooze)
+        val stopAt = names.indices.firstOrNull { i -> i != snoozeAt && stop.any { it in names[i].lowercase() } }
+        (if (dismiss) stopAt else snoozeAt)?.let { return it }
+        // Two buttons and one is the other thing.
+        val other = if (dismiss) snoozeAt else stopAt
+        return if (names.size == 2 && other != null) 1 - other else null
+    }
+}
+
+/**
+ * Alarms that ring on this phone, for the Mac. The phone's own clock app keeps doing the ringing: this only watches
+ * its notification and passes on what the person chose on the Mac. Without the Mac, nothing here changes an alarm.
+ */
+object Alarms {
+    private const val TAG = "Link"
+    private const val SNOOZE_MINUTES = 5
+
+    private class Ringing(val id: String, val pkg: String, val title: String, val time: Long, var note: Notification)
+
+    private val main = Handler(Looper.getMainLooper())
+    /** By notification key. A clock app can have two for one alarm; those share an id. */
+    private val live = LinkedHashMap<String, Ringing>()
+    private val snoozedAt = HashMap<String, Long>()
+    private val busy = HashSet<String>()
+
+    /** True for an alarm that rings; that never goes to the Mac as an ordinary notification. */
+    fun posted(context: Context, sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        val kind = if (sbn.packageName != context.packageName)
+            AlarmNote.of(sbn.packageName, n.category, n.flags, n.channelId, n.fullScreenIntent != null)
+        else if (SnoozeAlarm.isRinging(sbn)) AlarmNote.RINGING else AlarmNote.OTHER
+        if (kind == AlarmNote.SNOOZED) synchronized(live) { snoozedAt[sbn.packageName] = System.currentTimeMillis() }
+        if (kind != AlarmNote.RINGING) { removed(sbn.key); return false }
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty().ifEmpty { "Alarm" }.take(200)
+        val time = n.`when`.takeIf { it > 0 } ?: 0
+        val id = "${sbn.packageName}|$title|${time / 60_000}"
+        val alarm = Ringing(id, sbn.packageName, title, time.takeIf { it > 0 } ?: sbn.postTime, n)
+        val (isNew, gone) = synchronized(live) {
+            val known = live.values.any { it.id == id }
+            val before = live.put(sbn.key, alarm)
+            !known to before?.id?.takeIf { old -> live.values.none { it.id == old } }
+        }
+        gone?.let { say("alarm-gone", it) }
+        if (isNew) { Log.i(TAG, "An alarm rings (${sbn.packageName})"); tell(context, alarm) }
+        return true
+    }
+
+    fun removed(key: String) {
+        val gone = synchronized(live) { live.remove(key)?.takeIf { old -> live.values.none { it.id == old.id } } } ?: return
+        say("alarm-gone", gone.id)
+    }
+
+    /** Android stopped telling us about notifications: we can't know when it ends. */
+    fun lost() = synchronized(live) { live.values.map { it.id }.distinct().also { live.clear() } }.forEach { say("alarm-gone", it) }
+
+    /** The Mac is back, or the person turned this on or off. */
+    fun tellAll(context: Context) {
+        val all = synchronized(live) { live.values.distinctBy { it.id } }
+        if (LinkPrefs(context).sendAlarms) all.forEach { tell(context, it) } else all.forEach { say("alarm-gone", it.id) }
+    }
+
+    private fun tell(context: Context, a: Ringing) {
+        if (LinkPrefs(context).sendAlarms)
+            LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time))
+    }
+
+    private fun say(type: String, id: String) = LinkService.send(JSONObject().put("t", type).put("id", id))
+
+    private fun find(id: String) = synchronized(live) { live.values.lastOrNull { it.id == id } }
+
+    /**
+     * Chosen on the Mac. [minutes] is how long to snooze, or 0 for what the clock app itself does. A time of our own
+     * means our own alarm, which is set before the clock's is stopped. Main thread only.
+     */
+    fun act(context: Context, id: String, snooze: Boolean, minutes: Int) {
+        val alarm = find(id) ?: return say("alarm-gone", id)
+        if (!busy.add(id)) return
+        main.postDelayed({ busy.remove(id) }, 4_000)
+        if (alarm.pkg == context.packageName) {
+            if (snooze) SnoozeAlarm.snooze(context, minutes.takeIf { it > 0 } ?: SNOOZE_MINUTES) else SnoozeAlarm.stop(context)
+            return
+        }
+        val own = snooze && minutes > 0 && SnoozeAlarm.isPossible(context)
+        if (own) SnoozeAlarm.set(context, alarm.title, minutes)
+        val pressed = System.currentTimeMillis()
+        press(context, alarm, dismiss = !snooze || own)
+        main.postDelayed({
+            if (find(id) != null) {
+                // Someone has to stop it on the phone. If a snooze was asked for, that stays set.
+                Log.w(TAG, "The clock app (${alarm.pkg}) didn't react")
+                say("alarm-stuck", id)
+            } else if (snooze && !own && AlarmNote.showsSnoozed(alarm.pkg) &&
+                synchronized(live) { (snoozedAt[alarm.pkg] ?: 0) < pressed }) {
+                // Stopped, but not snoozed: snoozing can be off for this alarm. Nobody should oversleep because of that.
+                Log.w(TAG, "The clock app (${alarm.pkg}) didn't snooze; doing that here")
+                SnoozeAlarm.set(context, alarm.title, SNOOZE_MINUTES)
+            }
+        }, 3_500)
+    }
+
+    private fun press(context: Context, alarm: Ringing, dismiss: Boolean) {
+        val buttons = alarm.note.actions.orEmpty()
+        val button = AlarmButtons.find(buttons.map { it.title?.toString().orEmpty() }, dismiss)?.let { buttons[it] }
+        runCatching {
+            when {
+                button != null -> button.actionIntent.send()
+                // Samsung's clock only has buttons while the phone is on an external screen. Samsung's own Flow and
+                // watch apps stop its alarms with this message.
+                alarm.pkg == AlarmNote.SAMSUNG -> context.sendBroadcast(
+                    Intent("com.samsung.sec.android.clockpackage.alarm.ALARM_STOP").setPackage(alarm.pkg).putExtra("bDismiss", dismiss))
+                else -> Log.w(TAG, "No button for that in ${alarm.pkg}: ${buttons.map { it.title }}")
+            }
+        }.onFailure { Log.w(TAG, "Couldn't reach the clock app: $it") }
+    }
+}

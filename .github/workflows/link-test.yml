@@ -78,7 +78,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' :app:assembleDebug :fakeclock:assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
@@ -97,7 +97,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk
+            python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk android/fakeclock/build/outputs/apk/debug/fakeclock-debug.apk
       - name: Stand-in Mac log
         if: always()
         run: cat photos.log link.log

@@ -43,6 +43,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     val state by LinkService.state.collectAsState()
     var on by remember { mutableStateOf(prefs.enabled) }
     var notes by remember { mutableStateOf(prefs.sendNotifications) }
+    var alarms by remember { mutableStateOf(prefs.sendAlarms) }
     val allowed = PhoneNotifications.isAllowed(context)
     var explain by remember { mutableStateOf(false) }
     var disconnect by remember { mutableStateOf(false) }
@@ -76,6 +77,11 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         }
         if (allowed && notes) Item(R.drawable.sym_apps, "Apps that send notifications", prefs.noteChoice.summary(),
             onClick = { context.startActivity(Intent(context, NoteAppsActivity::class.java)) })
+        SwitchItem(R.drawable.sym_alarm, "Alarms on your Mac",
+            if (allowed) "When one rings here, stop or snooze it there" else "Allow access to notifications to stop or snooze them there",
+            allowed && alarms) {
+            if (allowed) { alarms = it; prefs.sendAlarms = it; Alarms.tellAll(context) } else { prefs.sendAlarms = true; explain = true }
+        }
         StorageOption(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
             info != null && info.files == null -> "Update DroidDrop on your Mac to open them here"
