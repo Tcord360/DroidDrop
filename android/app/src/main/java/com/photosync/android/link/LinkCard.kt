@@ -21,6 +21,7 @@ import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.PairedMac
 import com.photosync.android.clip.RefusedException
 import com.photosync.android.control.ControlCard
+import com.photosync.android.media.MediaOptions
 import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,6 +77,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         }
         if (allowed && notes) Item(R.drawable.sym_apps, "Apps that send notifications", prefs.noteChoice.summary(),
             onClick = { context.startActivity(Intent(context, NoteAppsActivity::class.java)) })
+        MediaOptions(prefs, allowed) { explain = true }
         StorageOption(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
             info != null && info.files == null -> "Update DroidDrop on your Mac to open them here"

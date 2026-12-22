@@ -101,7 +101,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' :app:assembleDebug :fakeplayer:assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography

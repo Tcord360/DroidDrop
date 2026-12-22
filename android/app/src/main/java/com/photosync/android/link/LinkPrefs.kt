@@ -42,6 +42,14 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("shareStorage", true)
         set(v) = sp.edit().putBoolean("shareStorage", v).apply()
 
+    /** What plays on the Mac is a media session here; and what plays here shows on the Mac. */
+    var macMedia: Boolean
+        get() = sp.getBoolean("macMedia", true)
+        set(v) = sp.edit().putBoolean("macMedia", v).apply()
+    var phoneMedia: Boolean
+        get() = sp.getBoolean("phoneMedia", true)
+        set(v) = sp.edit().putBoolean("phoneMedia", v).apply()
+
     /** The last "mac" message, so the Mac's details are there when it's away too. */
     var macInfo: String?
         get() = sp.getString("macInfo", null)

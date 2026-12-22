@@ -16,6 +16,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.photosync.android.media.MediaLink
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -77,7 +78,7 @@ class PhoneNotifications : NotificationListenerService() {
     /** Answers sent from the Mac, per notification. */
     private val answers = HashMap<String, String>()
 
-    override fun onListenerConnected() { running = this }
+    override fun onListenerConnected() { running = this; MediaLink.changed(this) }
     override fun onListenerDisconnected() { if (running === this) running = null }
     override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
 

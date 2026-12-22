@@ -52,6 +52,7 @@ class LinkMac(Mac):
                     mac.live.send(dict(ABOUT, files=mac.may))
                 elif path == "/cut": mac.cut = True  # lose the connection halfway through the next file from the phone
                 elif path == "/send": mac.live.send(json.loads(body))
+                elif path == "/picture": mac.live.send(json.loads(urllib.parse.unquote(query)), body)  # a message with something after it
                 elif path == "/file":
                     fid = str(uuid.uuid4())
                     mac.live.send({"t": "file-begin", "id": fid, "name": urllib.parse.unquote(query), "size": len(body)})
