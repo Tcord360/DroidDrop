@@ -60,6 +60,14 @@ def find(text, exact=False):
     return next(iter([n for n in all if n.get("text") == text] or [n for n in all if not exact and text in (n.get("text") or "")]), None)
 
 
+def find_scrolling(text):
+    for _ in range(14):
+        if find(text) is not None: return
+        adb("input swipe 500 1600 500 1000 300")
+        time.sleep(0.7)
+    fail(f"no '{text}' on screen")
+
+
 def tap(text, scroll=False, exact=False):
     for _ in range(14):
         n = find(text, exact)
@@ -225,8 +233,7 @@ def storage():
     time.sleep(3)
     shot("8-storage-permission")
     wait("Android's own switch", lambda: find("Allow access to manage all files") is not None)
-    adb(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")
-    open_app()
+    adb(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")  # and never back to the app
     wait("the phone to say it's allowed", lambda: said("storage", on=True, allowed=True))
     print("ok  the Mac can ask for the storage, and hears when it's allowed")
 
@@ -249,7 +256,9 @@ def storage():
     if dav("PUT", "/DCIM/.DS_Store", b"x")[0] != 201 or ".DS_Store" in adb("ls -a /sdcard/DCIM"): fail("Finder's notes ended up on the phone")
     print("ok  the gallery follows, and Finder's own files stay off the phone")
 
-    tap("Storage on your Mac", scroll=True)
+    adb("input keyevent KEYCODE_BACK")  # Android's settings are still in front
+    time.sleep(2)
+    find_scrolling("Storage on your Mac")
     shot("9-storage")
     adb("input swipe 500 1000 500 1300 300")
     toggle = next(n for n in nodes() if n.get("checkable") == "true" and abs(top(n) - top(find("Storage on your Mac", exact=True))) < 150)
@@ -267,7 +276,8 @@ def update():
     subprocess.run(["adb", "install", "-r", sys.argv[3]], check=True, capture_output=True)
     open_app()
     wait("the phone to be back after the update", lambda: mac()["online"] and len(said("status")) > before, 60)
-    if find("Sync now") is None and find("Update") is None: fail("the app lost its pairing")
+    time.sleep(3)
+    if find("Sync now", exact=True) is None: fail("the app lost its pairing")
     print("ok  an update keeps the settings and the paired Mac")
 
 

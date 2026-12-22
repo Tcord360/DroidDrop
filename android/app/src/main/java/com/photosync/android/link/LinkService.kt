@@ -270,7 +270,7 @@ class LinkService : Service() {
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
-            "storage-ask" -> if (!PhoneStorage.isAllowed(this)) PhoneStorage.ask(this, prefs.macName)
+            "storage-ask" -> askForStorage()
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "file-begin", "file-data", "file-end" -> {
                 val answer = receiver.handle(m) ?: return
@@ -333,6 +333,19 @@ class LinkService : Service() {
         post(JSONObject().put("t", "storage").put("on", prefs.shareStorage).put("allowed", allowed).put("camera", camera))
         if (!prefs.shareStorage || !allowed) runCatching { tunnelThreads.execute { closeTunnels() } }
     }
+
+    /** Android doesn't say when the person turns it on, and they may never open the app: look every second for a while. */
+    private fun askForStorage() {
+        if (PhoneStorage.isAllowed(this)) return sendStorage()
+        PhoneStorage.ask(this, prefs.macName)
+        watching?.cancel(false)
+        val until = System.currentTimeMillis() + 180_000
+        watching = timer.scheduleWithFixedDelay({
+            if (PhoneStorage.isAllowed(this)) sendStorage()
+            if (PhoneStorage.isAllowed(this) || System.currentTimeMillis() > until) watching?.cancel(false)
+        }, 1, 1, TimeUnit.SECONDS)
+    }
+    @Volatile private var watching: java.util.concurrent.ScheduledFuture<*>? = null
 
     /** The Mac has something to ask about files: give it a connection of its own, so nothing else has to wait. */
     private fun openStorage(id: String, base: String) {

@@ -55,7 +55,11 @@ def disk():
 
 
 def run(*command, seconds=60):
-    r = subprocess.run(command, capture_output=True, text=True, timeout=seconds)
+    try: r = subprocess.run(command, capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        for name in ("webdavfs_agent", "linktest", "diskarbitrationd"):
+            print(subprocess.run(f"sudo sample {name} 1 -mayDie | head -90", shell=True, capture_output=True, text=True).stdout)
+        fail(f"{command} takes too long")
     if r.returncode: fail(f"{command}: {r.stderr or r.stdout}")
     return r.stdout
 
@@ -130,7 +134,7 @@ try:
     wait("it to be ejected", lambda: not disk() and state("storage=closed"))
     mac.tell("automatic on")
     d = wait("the disk to come by itself", disk)
-    run("diskutil", "unmount", d)  # what Finder's eject button does
+    run("diskutil", "unmount", d, seconds=20)  # what Finder's eject button does
     wait("the app to notice", lambda: state("storage=closed"))
     phone.tell("away"); wait("the phone to be gone", lambda: state("online=0")); phone.tell("back")
     wait("the phone to be back", lambda: state("online=1")); time.sleep(3)
