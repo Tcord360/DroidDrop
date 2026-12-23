@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Notifications with the phone app's own icon, in macOS itself: allows them and clicks one like a person would.
 
-    icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots>
+    icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots> [alarms]
+
+With "alarms" it only looks at alarms, which are DroidDrop's own windows, so macOS has nothing to ask.
 """
 import base64, os, re, struct, subprocess, sys, time, zlib
 
@@ -12,6 +14,7 @@ import Quartz, Vision  # pip install pyobjc-framework-Quartz pyobjc-framework-Vi
 from Foundation import NSURL
 
 binary, folder, shots = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+ONLY = sys.argv[4] if len(sys.argv) > 4 else None
 os.makedirs(folder, exist_ok=True); os.makedirs(shots, exist_ok=True)
 log = open(os.path.join(folder, "mac.log"), "w+")
 mac = subprocess.Popen([binary, folder], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
@@ -112,16 +115,7 @@ def read(name):
 def waiting(): return [n for n in os.listdir(os.path.join(home, "in")) if n.endswith(".json")]
 
 
-try:
-    # GitHub's Macs start with a message about their own background item.
-    mouse(*MIDDLE, click=False); mouse(*CLOSE); mouse(WIDTH / 2, 500, click=False); time.sleep(1)
-    port = int(wait("the port", lambda: state(r"port=([1-9]\d*)")).group(1))
-    phone = Phone(port=port, name="Test Phone")
-    tell(f"invite {phone.id}"); time.sleep(0.5)
-    phone.pair(lambda code: None)
-    w = phone.connect()
-    w.sock.settimeout(60)
-    wait("online", lambda: state("online=1"))
+def notifications():
     tell("opens webApp"); tell("icons on"); time.sleep(0.3)
     def note(n, text): w.send({"t": "note", "key": f"0|{PKG}|{n}|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Anna", "text": text,
                                "photo": False, "site": "example.com", "time": time.time() * 1000})
@@ -173,6 +167,22 @@ try:
     else: fail("closing one here doesn't reach the phone")
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
+    tell("icons off"); time.sleep(3); shot("3-off")
+    if waiting(): fail("turning it off leaves notifications")
+
+
+try:
+    # GitHub's Macs start with a message about their own background item.
+    mouse(*MIDDLE, click=False); mouse(*CLOSE); mouse(WIDTH / 2, 500, click=False); time.sleep(1)
+    port = int(wait("the port", lambda: state(r"port=([1-9]\d*)")).group(1))
+    phone = Phone(port=port, name="Test Phone")
+    tell(f"invite {phone.id}"); time.sleep(0.5)
+    phone.pair(lambda code: None)
+    w = phone.connect()
+    w.sock.settimeout(60)
+    wait("online", lambda: state("online=1"))
+    if ONLY != "alarms": notifications()
+    w.sock.settimeout(8)
 
     # ---- Alarms, in a window of DroidDrop's own ----
     CLOCK = "com.example.clock"
@@ -209,8 +219,6 @@ try:
     print("ok  swiping an alarm away, and how long it stays")
     tell("alarms off")
 
-    tell("icons off"); time.sleep(3); shot("3-off")
-    if waiting(): fail("turning it off leaves notifications")
     print("ALL PASSED")
 except BaseException:
     shot("FAILED")
