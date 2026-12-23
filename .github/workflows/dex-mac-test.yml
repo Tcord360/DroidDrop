@@ -2,7 +2,7 @@ name: Test DeX on the Mac
 
 on:
   push:
-    paths: ["mac/Sources/DroidDropMac/Dex*.swift", "mac/Sources/DroidDropMac/Adb.swift", "mac/Tests/link/dex_test.py", "mac/Tests/link/main.swift", "mac/Tests/DroidDropMacTests/DexTests.swift"]
+    paths: ["mac/Sources/DroidDropMac/Dex*.swift", "mac/Sources/DroidDropMac/Adb.swift", "mac/Tests/link/dex_test.py", "mac/Tests/link/main.swift", "mac/Tests/DroidDropMacTests/DexTests.swift", ".github/workflows/dex-mac-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   mac:
     name: Mac side
-    runs-on: macos-26
+    runs-on: macos-15-intel  # GitHub has more of these free
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
