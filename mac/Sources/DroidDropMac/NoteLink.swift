@@ -17,7 +17,7 @@ enum NoteOpening: String, CaseIterable, Identifiable {
         switch self {
         case .webApp: return "If you added the site to the Dock with Safari, that web app opens (macOS 15 or newer). Otherwise your default browser does. Apps without a website open on the phone's screen."
         case .browser: return "Always your default browser, also when you have a web app for the site. Apps without a website open on the phone's screen."
-        case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown."
+        case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown, until you turn that off below."
         }
     }
 }

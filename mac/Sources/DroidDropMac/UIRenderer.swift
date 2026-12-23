@@ -25,6 +25,10 @@ enum UIRenderer {
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,
                    to: outputDir.appendingPathComponent("note-apps-\(name).png"))
+            render(ScreenPermissionView(phone: model.link.phones[0], serial: nil, state: .ready(serial: "1", asks: true))
+                    .background(Color(nsColor: .windowBackgroundColor)),
+                   appearance: appearance,
+                   to: outputDir.appendingPathComponent("screen-permission-\(name).png"))
             render(ConnectGmailView(link: model.link)
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,

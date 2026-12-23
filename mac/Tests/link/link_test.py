@@ -54,6 +54,34 @@ def send_file(w, fid, filename, data, chunk=500_000):
     w.send({"t": "file-end", "id": fid})
 
 
+class Adb:
+    """Answers like adb's server, with one phone on the cable."""
+    def __init__(self):
+        self.mode, self.refuses, self.lines = "default", False, []
+        adb = self
+
+        class Talk(socketserver.StreamRequestHandler):
+            def handle(self):
+                text = lambda s: self.wfile.write(b"OKAY" + f"{len(s):04x}{s}".encode())
+                while size := self.rfile.read(4):
+                    line = self.rfile.read(int(size, 16)).decode()
+                    adb.lines.append(line)
+                    if line == "host:version": return text("0029")
+                    if line == "host:devices-l": return text("R5CX                   device usb:1-1 model:SM_S721B transport_id:1\n")
+                    self.wfile.write(b"OKAY")
+                    if line.startswith("shell:appops set"):
+                        if adb.refuses: self.wfile.write(b"java.lang.SecurityException: not allowed\n")
+                        else: adb.mode = line.split()[-1]
+                        return
+                    if line.startswith("shell:appops get"):
+                        self.wfile.write(b"No operations.\n" if adb.mode == "default" else b"PROJECT_MEDIA: allow\n")
+                        return
+
+        class Server(socketserver.ThreadingTCPServer): daemon_threads = allow_reuse_address = True
+        self.server = Server(("127.0.0.1", 5037), Talk)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
 class Gmail:
     """Answers like Gmail's mail server (IMAP), with two emails close together."""
     def __init__(self):
@@ -214,6 +242,16 @@ try:
     wait("a search after disconnecting", lambda: len(opened()) == 6 and "#search/" in opened()[-1])
     tell("gmail search")
     print("ok  with Gmail connected, a click opens the email itself, and a search when that fails")
+
+    adb = Adb()
+    screen = lambda: [l for l in output().splitlines() if l.startswith("SCREEN")]
+    tell("screen-look"); wait("the phone to be asked", lambda: screen() and "asks: true" in screen()[-1])
+    tell("screen-asks no"); wait("the phone to stop asking", lambda: "asks: false" in screen()[-1])
+    tell("screen-asks yes"); wait("the phone to ask again", lambda: len(screen()) == 3 and "asks: true" in screen()[-1])
+    if [l for l in adb.lines if "appops set" in l] != [f"shell:appops set com.photosync.android PROJECT_MEDIA {m}" for m in ("allow", "default")]: fail(f"adb: {adb.lines}")
+    adb.refuses = True; tell("screen-asks no"); wait("the phone's refusal", lambda: "SecurityException" in screen()[-1])
+    adb.server.shutdown(); adb.server.server_close()
+    print("ok  a phone on the cable can be told to stop asking about its screen")
     # ---- Alarms ----
     def alarms(): tell("alarms-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("ALARMS")][-1][7:]
     def alarm(kind, id, **m): w.send(dict({"t": kind, "id": id}, **m)); time.sleep(0.3)

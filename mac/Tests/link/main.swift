@@ -188,6 +188,8 @@ MainActor.assumeIsolated {
             let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(parts[1])!, using: .tcp)
             c.start(queue: .global())
             link.cable.use(test: StreamCarrier(c))
+        case "screen-look": Task { print("SCREEN", await ScreenPermission.look(for: nil)) }
+        case "screen-asks": Task { print("SCREEN", await ScreenPermission.set(asks: parts[1] == "yes", on: "R5CX")) }
         case "cable-state": print("CABLE", link.cable.serials)
         case "cable-usb": print("USB", AndroidUSB.phones())
         case "calendar":

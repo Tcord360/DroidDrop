@@ -132,6 +132,7 @@ struct LinkSettings: View {
     @ObservedObject var storage: PhoneStorage
     @State private var choosing: LinkedPhone?
     @State private var connectingGmail = false
+    @State private var allowingScreen: LinkedPhone?
 
     var body: some View {
         Section {
@@ -184,6 +185,17 @@ struct LinkSettings: View {
                 } label: {
                     Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
                     Text(PhoneApp.summary(link.apps[phone.id] ?? []))
+                }
+            }
+            ForEach(link.phones) { phone in
+                LabeledContent {
+                    Button("Stop Asking…") { allowingScreen = phone }
+                        .sheet(item: Binding(get: { allowingScreen?.id == phone.id ? allowingScreen : nil }, set: { allowingScreen = $0 })) {
+                            ScreenPermissionView(phone: $0, serial: link.cable.serial(of: $0.id))
+                        }
+                } label: {
+                    Text(link.phones.count > 1 ? "The screen of \(phone.name)" : "The phone's screen")
+                    Text("Android asks on the phone each time it's shown here, until you turn that off once with a cable.")
                 }
             }
             ForEach(link.mutedApps) { app in
