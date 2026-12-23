@@ -1086,15 +1086,21 @@ def cable():
     if c.sent - before < len(data): fail("the file didn't go over the cable")
     if adb("sha256sum /sdcard/Download/DroidDrop/cable.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file differs")
     def sync_photo(name):
-        adb(f"mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/{name}")
-        adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/{name}")
-        wait("Android to know the photo", lambda: name in adb("content query --uri content://media/external/images/media --projection _display_name"))
-        tap("Photos", exact=True)
-        for _ in range(4):  # a sync that was already going may have looked before the photo was there
-            tap("Sync now", scroll=True, exact=True)
-            for _ in range(15):
-                time.sleep(1)
-                if name in json.load(urllib.request.urlopen("http://127.0.0.1:8765/_test/stats", timeout=5))["files"]: return
+        # On Android 14, a picture that adb's screencap is still writing can end up in the library without its size, and stay
+        # that way. DroidDrop rightly leaves such a file alone, so then this takes another one, like a person would.
+        for i in range(4):
+            photo = f"{i}-{name}"
+            adb(f"mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/{photo}")
+            adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/{photo}")
+            row = wait("Android to know the photo", lambda: [l for l in adb(
+                "content query --uri content://media/external/images/media --projection _display_name:_size:is_pending").splitlines() if photo in l])
+            tap("Photos", exact=True)
+            for _ in range(2):  # a sync that was already going may have looked before the photo was there
+                tap("Sync now", scroll=True, exact=True)
+                for _ in range(15):
+                    time.sleep(1)
+                    if photo in json.load(urllib.request.urlopen("http://127.0.0.1:8765/_test/stats", timeout=5))["files"]: return
+            print("    Android says:", row)
         fail(f"{name} didn't reach the Mac")
     sync_photo("overcable.png")
     print("ok  files and photos go over the cable, without any network")
