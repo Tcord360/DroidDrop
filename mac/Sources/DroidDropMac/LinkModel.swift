@@ -61,6 +61,7 @@ final class LinkModel: ObservableObject {
     let phoneControl: PhoneControl
     let phoneScreen: PhoneScreen
     let macScreen: MacScreen
+    let dexScreen: DexScreen
     let macFiles: MacFiles
     /// What plays here, on the phone; and the other way around.
     let macMedia: MacMedia
@@ -79,6 +80,7 @@ final class LinkModel: ObservableObject {
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview)
+        dexScreen = DexScreen(preview: preview)
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -195,6 +197,7 @@ final class LinkModel: ObservableObject {
         storage.forget(phone.id)
         if phoneScreen.phone?.id == phone.id { phoneScreen.stop() }
         if phoneControl.phone?.id == phone.id { phoneControl.stop() }
+        if dexScreen.phone?.id == phone.id { dexScreen.stop() }
         server?.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
@@ -214,6 +217,9 @@ final class LinkModel: ObservableObject {
         // It holds the keys: for this user's eyes only.
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: phonesURL.path)
     }
+
+    /// Only Samsung has DeX. A phone's name starts with its maker.
+    func mayHaveDex(_ phone: LinkedPhone) -> Bool { phone.name.lowercased().hasPrefix("samsung") }
 
     // MARK: Messages
 

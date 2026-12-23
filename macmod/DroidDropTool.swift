@@ -86,6 +86,12 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 control.representedObject = phone.id
                 menu.addItem(control)
             }
+            // Goes over adb, so it doesn't matter whether the rest is connected.
+            if model?.link.mayHaveDex(phone) == true {
+                let dex = ModMenu.item("DeX from \(phone.name)", target: self, action: #selector(showDex))
+                dex.representedObject = phone.id
+                menu.addItem(dex)
+            }
         }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
     }
@@ -103,6 +109,12 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
     @objc private func showScreen(_ item: NSMenuItem) {
         guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
         DispatchQueue.main.async { MainActor.assumeIsolated { link.phoneScreen.start(phone) } }
+    }
+
+    @objc private func showDex(_ item: NSMenuItem) {
+        guard let link = model?.link, let phone = link.phones.first(where: { $0.id == item.representedObject as? String }) else { return }
+        // The menu has to be gone before the window takes the pointer.
+        DispatchQueue.main.async { MainActor.assumeIsolated { link.dexScreen.start(phone) } }
     }
 
     @objc private func controlPhone(_ item: NSMenuItem) {

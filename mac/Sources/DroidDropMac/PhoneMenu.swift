@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What can be in the phone icon's menu. The raw values are saved, so don't rename them.
 enum PhoneMenuItem: String, CaseIterable, Identifiable {
-    case battery, sendFiles, storage, camera, screen, control, ring, notifications, downloads, settings
+    case battery, sendFiles, storage, camera, screen, dex, control, ring, notifications, downloads, settings
     var id: String { rawValue }
 
     var title: String {
@@ -14,6 +14,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "Phone Storage"
         case .camera: return "Camera Photos"
         case .screen: return "Show Phone Screen"
+        case .dex: return "DeX on This Mac"
         case .control: return "Control Phone"
         case .ring: return "Ring Phone"
         case .notifications: return "Phone Notifications"
@@ -29,6 +30,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "Shows the phone's files in Finder, or ejects them"
         case .camera: return "Opens the phone's camera folder in Finder"
         case .screen: return "A window to see and use the phone"
+        case .dex: return "Samsung DeX on this Mac's screen, with a USB cable"
         case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"
@@ -44,6 +46,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "externaldrive"
         case .camera: return "photo.on.rectangle"
         case .screen: return "rectangle.on.rectangle"
+        case .dex: return "display"
         case .control: return "cursorarrow.rays"
         case .ring: return "bell.and.waves.left.and.right"
         case .notifications: return "bell.badge"
@@ -55,7 +58,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
     /// About one phone, as opposed to this Mac. With several phones these repeat for each.
     var isPerPhone: Bool {
         switch self {
-        case .battery, .sendFiles, .storage, .camera, .screen, .control, .ring: return true
+        case .battery, .sendFiles, .storage, .camera, .screen, .dex, .control, .ring: return true
         case .notifications, .downloads, .settings: return false
         }
     }
@@ -220,6 +223,10 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         case .screen:
             guard let phone else { return }
             menu.addItem(row("Show Phone Screen", symbol, enabled: online) { [link] in link.phoneScreen.start(phone) })
+        case .dex:
+            guard let phone, link.mayHaveDex(phone) else { return }
+            // Goes over adb, so it doesn't matter whether the rest is connected.
+            menu.addItem(row("DeX on This Mac", symbol) { [link] in link.dexScreen.start(phone) })
         case .control:
             guard let phone else { return }
             menu.addItem(row("Control Phone", symbol, enabled: online) { [link] in link.phoneControl.start(phone) })

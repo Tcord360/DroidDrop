@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""DeX's phone side on a real Android system, started the way the Mac does it. An emulator has no DeX, but Android's own
+desktop comes up on the same kind of display, and everything else is the same.
+
+    dex_e2e.py <folder for pictures>
+"""
+import json, os, re, socket, struct, subprocess, sys, threading, time
+import xml.etree.ElementTree as ET
+
+SHOTS = sys.argv[1]
+os.makedirs(SHOTS, exist_ok=True)
+W, H = 1600, 1008
+
+
+def adb(command): return subprocess.run(["adb", "shell", command], capture_output=True, text=True).stdout.strip()
+
+
+class Mac:
+    """What DexScreen.swift does."""
+    def __init__(self, more=""):
+        self.said, self.config, self.video, self.pictures, self.over = [], b"", b"", 0, False
+        self.s = socket.create_connection(("127.0.0.1", 5037))
+        self.ask("host:transport-any")
+        self.ask("exec:CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) exec app_process / "
+                 f"com.photosync.android.dex.DexServer {W}x{H}/160{more} 2>/data/local/tmp/dex.log")
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def ask(self, service):
+        self.s.sendall(b"%04x" % len(service) + service.encode())
+        if self.read(4) != b"OKAY": raise SystemExit("adb said no: " + service)
+
+    def read(self, n):
+        out = b""
+        while len(out) < n:
+            part = self.s.recv(n - len(out))
+            if not part: raise ConnectionError
+            out += part
+        return out
+
+    def listen(self):
+        try:
+            while True:
+                body = self.read(struct.unpack(">I", self.read(4))[0])
+                n = struct.unpack(">I", body[:4])[0]
+                m, rest = json.loads(body[4:4 + n]), body[4 + n:]
+                if m["t"] == "format": self.config = rest; self.said.append(m)
+                elif m["t"] == "frame":
+                    self.video = (self.config if m["key"] else self.video) + rest  # from the last picture that stands on its own
+                    self.pictures += 1
+                else: self.said.append(m)
+        except (ConnectionError, OSError): self.over = True
+
+    def tell(self, **m):
+        j = json.dumps(m).encode()
+        self.s.sendall(struct.pack(">II", 4 + len(j), len(j)) + j)
+
+    def mouse(self, b=0, x=0, y=0, w=0): self.tell(t="mouse", b=b, x=x, y=y, w=w, h=0)
+
+    def click(self, x, y):
+        self.mouse(x=-5000, y=-5000); time.sleep(0.2)
+        # In small steps, like a hand: Android can speed up big ones.
+        for _ in range(x // 5): self.mouse(x=5)
+        for _ in range(y // 5): self.mouse(y=5)
+        time.sleep(0.3)
+        self.mouse(b=1); time.sleep(0.05); self.mouse()
+
+    def type(self, text):
+        for c in text:
+            self.tell(t="keys", m=0, k=[4 + ord(c) - 97]); time.sleep(0.05)
+            self.tell(t="keys", m=0, k=[]); time.sleep(0.05)
+
+    def get(self, t): return next((m for m in self.said if m["t"] == t), None)
+
+    def shot(self, name):
+        open("/tmp/dex.h264", "wb").write(self.video)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "/tmp/dex.h264", "-update", "1", f"{SHOTS}/{name}.png"])
+
+
+def fail(what):
+    print("Said:", mac.said, mac.pictures, "over" if mac.over else "open")
+    mac.shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
+    print("Its log:", adb("cat /data/local/tmp/dex.log"))
+    print(adb("dumpsys display | grep -E 'mDisplayId|DisplayInfo\\{' | cut -c1-300"))
+    print(subprocess.run(["adb", "logcat", "-d", "-t", "150", "*:W"], capture_output=True, text=True).stdout[-6000:])
+    raise SystemExit("FAILED: " + what)
+
+
+def wait(what, check, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        r = check()
+        if r: return r
+        time.sleep(0.5)
+    fail("waiting for " + what)
+
+
+def nodes(display):
+    adb("rm -f /sdcard/ui.xml; uiautomator dump --windows /sdcard/ui.xml")
+    try: root = ET.fromstring(adb("cat /sdcard/ui.xml"))
+    except ET.ParseError: return []
+    return [n for d in root.iter("display") if d.get("id") == str(display) for n in d.iter("node")]
+
+
+def middle(n):
+    a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
+    return (a + c) // 2, (b + d) // 2
+
+
+for way in ("", " overlay"):
+    before = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
+    mac = Mac(way)
+    dex = wait("it to start", lambda: mac.get("dex") or (mac.get("error") and fail("it gave up")))
+    print("    ", dex)
+    if way and dex["way"] != "overlay": fail("the other way wasn't used")
+    wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
+    display = dex["display"]
+    adb(f"am start --display {display} -a android.settings.SETTINGS")
+    row = wait("Settings on it", lambda: next((n for n in nodes(display) if n.get("text") in ("Connected devices", "Apps")), None), 60)
+    mac.shot(f"dex-1{way.strip()}")
+    print("ok  a display of its own, and its picture")
+
+    adb(f"am start --display {display} -a android.settings.APP_SEARCH_SETTINGS")
+    wait("the search field", lambda: any("EditText" in n.get("class", "") for n in nodes(display)), 40)
+    time.sleep(2)
+    mac.type("hello")
+    wait("what was typed", lambda: any("hello" in (n.get("text") or "") for n in nodes(display)), 20)
+    mac.shot(f"dex-2{way.strip()}")
+    print("ok  the keyboard types there")
+
+    adb(f"am start --display {display} -a android.settings.SETTINGS -f 0x10008000")
+    row = wait("Settings again", lambda: next((n for n in nodes(display) if n.get("text") == "Connected devices"), None), 40)
+    mac.click(*middle(row))
+    wait("the click to open something", lambda: any(n.get("text") == "Pair new device" for n in nodes(display)), 20)
+    mac.shot(f"dex-3{way.strip()}")
+    print("ok  the mouse clicks there")
+
+    mac.s.close()
+    wait("it to end", lambda: not adb("pgrep -f dex.DexServer"))
+    if f"mDisplayId={display}" in adb("dumpsys display"): fail("the display stayed")
+    after = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
+    if after != before: fail(f"settings were {before} and are {after}")
+    print("ok  hanging up puts everything back")
