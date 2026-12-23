@@ -88,7 +88,7 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
             }
             // Goes over adb, so it doesn't matter whether the rest is connected.
             if model?.link.mayHaveDex(phone) == true {
-                let dex = ModMenu.item("DeX from \(phone.name)", target: self, action: #selector(showDex))
+                let dex = ModMenu.item("Samsung DeX from \(phone.name)", target: self, action: #selector(showDex))
                 dex.representedObject = phone.id
                 menu.addItem(dex)
             }
