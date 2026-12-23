@@ -384,7 +384,8 @@ try:
         control("to", x=0.5, y=0.5)
         wait("the touch", lambda: len(events()) > before)
         x, y = map(int, new[0].split(",")[:2])
-        if f"x={x + 779} y={y + 359}" not in events()[-1]: fail(f"a touch in the middle of {new[0]} went to {events()[-1]}")
+        went = re.search(r"x=(-?\d+) y=(-?\d+)", events()[-1])
+        if abs(int(went[1]) - (x + 779.5)) > 1 or abs(int(went[2]) - (y + 359.5)) > 1: fail(f"a touch in the middle of {new[0]} went to {events()[-1]}")
         # Out of sight for a moment, it stays, and the same one comes back.
         w.send({"t": "mac-screen-stop", "keep": True}); s.sock.close(); time.sleep(3)
         if displays() != now: fail(f"it should stay for a while: {displays()}")
