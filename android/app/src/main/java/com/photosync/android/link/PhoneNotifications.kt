@@ -90,7 +90,7 @@ class PhoneNotifications : NotificationListenerService() {
     override fun onDestroy() { if (running === this) { running = null; Alarms.lost() }; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, ranking: RankingMap) {
-        if (Alarms.posted(this, sbn)) return
+        if (Alarms.posted(this, sbn) || Alarms.isAnswered(this, sbn)) return
         val prefs = LinkPrefs(this)
         if (!prefs.sendNotifications || !LinkService.isConnected) return
         val n = sbn.notification
