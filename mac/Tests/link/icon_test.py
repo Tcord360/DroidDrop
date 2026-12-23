@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Notifications with the phone app's own icon, in macOS itself: allows them and clicks one like a person would.
 
-    icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots>
+    icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots> [alarms]
+
+With "alarms" it only looks at alarms, which are DroidDrop's own windows, so macOS has nothing to ask.
 """
 import base64, os, re, struct, subprocess, sys, time, zlib
 
@@ -12,6 +14,7 @@ import Quartz, Vision  # pip install pyobjc-framework-Quartz pyobjc-framework-Vi
 from Foundation import NSURL
 
 binary, folder, shots = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+ONLY = sys.argv[4] if len(sys.argv) > 4 else None
 os.makedirs(folder, exist_ok=True); os.makedirs(shots, exist_ok=True)
 log = open(os.path.join(folder, "mac.log"), "w+")
 mac = subprocess.Popen([binary, folder], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
@@ -24,13 +27,20 @@ def tell(line): mac.stdin.write(line + "\n"); mac.stdin.flush()
 def shot(name): subprocess.run(["screencapture", "-x", os.path.join(shots, name + ".png")])
 
 
+places = {}  # where that text is
+
+
 def words(name):
     """Takes a picture of the top right, where notifications are, and reads the text in it. The log gets the picture too."""
     path = os.path.join(shots, name + ".jpg")
     subprocess.run(["screencapture", "-x", "-t", "jpg", "-R", f"{WIDTH - 420:.0f},0,420,260", path])
     ask = Vision.VNRecognizeTextRequest.alloc().init()
-    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), {}).performRequests_error_([ask], None)
-    text = " | ".join(r.topCandidates_(1)[0].string() for r in ask.results() or [])
+    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), None).performRequests_error_([ask], None)
+    places.clear()
+    for r in ask.results() or []:
+        box = r.boundingBox()
+        places[r.topCandidates_(1)[0].string()] = (WIDTH - 420 + (box.origin.x + box.size.width / 2) * 420, (1 - box.origin.y - box.size.height / 2) * 260)
+    text = " | ".join(places)
     print(f"    {name}: {text}\nPICTURE {name} {base64.b64encode(open(path, 'rb').read()).decode()}", flush=True)
     return text
 
@@ -43,6 +53,14 @@ def mouse(x, y, click=True):
     for i in range(1, 21): send(Quartz.kCGEventMouseMoved, at.x + (x - at.x) * i / 20, at.y + (y - at.y) * i / 20)
     time.sleep(0.8)
     if click: send(Quartz.kCGEventLeftMouseDown, x, y); time.sleep(0.05); send(Quartz.kCGEventLeftMouseUp, x, y)
+
+
+def drag(x, y, by):
+    mouse(x, y, click=False)
+    def send(kind, px): Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, kind, (px, y), Quartz.kCGMouseButtonLeft)); time.sleep(0.02)
+    send(Quartz.kCGEventLeftMouseDown, x)
+    for i in range(1, 21): send(Quartz.kCGEventLeftMouseDragged, x + by * i / 20)
+    send(Quartz.kCGEventLeftMouseUp, x + by)
 
 
 def key(code):
@@ -97,16 +115,7 @@ def read(name):
 def waiting(): return [n for n in os.listdir(os.path.join(home, "in")) if n.endswith(".json")]
 
 
-try:
-    # GitHub's Macs start with a message about their own background item.
-    mouse(*MIDDLE, click=False); mouse(*CLOSE); mouse(WIDTH / 2, 500, click=False); time.sleep(1)
-    port = int(wait("the port", lambda: state(r"port=([1-9]\d*)")).group(1))
-    phone = Phone(port=port, name="Test Phone")
-    tell(f"invite {phone.id}"); time.sleep(0.5)
-    phone.pair(lambda code: None)
-    w = phone.connect()
-    w.sock.settimeout(60)
-    wait("online", lambda: state("online=1"))
+def notifications():
     tell("opens webApp"); tell("icons on"); time.sleep(0.3)
     def note(n, text): w.send({"t": "note", "key": f"0|{PKG}|{n}|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Anna", "text": text,
                                "photo": False, "site": "example.com", "time": time.time() * 1000})
@@ -117,8 +126,11 @@ try:
     # The folder is there a moment before its signature.
     wait("its signature", lambda: subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], capture_output=True).returncode == 0)
     time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
-    mouse(*MIDDLE, click=False); time.sleep(1); shot("1-hover")
-    mouse(*OPTIONS); time.sleep(1); shot("1-options")
+    mouse(*MIDDLE, click=False); time.sleep(1); words("1-hover")
+    # Its height depends on the language. A key press without the menu would end up somewhere else.
+    mouse(*next((at for text, at in places.items() if text.startswith(("Options", "Opties"))), OPTIONS)); time.sleep(1)
+    words("1-options")
+    if not any(text.startswith(("Allow", "Sta toe")) for text in places): fail("the menu with Allow didn't open")
     key(125); time.sleep(0.3); key(36)  # down to Allow, and return
     wait("the answer", lambda: read("allowed") == "yes")
     print("ok  makes an app with the phone app's name and icon, and macOS asks about it")
@@ -158,49 +170,87 @@ try:
     else: fail("closing one here doesn't reach the phone")
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
-
-    # ---- Alarms ----
-    home = os.path.join(folder, "Notification Apps", "com.photosync.alarm")
-    mouse(WIDTH / 2, 500, click=False)
-    tell("alarms on")
-    wait("the alarm app", lambda: os.path.isdir(os.path.join(home, "Alarm.app")))
-    time.sleep(5); words("4-allow")
-    mouse(*MIDDLE, click=False); time.sleep(1); mouse(*OPTIONS); time.sleep(1)
-    key(125); time.sleep(0.3); key(36)
-    wait("the answer about alarms", lambda: read("allowed") == "yes")
-    def ring(id, title, hover=False):
-        mouse(WIDTH / 2, 500, click=False)
-        w.send({"t": "alarm", "id": id, "title": title, "time": time.time() * 1000})
-        time.sleep(1); wait("the alarm to be posted", lambda: not waiting())
-        time.sleep(2)
-        if hover:  # it's only there for a few seconds, and stays under the pointer
-            mouse(*MIDDLE, click=False); time.sleep(1)
-        text = words(f"4-{id}")
-        if "Ringing on" not in text: fail(f"no alarm {title} on screen")
-        print("    title read:", title in text)
-    def choose(id, downs, kind):
-        mouse(WIDTH - 66, 76); time.sleep(1); words(f"4-{id}-options")  # higher than on the question, which has one more line
-        for _ in range(downs): key(125); time.sleep(0.3)
-        key(36)
-        try: got = expect(w, kind)
-        except OSError: fail(f"no {kind} after choosing it")
-        if got[0]["id"] != id: fail(f"{kind} for another alarm")
-        w.send({"t": "alarm-gone", "id": id}); time.sleep(3)
-    ring("ring1", "Wake up")
-    for i in range(12):  # longer than macOS shows a notification for
-        time.sleep(2)
-        if i > 3 and "Ringing on" in words("4-ring1-later"): break
-    else: fail("an alarm that still rings doesn't come back")
-    w.send({"t": "alarm-gone", "id": "ring1"}); time.sleep(3)
-    if "Ringing on" in words("4-ring1-gone"): fail("an alarm that stopped on the phone stays on screen")
-    print("ok  an alarm shows as Alarm, and goes away when it stops on the phone")
-    ring("ring2", "Swimming", hover=True); choose("ring2", 1, "alarm-dismiss")
-    ring("ring3", "Groceries", hover=True); choose("ring3", 2, "alarm-snooze")
-    print("ok  Dismiss and Snooze on the notification go to the phone")
-    tell("alarms off"); home = os.path.join(folder, "Notification Apps", PKG)
+    # An alarm of that app that nobody answers.
+    tell("alarms on"); tell("stay 0")
+    w.send({"t": "alarm", "id": "missed", "title": "Wake up early", "pkg": PKG, "app": "Test Mail", "time": time.time() * 1000}); time.sleep(2)
+    if "Wake up early" not in words("3-alarm"): fail("no alarm on screen")
+    tell("alarm swipe"); time.sleep(0.5)
+    wait("the missed alarm to be posted", lambda: not waiting())
+    mouse(WIDTH / 2, 500, click=False); time.sleep(1.5)
+    w.send({"t": "note", "key": f"0|{PKG}|77|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Missed alarm", "text": "7:00, Wake up early", "photo": False,
+            "time": time.time() * 1000}); time.sleep(0.5)
+    if waiting(): fail("the phone's own word about it came twice")
+    # Earlier ones may still be waiting for their turn.
+    wait("the missed alarm among macOS's notifications", lambda: "Missed alarm" in words("3-missed"), 40)
+    w.send({"t": "alarm-gone", "id": "missed"}); time.sleep(5); tell("alarms off")
+    print("ok  an alarm that nobody answered is in Notification Center, once")
 
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")
+
+
+try:
+    # GitHub's Macs start with a message about their own background item.
+    mouse(*MIDDLE, click=False); mouse(*CLOSE); mouse(WIDTH / 2, 500, click=False); time.sleep(1)
+    port = int(wait("the port", lambda: state(r"port=([1-9]\d*)")).group(1))
+    phone = Phone(port=port, name="Test Phone")
+    tell(f"invite {phone.id}"); time.sleep(0.5)
+    phone.pair(lambda code: None)
+    w = phone.connect()
+    w.sock.settimeout(60)
+    wait("online", lambda: state("online=1"))
+    if ONLY != "alarms": notifications()
+    w.sock.settimeout(8)
+
+    # ---- Alarms, in a window of DroidDrop's own ----
+    CLOCK = "com.example.clock"
+    tell("alarms on"); tell("stay 0")
+    def ring(id, title):
+        mouse(WIDTH / 2, 500, click=False)
+        w.send({"t": "alarm", "id": id, "title": title, "pkg": CLOCK, "time": time.time() * 1000}); time.sleep(2)
+        if title not in words(f"4-{id}"): fail(f"no alarm called {title} on screen")
+    def gone(id, title):
+        time.sleep(1.5); mouse(WIDTH / 2, 500, click=False)
+        if title in words(f"4-{id}-gone"): fail(f"{title} is still on screen")
+    def choose(id, title, button, kind):
+        ring(id, title)
+        mouse(*places[button])
+        if expect(w, kind)[0]["id"] != id: fail(f"{kind} for another alarm")
+        time.sleep(0.5); words(f"4-{id}-chosen")
+        w.send({"t": "alarm-gone", "id": id}); gone(id, title)
+    ring("ring1", "Wake up")
+    while expect(w, "icon-ask")[0]["pkg"] != CLOCK: pass  # the other test's alarm asked for one too
+    w.send({"t": "app-icon", "pkg": CLOCK}, icon())
+    time.sleep(20)
+    if "Wake up" not in words("4-ring1-later"): fail("an alarm doesn't stay on screen until it stops")
+    tell("glass clear"); time.sleep(1)
+    if "Wake up" not in words("4-ring1-clear"): fail("clear glass can't be read")
+    tell("glass regular")
+    w.send({"t": "alarm-gone", "id": "ring1"}); gone("ring1", "Wake up")
+    print("ok  an alarm shows with the clock's icon, and goes away when it stops on the phone")
+    choose("ring2", "Swimming", "Dismiss", "alarm-dismiss")
+    choose("ring3", "Groceries", "Snooze", "alarm-snooze")
+    print("ok  one click on Dismiss or Snooze goes to the phone")
+    # Two at once, one with a long name.
+    long = "Take the bread out of the oven and call back about the appointment on Thursday afternoon"
+    ring("ring6", "Tea"); ring("ring7", long[:20])
+    w.send({"t": "alarm", "id": "ring8", "title": long, "pkg": CLOCK, "time": time.time() * 1000}); time.sleep(2)
+    subprocess.run(["screencapture", "-x", "-R", f"{WIDTH - 420:.0f},0,420,500", os.path.join(shots, "4-three.png")])
+    for id in ("ring6", "ring7", "ring8"): w.send({"t": "alarm-gone", "id": id})
+    gone("ring8", "Tea")
+    print("ok  several alarms at once")
+    before = output().count("MISSED")
+    ring("ring4", "Laundry")
+    drag(WIDTH - 250, places["Laundry"][1], 200); gone("ring4", "Laundry")
+    tell("stay 5"); time.sleep(0.3)
+    ring("ring5", "Dentist"); time.sleep(5); gone("ring5", "Dentist")
+    tell("alarms-state"); time.sleep(0.3)
+    if "ALARMS Laundry,Dentist" not in output(): fail("the menu forgot an alarm that still rings")
+    if "MISSED Missed alarm Laundry" not in output() or "MISSED Missed alarm Dentist" not in output(): fail("they weren't answered, so missed")
+    if output().count("MISSED") != before + 2: fail("only alarms without an answer are missed")
+    print("ok  swiping an alarm away, and how long it stays")
+    tell("alarms off")
+
     print("ALL PASSED")
 except BaseException:
     shot("FAILED")

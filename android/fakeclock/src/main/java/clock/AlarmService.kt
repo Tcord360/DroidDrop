@@ -42,13 +42,27 @@ class AlarmService : Service() {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         if (intent.action == "stop") { stopSelf(); return START_NOT_STICKY } // stopped on the phone
+        if (intent.action == "missed") {
+            val title = intent.getStringExtra("title")!!
+            manager.createNotificationChannel(NotificationChannel("notification_channel_missed_alarm", "Missed", NotificationManager.IMPORTANCE_DEFAULT))
+            startForeground(3, note("starting", "Starting")) // what Android wants from a service
+            manager.notify(title.hashCode(), Notification.Builder(this, "notification_channel_missed_alarm")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Missed").setContentText("9:45 PM, $title").build())
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent.action == "snooze") {
+            manager.notify(2, note("notification_channel_snoozed_alarm", "Snoozed"))
+            stopSelf()
+            return START_NOT_STICKY
+        }
         alarm = intent
         manager.cancel(2)
         startForeground(1, note("notification_channel_firing_alarm_and_timer_in_dex", intent.getStringExtra("title")!!))
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() { unregisterReceiver(stop) }
+    override fun onDestroy() { unregisterReceiver(stop); AlarmActivity.shown?.finish() }
 
     private fun note(channel: String, title: String): Notification {
         manager.createNotificationChannel(NotificationChannel(channel, channel, NotificationManager.IMPORTANCE_HIGH))
