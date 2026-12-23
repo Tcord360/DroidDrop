@@ -161,7 +161,7 @@ struct AlarmStackView: View {
                     .transition(.offset(x: 376).combined(with: .opacity))
             }
         }
-        .padding(.init(top: 10, leading: 24, bottom: 30, trailing: 16)) // where macOS puts its own, with room for the shadow
+        .padding(.init(top: 12, leading: 24, bottom: 30, trailing: 16)) // where macOS puts its own, with room for the shadow
     }
 }
 
@@ -194,19 +194,19 @@ struct AlarmCard: View {
                 button("Dismiss", dismiss)
                 button("Snooze", snooze)
             }
-            .disabled(alarm.asked != nil)
+            .allowsHitTesting(alarm.asked == nil)
         }
         .padding(13)
         .glassCard(glass, radius: 20)
         .overlay(alignment: .topLeading) {
             if hovering {
                 Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 20, height: 20)
-                        .background(.regularMaterial, in: Circle()).overlay(Circle().strokeBorder(Color.primary.opacity(0.12)))
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary).frame(width: 20, height: 20)
+                        .glassCloseButton()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .offset(x: -6, y: -6)
+                .offset(x: -6, y: -4)
             }
         }
         .onHover { hovering = $0 }
@@ -219,7 +219,7 @@ struct AlarmCard: View {
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 13, weight: .medium)).onGlass(glass).frame(maxWidth: .infinity).frame(height: 28)
-                .glassCardButton()
+                .glassCardButton(glass)
         }
         .buttonStyle(.plain)
         .opacity(alarm.asked == nil ? 1 : 0.65)
