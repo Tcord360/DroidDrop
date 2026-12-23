@@ -236,14 +236,25 @@ try:
     tell("click " + mail)
     wait("the email itself", lambda: opened()[-1] == "OPEN any https://mail.google.com/mail/?authuser=me%40gmail.com#inbox/18c2f0a1b2c3d4e5")
     if not any('EXAMINE "[Gmail]/All Mail"' in l for l in gmail.lines) or any(re.search(r"SELECT|STORE", l) for l in gmail.lines): fail(f"should only look in all mail: {gmail.lines}")
+    def gmail_state(): tell("gmail-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("GMAIL-STATE")][-1][12:]
+    if gmail_state().split() != ["others"]: fail(f"nothing is wrong: {gmail_state()}")
     gmail.empty = True; tell("click " + mail)
     wait("a search when it isn't found", lambda: len(opened()) == 4 and "#search/" in opened()[-1])
+    if gmail_state().split() != ["me@gmail.com=notFound", "others"]: fail(f"Settings should say it wasn't found: {gmail_state()}")
     gmail.empty = False; gmail.password = "changed"; tell("click " + mail)
     wait("a search when the password is refused", lambda: len(opened()) == 5 and "#search/" in opened()[-1])
+    if gmail_state().split() != ["me@gmail.com=signIn", "others"]: fail(f"Settings should say the password is refused: {gmail_state()}")
+    # The phone can write the same address differently; another address has to be connected too.
+    gmail.password = "goodpassword"; tell("click " + mail.replace("me@gmail.com", "M.e@googlemail.com"))
+    wait("the same address with a dot", lambda: len(opened()) == 6 and "#inbox/" in opened()[-1])
+    n = len(gmail.lines); tell("click " + mail.replace("me@gmail.com", "work@gmail.com"))
+    wait("a search in another address", lambda: len(opened()) == 7 and "authuser=work%40gmail.com#search/" in opened()[-1])
+    if len(gmail.lines) != n: fail("looked in the wrong mailbox")
+    if gmail_state().split() != ["others", "work@gmail.com"]: fail(f"Settings should offer to connect it: {gmail_state()}")
     tell("gmail-disconnect me@gmail.com"); tell("click " + mail)
-    wait("a search after disconnecting", lambda: len(opened()) == 6 and "#search/" in opened()[-1])
+    wait("a search after disconnecting", lambda: len(opened()) == 8 and "#search/" in opened()[-1])
     tell("gmail search")
-    print("ok  with Gmail connected, a click opens the email itself, and a search when that fails")
+    print("ok  with Gmail connected, a click opens the email itself, and a search when that fails, which Settings explains")
 
     adb = Adb()
     screen = lambda: [l for l in output().splitlines() if l.startswith("SCREEN")]

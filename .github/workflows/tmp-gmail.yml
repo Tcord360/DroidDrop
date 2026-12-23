@@ -1,0 +1,18 @@
+name: tmp gmail
+on:
+  push:
+    branches: [claude/project-thread-ca2d8l]
+jobs:
+  t:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
+          mac/Tests/link/build.sh 2>&1 | grep -E "error" -A5 || true
+          "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/link_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/link" > link.log 2>&1 || true
+          grep -E "^ok|FAILED|Error" link.log | head -40
+          log show --last 5m --info --predicate 'category == "gmail"' --style compact | tail -12
+          (cd mac && swift test 2>&1 | grep -E "error|Executed|failed" | head -30)
+          grep -q "ok  with Gmail connected" link.log
