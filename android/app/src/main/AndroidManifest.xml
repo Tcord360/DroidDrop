@@ -277,6 +277,20 @@
                 android:resource="@xml/phone_control" />
         </service>
 
+        <!-- Presses Samsung's own alarm buttons when the person chooses one on the Mac -->
+        <service
+            android:name=".link.AlarmPresser"
+            android:exported="false"
+            android:label="DroidDrop: stop alarms from your Mac"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/alarm_presser" />
+        </service>
+
         <receiver
             android:name=".link.LinkBootReceiver"
             android:exported="false">

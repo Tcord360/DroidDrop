@@ -289,6 +289,33 @@ def alarms():
     wait("that to be off again", lambda: not pending())
     adb("cmd statusbar collapse")
 
+    # An alarm that only listens to its own buttons, like Samsung's newer clock. uiautomator would stop the service that presses them.
+    def screen(title, extra=""): adb(f"am start -n {clock}/clock.AlarmActivity --es title {title} {extra}"); return rings(title)
+    id = screen("Alone")
+    tell(t="alarm-dismiss", id=id)
+    stuck = wait("word that it needs access", lambda: said("alarm-stuck", id=id))[-1]
+    if not stuck["access"] or "Alone" in stuck["details"]: fail(f"wrong: {stuck}")
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    adb(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.link.AlarmPresser; settings put secure accessibility_enabled 1"); time.sleep(3)
+    for extra in ("", "--ez swipe true"):
+        id = screen("Stop" + str(len(extra)), extra); time.sleep(1.5)  # named like a button
+        tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+        wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
+        id = screen("Off" + str(len(extra)), extra); adb("input keyevent SLEEP"); time.sleep(1.5)
+        tell(t="alarm-dismiss", id=id); stops(id)
+        time.sleep(10)
+        if pending(): fail("the clock snoozed, so this app shouldn't")
+        if "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"): fail("snoozed, not dismissed")
+        adb("input keyevent WAKEUP"); adb("wm dismiss-keyguard")
+    id = ring("Hidden", "--ez deaf true")
+    tell(t="alarm-dismiss", id=id)
+    stuck = wait("word that there's no button", lambda: said("alarm-stuck", id=id))[-1]
+    if stuck["access"]: fail("it has access")
+    print(stuck["details"])
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    adb("settings delete secure enabled_accessibility_services")
+    print("ok  presses the clock's own buttons on the screen, also by swiping and with the screen off")
+
     # A time of its own: this app rings, also when it isn't running and the phone is locked.
     id = ring("Chosen")
     tell(t="alarm-snooze", id=id, minutes=1); stops(id)

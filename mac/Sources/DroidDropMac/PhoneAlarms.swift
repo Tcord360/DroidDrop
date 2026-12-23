@@ -10,6 +10,8 @@ struct RingingAlarm: Identifiable, Equatable {
     let time: Date
     /// The phone's clock didn't do what was asked.
     var stuck = false
+    /// Its phone has to allow DroidDrop to press the clock's buttons first.
+    var needsAccess = false
 
     init?(_ m: LinkMessage, from phone: LinkedPhone) {
         guard let id = m.header["id"] as? String, !id.isEmpty else { return nil }
@@ -26,7 +28,8 @@ struct RingingAlarm: Identifiable, Equatable {
     }
 
     var text: String {
-        stuck ? "The phone's clock didn't react. Stop it on \(phoneName)."
+        needsAccess ? "Stop it on \(phoneName). To do that from here next time, tap the question DroidDrop shows there."
+              : stuck ? "The phone's clock didn't react. Stop it on \(phoneName)."
               : "\(time.formatted(date: .omitted, time: .shortened)) · Ringing on \(phoneName)"
     }
 }
@@ -47,6 +50,8 @@ final class PhoneAlarms: ObservableObject {
     /// How long to snooze; 0 leaves it to the phone's clock.
     @Published var minutes: Int { didSet { if !isPreview { AppDefaults.store.set(minutes, forKey: "phoneAlarmSnooze") } } }
     static let choices = [0, 5, 10, 15, 20, 30]
+    /// What the phone said about its clock when that last didn't react.
+    @Published private(set) var trouble: String?
 
     var send: ((_ message: [String: Any], _ phoneID: String) -> Void)?
     var show: ((RingingAlarm) -> Void)?
@@ -60,6 +65,7 @@ final class PhoneAlarms: ObservableObject {
         isOn = AppDefaults.store.bool(forKey: "phoneAlarms")
         let saved = AppDefaults.store.integer(forKey: "phoneAlarmSnooze")
         minutes = Self.choices.contains(saved) ? saved : 0
+        if !preview { trouble = AppDefaults.store.string(forKey: "phoneAlarmTrouble") }
     }
 
     /// What the menu shows.
@@ -75,6 +81,9 @@ final class PhoneAlarms: ObservableObject {
         case "alarm-stuck":
             guard let i = ringing.firstIndex(where: { $0.phoneID == phone.id && $0.id == m.header["id"] as? String }) else { return }
             ringing[i].stuck = true
+            ringing[i].needsAccess = m.header["access"] as? Bool == true
+            trouble = ringing[i].needsAccess ? nil : m.header["details"] as? String
+            AppDefaults.store.set(trouble, forKey: "phoneAlarmTrouble")
             if isOn { show?(ringing[i]) }
         default: break
         }
@@ -152,6 +161,14 @@ struct AlarmSettings: View {
                 ForEach(PhoneAlarms.choices, id: \.self) { Text($0 == 0 ? "What the phone's clock is set to" : "\($0) minutes").tag($0) }
             }
             .disabled(!alarms.isOn)
+            if let trouble = alarms.trouble {
+                LabeledContent("The phone's clock didn't react last time") {
+                    Button("Copy Details") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(trouble, forType: .string)
+                    }
+                }
+            }
         } footer: {
             FooterText(alarms.minutes == 0
                 ? "macOS asks once whether “Alarm” may send notifications. An alarm comes back every few seconds until you choose or close it. To keep it on screen instead, set Alarm's style to Persistent or Alerts in System Settings › Notifications."
