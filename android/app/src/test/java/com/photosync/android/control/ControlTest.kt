@@ -83,6 +83,23 @@ class ControlTest {
         assertEquals(listOf("left"), touch { slide(3, -90f, 5f) }.all)
     }
 
+    @Test fun touchscreen() {
+        fun touch(run: TouchPad.() -> Unit) = Heard().also { TouchPad(it, direct = true).run() }
+        assertEquals(listOf("left"), touch { fingers(1, 9f, 9f, 0); fingers(0, 10f, 9f, 80) }.all)
+        val slid = touch { fingers(1, 9f, 100f, 0); for (i in 1..10) moved(9f, 100f - 10 * i, 16L * i); fingers(0, 9f, 0f, 170) }
+        assertEquals(listOf("begin", "move", "end-"), slid.all)
+        assertEquals(-90f, slid.y, 0.1f) // as far as the finger, but for the first step
+        // Soon after a tap it still scrolls.
+        assertEquals(listOf("left", "begin", "move", "end"), touch {
+            fingers(1, 9f, 9f, 0); fingers(0, 9f, 9f, 60)
+            fingers(1, 9f, 9f, 150); for (i in 1..5) moved(9f, 9f + 10 * i, 150 + 16L * i); fingers(0, 9f, 59f, 500)
+        }.all)
+        val dragged = touch { fingers(1, 9f, 9f, 0); heldLongEnough(); for (i in 1..5) moved(9f + 10 * i, 9f, 500 + 2L * i); fingers(0, 59f, 9f, 600) }
+        assertEquals(listOf("hold", "move", "release"), dragged.all)
+        assertEquals(50f, dragged.x, 0.1f) // no faster than the finger
+        assertEquals(listOf("right"), touch { fingers(1, 9f, 9f, 0); heldLongEnough(); fingers(0, 9f, 9f, 600) }.all)
+    }
+
     @Test fun trackpadOnThePicture() {
         class Out : TouchPad.Out {
             val all = ArrayList<String>()

@@ -7,9 +7,10 @@ import kotlin.math.hypot
  * Turns fingers on the glass into what a Mac trackpad does: one finger moves, a tap clicks, two fingers
  * scroll or right-click, tapping and then sliding drags, three fingers switch between spaces and windows.
  * On the picture of the Mac's screen, two fingers can zoom too, and holding still starts a drag.
+ * With [direct], it's a touchscreen instead: one finger scrolls what's under it, and moves only while it drags.
  * Positions are in dp, times in milliseconds.
  */
-class TouchPad(private val out: Out) {
+class TouchPad(private val out: Out, private val direct: Boolean = false) {
     interface Out {
         fun move(x: Float, y: Float)
         fun click(button: String)
@@ -104,7 +105,9 @@ class TouchPad(private val out: Out) {
             count == 1 && most == 1 -> {
                 // Small wobbles belong to a tap or to holding still, not to the pointer.
                 if (travelled < SLOP) return
+                if (direct && !rested) return scrolled(dx, dy, dt)
                 if ((again || rested) && !holding) { holding = true; out.hold(true) }
+                if (direct) return out.move(dx, dy)
                 val gain = gain(hypot(dx, dy) / dt) * speed
                 out.move(dx * gain, dy * gain)
             }
@@ -113,16 +116,11 @@ class TouchPad(private val out: Out) {
                     if (fromSpan > 0 && abs(apart - fromSpan) > PINCH && abs(apart - fromSpan) > hypot(cx - fromX, cy - fromY)) {
                         zooming = true
                         travelled = SLOP
-                    } else if (travelled >= SLOP) {
-                        scrolling = true; vx = 0f; vy = 0f
-                        out.scroll("begin", 0f, 0f)
-                    }
+                    } else if (travelled >= SLOP) scrolled(dx, dy, dt)
                     return
                 }
                 if (zooming) return out.zoom(stretch, cx, cy, dx, dy)
-                vx = 0.6f * vx + 0.4f * dx / dt * 1000
-                vy = 0.6f * vy + 0.4f * dy / dt * 1000
-                out.scroll("move", dx, dy)
+                scrolled(dx, dy, dt)
             }
             count == 3 && !swiped -> {
                 val sx = cx - fromX
@@ -132,6 +130,16 @@ class TouchPad(private val out: Out) {
                 out.swipe(if (abs(sx) > abs(sy)) (if (sx < 0) "left" else "right") else (if (sy < 0) "up" else "down"))
             }
         }
+    }
+
+    private fun scrolled(dx: Float, dy: Float, dt: Float) {
+        if (!scrolling) {
+            scrolling = true; vx = 0f; vy = 0f
+            return out.scroll("begin", 0f, 0f)
+        }
+        vx = 0.6f * vx + 0.4f * dx / dt * 1000
+        vy = 0.6f * vy + 0.4f * dy / dt * 1000
+        out.scroll("move", dx, dy)
     }
 
     /** Android took the touch away. */

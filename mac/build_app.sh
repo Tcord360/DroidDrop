@@ -19,6 +19,8 @@ cp "$BIN" "$APP/Contents/MacOS/DroidDrop"
 cp helper/droiddrop-sleephelper.sh "$APP/Contents/Resources/"
 # The program of the small apps that show notifications with the phone app's own icon (NoteAppMaker.swift).
 xcrun -sdk macosx swiftc -O -swift-version 5 -target "$BUILD_ARCH-apple-macos13.0" NoteApp/main.swift -o "$APP/Contents/Resources/NoteApp"
+# What adds a display for the phone (ExtraDisplay.swift).
+PhoneDisplay/build.sh "$APP/Contents/Resources" "$BUILD_ARCH"
 # What reads what's playing on this Mac (MacMedia.swift), and shows a Live Activity (MediaActivity.swift).
 MediaRemoteAdapter/build.sh "$APP/Contents/Resources" "$BUILD_ARCH"
 LIVE="LiveActivity/build/DroidDrop Now Playing.app"

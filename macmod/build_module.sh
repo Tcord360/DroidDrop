@@ -44,6 +44,9 @@ done
 lipo -create "$OUT/obj/NoteApp-arm64" "$OUT/obj/NoteApp-x86_64" -output "$BUNDLE/Contents/Resources/NoteApp"
 codesign --force --sign - "$BUNDLE/Contents/Resources/NoteApp"
 
+# What adds a display for the phone (ExtraDisplay.swift).
+mac/PhoneDisplay/build.sh "$BUNDLE/Contents/Resources" arm64 x86_64
+
 # What reads what's playing on this Mac (MacMedia.swift), and shows a Live Activity (MediaActivity.swift).
 mac/MediaRemoteAdapter/build.sh "$BUNDLE/Contents/Resources" arm64 x86_64
 LIVE="mac/LiveActivity/build/DroidDrop Now Playing.app"
