@@ -168,7 +168,7 @@ print("ok  goes on without the cable, and hangs up when the window closes")
 
 tell("dex Samsung SM-S721B")
 w.send({"t": "dex-state", "ready": True, "id": expect(w, "dex-open")["id"]})
-wait("the reason", lambda: "couldn't start it" in dex())
+wait("the reason", lambda: "start it. Try again" in dex())
 tell("dex-close"); time.sleep(0.5)
 tell("dex Samsung SM-S721B")
 w.send({"t": "dex-state", "ready": False, "id": expect(w, "dex-open")["id"]})
