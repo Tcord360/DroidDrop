@@ -3,7 +3,7 @@
 
     link_test.py <test program> <empty folder>
 """
-import glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
+import faulthandler, glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -11,6 +11,7 @@ from clip_peer import Phone, video
 import cable_peer
 from steady_peer import SteadyPhone
 
+faulthandler.dump_traceback_later(600, exit=True)  # says where it hangs, instead of waiting for GitHub to stop it
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
 log = open(os.path.join(folder, "mac.log"), "w+")
@@ -722,10 +723,10 @@ try:
             steady.way = ways["cable" if n % 2 else "Wi-Fi"]
             steady.switch()
         print(f"    changed ways {n} times")
-    switching = threading.Thread(target=switch); switching.start()
+    switching = threading.Thread(target=switch, daemon=True); switching.start()
     start = time.time()
     tell(f"send {path}")
-    sending = threading.Thread(target=send_file, args=(w, "up", up_name, up)); sending.start()
+    sending = threading.Thread(target=send_file, args=(w, "up", up_name, up), daemon=True); sending.start()
     begin, got = receive_file(w)
     if got != data: fail("the file to the phone differs after changing ways")
     w.send({"t": "file-ok", "id": begin["id"]})
