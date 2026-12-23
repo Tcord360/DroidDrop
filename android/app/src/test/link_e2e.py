@@ -252,6 +252,11 @@ def alarms():
     if said("note", title="Dismissed"): fail("an alarm also came as a notification")
     tell(t="alarm-dismiss", id=id); stops(id)
     if said("alarm", title="Snoozed"): fail("snoozed, not dismissed")
+    if said("alarm", title="Dismissed")[-1]["pkg"] != clock: fail("whose icon is it?")
+    def missed(title): adb(f"am start-foreground-service -n {clock}/clock.AlarmService -a missed --es title {title}")
+    missed("Dismissed"); missed("Overslept")
+    wait("the missed alarm", lambda: [m for m in said("note", title="Missed") if "Overslept" in m["text"]])
+    if [m for m in said("note", title="Missed") if "Dismissed" in m["text"]]: fail("it wasn't missed, but dismissed on the Mac")
     for i in range(8):  # it once went wrong in one of two runs
         id = ring(f"Later{i}")
         tell(t="alarm-snooze", id=id, minutes=0); stops(id)

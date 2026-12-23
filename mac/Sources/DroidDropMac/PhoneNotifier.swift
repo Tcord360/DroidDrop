@@ -41,7 +41,6 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     var onReply: ((_ phoneID: String, _ key: String, _ text: String) -> Void)?
     var onMute: ((_ phoneID: String, _ package: String, _ name: String) -> Void)?
     var onOpen: ((_ phoneID: String, _ link: NoteLink) -> Void)?
-    var onAlarm: ((_ phoneID: String, _ id: String, _ snooze: Bool) -> Void)?
 
     /// The phone's apps with a notification app of their own, for their own icon.
     let apps: NoteAppMaker
@@ -49,7 +48,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     var ownIcons = false { didSet { if oldValue && !ownIcons { apps.removeAll() } } }
 
     private nonisolated static let prefix = "dropdroid."
-    private nonisolated static let note = "dropdroid.note", replyNote = "dropdroid.note.reply", file = "dropdroid.file", alarm = "dropdroid.alarm"
+    private nonisolated static let note = "dropdroid.note", replyNote = "dropdroid.note.reply", file = "dropdroid.file"
     /// macOS "reopens" the app when a notification is clicked, and MacMod's shows its settings then. This tells
     /// MacMod's that it was a notification. It listens for the same name.
     nonisolated static let clicked = Notification.Name("MacModNotificationClicked")
@@ -82,10 +81,6 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
             // customDismissAction: closing it here also clears it on the phone.
             UNNotificationCategory(identifier: Self.note, actions: [mute], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: Self.replyNote, actions: [reply, mute], intentIdentifiers: [], options: [.customDismissAction]),
-            // Closing this one does nothing: it shouldn't silence an alarm by accident.
-            UNNotificationCategory(identifier: Self.alarm, actions: [UNNotificationAction(identifier: "alarm-dismiss", title: "Dismiss", options: []),
-                                                                     UNNotificationAction(identifier: "alarm-snooze", title: "Snooze", options: [])],
-                                   intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.file, actions: [show], intentIdentifiers: []),
         ]
         center.getNotificationCategories { existing in
@@ -137,32 +132,8 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         apps.removeAll()
         guard let center else { return }
         center.getDeliveredNotifications { delivered in
-            center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier)
-                .filter { $0.hasPrefix(Self.prefix) && !$0.hasPrefix(Self.alarm) })
+            center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier).filter { $0.hasPrefix(Self.prefix) })
         }
-    }
-
-    // MARK: Alarms
-
-    private func identifier(_ alarm: RingingAlarm) -> String { "\(Self.alarm).\(alarm.phoneID).\(alarm.id)" }
-
-    func show(_ alarm: RingingAlarm) {
-        let content = UNMutableNotificationContent()
-        content.title = alarm.title
-        content.body = alarm.text
-        content.sound = .default
-        content.threadIdentifier = Self.alarm
-        content.categoryIdentifier = Self.alarm
-        content.userInfo = ["phone": alarm.phoneID, "alarm": alarm.id]
-        if apps.showAlarm(content, identifier(alarm)) { return }
-        // Not allowed as "Alarm" (yet): then from this app, so it isn't missed.
-        if let icon = PhoneAlarms.icon(256).flatMap(attachment) { content.attachments = [icon] }
-        center?.add(UNNotificationRequest(identifier: identifier(alarm), content: content, trigger: nil))
-    }
-
-    func remove(_ alarm: RingingAlarm) {
-        apps.removeAlarm(identifier(alarm))
-        center?.removeDeliveredNotifications(withIdentifiers: [identifier(alarm)])
     }
 
     func showFile(_ url: URL, from phone: String) {
@@ -220,12 +191,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func did(_ action: String, _ info: [AnyHashable: Any], _ text: String?) {
-        guard let phone = info["phone"] as? String else { return }
-        if let id = info["alarm"] as? String {
-            if action == "alarm-dismiss" || action == "alarm-snooze" { onAlarm?(phone, id, action == "alarm-snooze") }
-            return
-        }
-        guard let key = info["key"] as? String else { return }
+        guard let phone = info["phone"] as? String, let key = info["key"] as? String else { return }
         switch action {
         case "dismiss": onDismiss?(phone, key)
         case "reply": if let text, !text.isEmpty { onReply?(phone, key, text) }

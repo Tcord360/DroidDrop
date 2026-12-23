@@ -102,6 +102,8 @@ object Alarms {
     private var backup: Backup? = null
     private class Backup(val pkg: String, val before: Set<String>, val alarm: SnoozeAlarm.Change)
     private val busy = HashSet<String>()
+    /** Alarms that were dismissed or snoozed on the Mac, by title, and when. */
+    private val answered = HashMap<String, Long>()
 
     /** True for an alarm that rings; that never goes to the Mac as an ordinary notification. */
     fun posted(context: Context, sbn: StatusBarNotification): Boolean {
@@ -124,7 +126,12 @@ object Alarms {
             !known to before?.id?.takeIf { old -> live.values.none { it.id == old } }
         }
         gone?.let { say("alarm-gone", it) }
-        if (isNew) { Log.i(TAG, "An alarm rings (${sbn.packageName})"); tell(context, alarm) }
+        if (isNew) {
+            Log.i(TAG, "An alarm rings (${sbn.packageName})")
+            synchronized(live) { answered.remove(title) }
+            if (sbn.packageName != context.packageName) LinkPrefs(context).clock = sbn.packageName
+            tell(context, alarm)
+        }
         return true
     }
 
@@ -149,6 +156,15 @@ object Alarms {
         SnoozeAlarm.undo(context, b.alarm)
     }
 
+    /** "Missed alarm", for one that was answered on the Mac: that's not worth telling there. */
+    fun isAnswered(context: Context, sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName != LinkPrefs(context).clock) return false
+        val e = sbn.notification.extras
+        val text = "${e.getCharSequence(Notification.EXTRA_TITLE)} ${e.getCharSequence(Notification.EXTRA_TEXT)} ${e.getCharSequence(Notification.EXTRA_BIG_TEXT)}"
+        val since = SystemClock.elapsedRealtime() - 60 * 60_000
+        return synchronized(live) { answered.any { (title, at) -> at > since && text.contains(title, ignoreCase = true) } }
+    }
+
     fun removed(key: String) {
         val gone = synchronized(live) { live.remove(key)?.takeIf { old -> live.values.none { it.id == old.id } } } ?: return
         say("alarm-gone", gone.id)
@@ -165,7 +181,8 @@ object Alarms {
 
     private fun tell(context: Context, a: Ringing) {
         if (LinkPrefs(context).sendAlarms)
-            LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time))
+            LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time)
+                .put("pkg", if (a.pkg == context.packageName) LinkPrefs(context).clock ?: a.pkg else a.pkg))
     }
 
     private fun say(type: String, id: String) = LinkService.send(JSONObject().put("t", type).put("id", id))
@@ -179,6 +196,7 @@ object Alarms {
     fun act(context: Context, id: String, snooze: Boolean, minutes: Int) {
         val alarm = find(id) ?: return say("alarm-gone", id)
         if (!busy.add(id)) return
+        synchronized(live) { answered[alarm.title] = SystemClock.elapsedRealtime() }
         // Samsung's clock: its buttons on the screen, when the person allowed that.
         val onScreen = alarm.pkg == AlarmNote.SAMSUNG && AlarmButtons.find(names(alarm), dismiss = true) == null && AlarmPresser.isReady
         val wait = if (onScreen) AlarmPresser.MILLIS + 3_500 else 3_500
@@ -243,8 +261,11 @@ object Alarms {
                 button != null -> button.actionIntent.send()
                 // Samsung's clock only has buttons while the phone is on an external screen. Samsung's own Flow and
                 // watch apps stop its alarms with this message.
-                alarm.pkg == AlarmNote.SAMSUNG -> context.sendBroadcast(
-                    Intent("com.samsung.sec.android.clockpackage.alarm.ALARM_STOP").setPackage(alarm.pkg).putExtra("bDismiss", dismiss))
+                alarm.pkg == AlarmNote.SAMSUNG -> {
+                    context.sendBroadcast(Intent("com.samsung.sec.android.clockpackage.alarm.ALARM_STOP").setPackage(alarm.pkg).putExtra("bDismiss", dismiss))
+                    // The same for a timer.
+                    if (dismiss) context.sendBroadcast(Intent("com.samsung.sec.android.clockpackage.timer.ACTION_TIMER_ALERT_STOP").setPackage(alarm.pkg))
+                }
                 else -> Log.w(TAG, "No button for that in ${alarm.pkg}: ${buttons.map { it.title }}")
             }
         }.onFailure { Log.w(TAG, "Couldn't reach the clock app: $it") }

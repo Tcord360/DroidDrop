@@ -75,7 +75,7 @@ final class LinkModel: ObservableObject {
         notifier = PhoneNotifier(folder: folder)
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
-        alarms = PhoneAlarms(preview: preview)
+        alarms = PhoneAlarms(preview: preview, folder: folder)
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -134,13 +134,11 @@ final class LinkModel: ObservableObject {
         notifier.ownIcons = ownIcons
         notifier.apps.askIcon = { [weak self] package, phone in self?.server?.send(["t": "icon-ask", "pkg": package], to: phone) }
         notifier.start()
-        notifier.onAlarm = { [weak self] phone, id, snooze in
-            snooze ? self?.alarms.snooze(id, on: phone) : self?.alarms.dismiss(id, on: phone)
-        }
         alarms.send = { [weak self] m, phone in self?.server?.send(m, to: phone) }
-        alarms.show = { [weak self] in self?.notifier.show($0) }
-        alarms.hide = { [weak self] in self?.notifier.remove($0) }
-        alarms.onTurnedOn = { [weak self] in self?.askForNotifications() }
+        let panel = AlarmPanel(alarms)
+        alarms.show = { panel.show($0) }
+        alarms.change = { panel.change($0) }
+        alarms.hide = { panel.hide($0) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -225,7 +223,10 @@ final class LinkModel: ObservableObject {
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
-        case "app-icon": if let package = m.header["pkg"] as? String { notifier.apps.iconCame(package, m.payload) }
+        case "app-icon":
+            guard let package = m.header["pkg"] as? String else { return }
+            notifier.apps.iconCame(package, m.payload)
+            alarms.iconCame(package, m.payload)
         case "apps": appsChanged(PhoneApp.list(m), on: phone)
         case "note-gone":
             if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
@@ -241,8 +242,7 @@ final class LinkModel: ObservableObject {
 
     private func askForNotifications() {
         guard !phones.isEmpty else { return }
-        if showNotifications || alarms.isOn { notifier.requestAccess() }
-        if alarms.isOn { notifier.apps.prepareAlarm() } // now, not when the first one rings
+        if showNotifications { notifier.requestAccess() }
     }
 
     /// The person may have changed it in System Settings.

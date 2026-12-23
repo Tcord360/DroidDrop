@@ -75,7 +75,7 @@ class AlarmPresser : AccessibilityService() {
         }
     }
 
-    private class Job(val pkg: String, val title: String, val dismiss: Boolean, val open: () -> Unit, val rings: () -> Boolean)
+    private class Job(val pkg: String, val title: String, var dismiss: Boolean, val open: () -> Unit, val rings: () -> Boolean)
 
     override fun onServiceConnected() {
         running = this
@@ -102,6 +102,8 @@ class AlarmPresser : AccessibilityService() {
         if (button == null) {
             Log.i(TAG, "No alarm button on the screen yet")
             if (n == 2) job.open()
+            // A timer, or an alarm with snoozing off. Stopped without snoozing, this app rings again by itself.
+            if (n == 4 && !job.dismiss) job.dismiss = true
         } else {
             val at = Rect().also { button.getBoundsInScreen(it) }
             val how = found % 3

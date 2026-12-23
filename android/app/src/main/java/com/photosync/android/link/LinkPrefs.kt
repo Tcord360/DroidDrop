@@ -32,6 +32,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendAlarms", true)
         set(v) = sp.edit().putBoolean("sendAlarms", v).apply()
 
+    /** The clock app whose alarm rang last. Its icon is for this app's own alarms too. */
+    var clock: String?
+        get() = sp.getString("clock", null)
+        set(v) = sp.edit().putString("clock", v).apply()
+
     /** Which apps' notifications go to the Mac. */
     var noteChoice: NoteChoice
         get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())
