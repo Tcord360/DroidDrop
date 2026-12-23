@@ -33,6 +33,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     private var panel: NSPanel?
     private let typist = Typist()
     private var monitor: Any?
+    private var keyWatch: Timer?
     private(set) var pressed = false
     private var screenChanged: ((Bool) -> Void)?
     private var scrolling = false
@@ -131,6 +132,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         ]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
         }
+        keyWatch = PointerKeys.watch { [weak self] in self?.letGo() }
     }
 
     /// Gives the pointer back to the Mac. The phone stays ready.
@@ -139,6 +141,8 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         state = .ready
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        keyWatch?.invalidate()
+        keyWatch = nil
         CGAssociateMouseAndMouseCursorPosition(1)
         NSCursor.unhide()
         if pressed { button(false) }
@@ -313,9 +317,9 @@ struct PhoneControlView: View {
                 }
                 .font(.callout)
                 if !control.canType { note("Typing needs Android 13 or newer.") }
-                Text("Press \(PointerKeys.current.label) to get your pointer back").font(.callout.weight(.semibold)).multilineTextAlignment(.center)
+                Text("Press \(PointerKeys.current.label), or ⌃ and ⌘ together, to get your pointer back").font(.callout.weight(.semibold)).multilineTextAlignment(.center)
             case .ready:
-                note("Your trackpad and keyboard go to the phone until you press \(PointerKeys.current.label).")
+                note("Your trackpad and keyboard go to the phone until you press \(PointerKeys.current.label), or ⌃ and ⌘ together.")
                 Button("Control Phone") { control.catchPointer() }.buttonStyle(.borderedProminent)
             case .notAllowed:
                 note("On the phone, tap the notification from DroidDrop, open Installed apps and turn on “DroidDrop: control from your Mac”. This goes on by itself after that.")
