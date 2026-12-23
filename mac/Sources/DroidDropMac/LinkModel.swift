@@ -173,7 +173,7 @@ final class LinkModel: ObservableObject {
         alarms.missed = { [weak self] alarm in
             guard let self, let phone = self.phones.first(where: { $0.id == alarm.phoneID }) else { return }
             self.notifier.requestAccess() // when the phone's other notifications are off, macOS may not have asked yet
-            self.notifier.show(PhoneNote(missed: alarm, icon: self.alarms.iconData(for: alarm)), from: phone, severalPhones: false)
+            self.notifier.show(PhoneNote(missed: alarm, icon: self.alarms.iconData(for: alarm), clock: self.alarms.clock), from: phone, severalPhones: false)
         }
         alarms.found = { [weak self] alarm in
             self?.notifier.remove(key: PhoneNote(missed: alarm, icon: Data()).key, phoneID: alarm.phoneID)

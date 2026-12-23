@@ -159,7 +159,7 @@ struct AlarmStackView: View {
     var body: some View {
         VStack(spacing: 7) {
             ForEach(stack.shown, id: \.key) { alarm in
-                AlarmCard(alarm: alarm, icon: alarms.icon(for: alarm), glass: alarms.glass,
+                AlarmCard(alarm: alarm, icon: alarms.icon(for: alarm), glass: alarms.glass, clock: alarms.clock,
                           dismiss: { alarms.dismiss(alarm.id, on: alarm.phoneID) },
                           snooze: { alarms.snooze(alarm.id, on: alarm.phoneID) },
                           close: { close(alarm.key) })
@@ -175,6 +175,7 @@ struct AlarmCard: View {
     let alarm: RingingAlarm
     let icon: NSImage?
     var glass = GlassKind.regular
+    var clock = AlarmTime.system
     let dismiss: () -> Void
     let snooze: () -> Void
     let close: () -> Void
@@ -191,7 +192,7 @@ struct AlarmCard: View {
                 .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(alarm.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    Text(alarm.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    Text(alarm.text(clock)).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                 }
                 .onGlass(glass)
                 Spacer(minLength: 0)

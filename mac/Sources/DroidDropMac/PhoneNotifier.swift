@@ -33,12 +33,12 @@ struct PhoneNote {
     }
 
     /// About an alarm or timer that nobody answered.
-    init(missed alarm: RingingAlarm, icon: Data) {
+    init(missed alarm: RingingAlarm, icon: Data, clock: AlarmTime = .system) {
         package = alarm.package ?? "droiddrop.clock"
         key = "0|\(package)|\(PhoneNote.missed)|\(alarm.key)"
         app = alarm.app ?? "Clock"
         title = alarm.isTimer ? "Missed timer" : "Missed alarm"
-        text = "\(alarm.title) · \(alarm.time.formatted(date: .omitted, time: .shortened)) on \(alarm.phoneName)"
+        text = "\(alarm.title) · \(clock.text(alarm.time)) on \(alarm.phoneName)"
         canReply = false
         self.icon = icon
         isPhoto = false
