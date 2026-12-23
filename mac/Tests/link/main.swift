@@ -3,7 +3,7 @@
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
-// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "alarm dismiss|snooze" (the first that rings), "alarms-state",
+// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -65,6 +65,8 @@ MainActor.assumeIsolated {
     AppDefaults.store.set(false, forKey: "phoneAlarms") // on is the default
     let calendars = MadeUpCalendars("m", [CalInfo(id: "home", name: "Home", account: "iCloud")])
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder, macCalendars: calendars)
+    let missed = link.alarms.missed
+    link.alarms.missed = { print("MISSED", PhoneNote(missed: $0, icon: Data()).title, $0.title); missed?($0) }
     let menu = PhoneMenu(link: link, preview: false)
     link.macControl.post = { e in
         let t = e.type
@@ -116,7 +118,7 @@ MainActor.assumeIsolated {
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!
         case "alarm":
-            if let a = link.alarms.shown.first { parts[1] == "snooze" ? link.alarms.snooze(a.id, on: a.phoneID) : link.alarms.dismiss(a.id, on: a.phoneID) }
+            if let a = link.alarms.shown.first { parts[1] == "swipe" ? link.alarms.left(a.key) : parts[1] == "snooze" ? link.alarms.snooze(a.id, on: a.phoneID) : link.alarms.dismiss(a.id, on: a.phoneID) }
         case "alarms-state": print("ALARMS", link.alarms.shown.map { "\($0.title)\($0.stuck ? "!" : "")" }.joined(separator: ","))
         case "control": allowed = parts[1] == "yes"
         case "control-real":

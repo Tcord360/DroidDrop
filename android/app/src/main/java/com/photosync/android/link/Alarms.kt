@@ -180,9 +180,10 @@ object Alarms {
     }
 
     private fun tell(context: Context, a: Ringing) {
-        if (LinkPrefs(context).sendAlarms)
-            LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time)
-                .put("pkg", if (a.pkg == context.packageName) LinkPrefs(context).clock ?: a.pkg else a.pkg))
+        if (!LinkPrefs(context).sendAlarms) return
+        val pkg = if (a.pkg == context.packageName) LinkPrefs(context).clock ?: a.pkg else a.pkg
+        val app = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrNull()
+        LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time).put("pkg", pkg).putOpt("app", app))
     }
 
     private fun say(type: String, id: String) = LinkService.send(JSONObject().put("t", type).put("id", id))

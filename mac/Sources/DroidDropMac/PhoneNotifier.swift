@@ -31,6 +31,26 @@ struct PhoneNote {
                         time: (m.header["when"] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil })
         if title.isEmpty && text.isEmpty { return nil }
     }
+
+    /// About an alarm or timer that nobody answered.
+    init(missed alarm: RingingAlarm, icon: Data) {
+        package = alarm.package ?? "droiddrop.clock"
+        key = "0|\(package)|\(PhoneNote.missed)|\(alarm.key)"
+        app = alarm.app ?? "Clock"
+        title = alarm.isTimer ? "Missed timer" : "Missed alarm"
+        text = "\(alarm.title) · \(alarm.time.formatted(date: .omitted, time: .shortened)) on \(alarm.phoneName)"
+        canReply = false
+        self.icon = icon
+        isPhoto = false
+        link = NoteLink(key: key, package: package)
+    }
+
+    private static let missed = "droiddrop-missed"
+    /// The alarm that a notification of ours is about.
+    static func missedAlarm(_ key: String) -> String? {
+        let parts = key.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[2] == missed ? String(parts[3]) : nil
+    }
 }
 
 /// Shows phone notifications as Mac notifications, and passes on what the person does with them.
@@ -40,6 +60,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     var onDismiss: ((_ phoneID: String, _ key: String) -> Void)?
     var onReply: ((_ phoneID: String, _ key: String, _ text: String) -> Void)?
     var onMute: ((_ phoneID: String, _ package: String, _ name: String) -> Void)?
+    var onMissedAlarm: ((_ key: String) -> Void)?
     var onOpen: ((_ phoneID: String, _ link: NoteLink) -> Void)?
 
     /// The phone's apps with a notification app of their own, for their own icon.
@@ -114,10 +135,10 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.body = note.text
         content.sound = .default
         content.threadIdentifier = "\(Self.prefix)\(phone.id).\(note.package)"
-        content.categoryIdentifier = note.canReply ? Self.replyNote : Self.note
+        content.categoryIdentifier = PhoneNote.missedAlarm(note.key) != nil ? "" : note.canReply ? Self.replyNote : Self.note
         content.userInfo = ["phone": phone.id, "key": note.key, "pkg": note.package, "app": note.app]
         content.userInfo["link"] = try? JSONEncoder().encode(note.link)
-        if ownIcons, apps.show(content, identifier(note.key, phone.id), note, from: phone.id) { return }
+        if ownIcons, note.package != "droiddrop.clock", apps.show(content, identifier(note.key, phone.id), note, from: phone.id) { return }
         if let icon = attachment(note.icon) { content.attachments = [icon] }
         // The same identifier replaces the earlier version, as on the phone.
         center?.add(UNNotificationRequest(identifier: identifier(note.key, phone.id), content: content, trigger: nil))
@@ -192,6 +213,10 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     private func did(_ action: String, _ info: [AnyHashable: Any], _ text: String?) {
         guard let phone = info["phone"] as? String, let key = info["key"] as? String else { return }
+        if let alarm = PhoneNote.missedAlarm(key) { // the phone doesn't know this one
+            if action == "open" { onMissedAlarm?(alarm) }
+            return
+        }
         switch action {
         case "dismiss": onDismiss?(phone, key)
         case "reply": if let text, !text.isEmpty { onReply?(phone, key, text) }

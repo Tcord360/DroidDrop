@@ -216,6 +216,8 @@ try:
     ring("ring5", "Dentist"); time.sleep(5); gone("ring5", "Dentist")
     tell("alarms-state"); time.sleep(0.3)
     if "ALARMS Laundry,Dentist" not in output(): fail("the menu forgot an alarm that still rings")
+    if "MISSED Missed alarm Laundry" not in output() or "MISSED Missed alarm Dentist" not in output(): fail("they weren't answered, so missed")
+    if output().count("MISSED") != 2: fail("only alarms without an answer are missed")
     print("ok  swiping an alarm away, and how long it stays")
     tell("alarms off")
 

@@ -10,6 +10,7 @@ struct RingingAlarm: Identifiable, Equatable {
     let time: Date
     /// The clock app on the phone. Unknown for an older DroidDrop there.
     var package: String?
+    var app: String?
     /// The phone's clock didn't do what was asked.
     var stuck = false
     /// Its phone has to allow DroidDrop to press the clock's buttons first.
@@ -23,6 +24,7 @@ struct RingingAlarm: Identifiable, Equatable {
         self.init(id: id, phoneID: phone.id, phoneName: phone.name, title: m.header["title"] as? String ?? "",
                   time: (m.header["time"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date())
         package = m.header["pkg"] as? String
+        app = m.header["app"] as? String
     }
 
     init(id: String, phoneID: String, phoneName: String, title: String, time: Date) {
@@ -32,6 +34,9 @@ struct RingingAlarm: Identifiable, Equatable {
         self.title = title.isEmpty ? "Alarm" : String(title.prefix(200))
         self.time = time
     }
+
+    /// Samsung's clock rings for a timer in the same way, and calls it that.
+    var isTimer: Bool { title.localizedCaseInsensitiveContains("timer") }
 
     var text: String {
         if let asked { return asked }
@@ -67,6 +72,12 @@ final class PhoneAlarms: ObservableObject {
     /// Something about it changed; not a reason to show it again.
     var change: ((RingingAlarm) -> Void)?
     var hide: ((_ key: String) -> Void)?
+    /// It left the screen without an answer: for macOS's own Notification Center.
+    var missed: ((RingingAlarm) -> Void)?
+    /// One that was missed was answered after all.
+    var found: ((RingingAlarm) -> Void)?
+    /// Missed alarms, and when. The phone may say the same a moment later.
+    private var missing: [(alarm: RingingAlarm, at: Date)] = []
     private let isPreview: Bool
     private let folder: URL
     private var icons: [String: NSImage] = [:]
@@ -117,6 +128,25 @@ final class PhoneAlarms: ObservableObject {
         gone.forEach { hide?($0.key) }
     }
 
+    /// The person swiped it away, or it was on the screen for as long as they chose. The phone keeps ringing.
+    func left(_ key: String) {
+        guard let alarm = ringing.first(where: { $0.key == key }), alarm.asked == nil else { return }
+        missing.removeAll { $0.alarm.key == key }
+        missing.append((alarm, Date()))
+        missed?(alarm)
+    }
+
+    /// Whether the phone's notification says that an alarm was missed that's already in Notification Center.
+    func isKnownMissed(_ note: PhoneNote) -> Bool {
+        missing.removeAll { $0.at.timeIntervalSinceNow < -3600 }
+        return missing.contains { $0.alarm.package == note.package && "\(note.title) \(note.text)".localizedCaseInsensitiveContains($0.alarm.title) }
+    }
+
+    /// A click on the notification about a missed one: when it still rings, it can still be stopped here.
+    func again(_ key: String) {
+        if isOn, let alarm = ringing.first(where: { $0.key == key }) { show?(alarm) }
+    }
+
     func dismiss(_ id: String, on phoneID: String) { ask(id, phoneID, "Dismissing…", ["t": "alarm-dismiss", "id": id]) }
     func snooze(_ id: String, on phoneID: String) { ask(id, phoneID, "Snoozing…", ["t": "alarm-snooze", "id": id, "minutes": minutes]) }
 
@@ -124,6 +154,7 @@ final class PhoneAlarms: ObservableObject {
         send?(message, phoneID)
         guard let i = ringing.firstIndex(where: { $0.id == id && $0.phoneID == phoneID }) else { return }
         ringing[i].asked = what
+        if missing.contains(where: { $0.alarm.key == ringing[i].key }) { found?(ringing[i]) }
         if isOn { change?(ringing[i]) }
         // The phone says whether it worked. An older one may not.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
@@ -142,6 +173,8 @@ final class PhoneAlarms: ObservableObject {
 
     /// The clock app's own icon, as on the phone.
     func icon(for alarm: RingingAlarm) -> NSImage? { alarm.package.flatMap { icons[$0] } }
+
+    func iconData(for alarm: RingingAlarm) -> Data { alarm.package.flatMap(file).flatMap { try? Data(contentsOf: $0) } ?? Data() }
 
     private func file(_ package: String) -> URL? {
         guard package.range(of: #"^[A-Za-z0-9_.]+$"#, options: .regularExpression) != nil else { return nil }
@@ -225,7 +258,7 @@ struct AlarmSettings: View {
             }
         } footer: {
             FooterText(alarms.minutes == 0
-                ? "Swipe an alarm to the right to put it away; the phone keeps ringing. It stays in DroidDrop's menu until it stops."
+                ? "Swipe an alarm to the right to put it away; the phone keeps ringing. It then goes to Notification Center as missed."
                 : "DroidDrop on the phone rings again after \(alarms.minutes) minutes, with the phone's standard alarm sound. The phone's clock then shows the alarm as dismissed.")
         }
     }

@@ -42,9 +42,15 @@ final class AlarmPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.fit() }
     }
 
+    /// Without an answer.
+    private func leave(_ key: String) {
+        hide(key)
+        alarms.left(key)
+    }
+
     private func open() {
         guard panel == nil else { return }
-        stack.onTimeUp = { [weak self] in self?.hide($0) }
+        stack.onTimeUp = { [weak self] in self?.leave($0) }
         let p = GlassPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 10), styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         p.level = .statusBar
@@ -55,7 +61,7 @@ final class AlarmPanel {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.becomesKeyOnlyIfNeeded = true
-        p.contentView = FirstClickView(rootView: AlarmStackView(stack: stack, alarms: alarms) { [weak self] in self?.hide($0) }
+        p.contentView = FirstClickView(rootView: AlarmStackView(stack: stack, alarms: alarms) { [weak self] in self?.leave($0) }
             .frame(width: Self.width))
         panel = p
         // Swiping it away with two fingers, like a notification.
@@ -70,7 +76,7 @@ final class AlarmPanel {
         if e.phase.contains(.began) { scrolled = 0 }
         // To the right, whichever way the person has scrolling set.
         scrolled += e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
-        if scrolled > 60, let key = stack.hovered { scrolled = 0; hide(key) }
+        if scrolled > 60, let key = stack.hovered { scrolled = 0; leave(key) }
     }
 
     /// As big as what's in it, under the menu bar.
@@ -181,6 +187,7 @@ struct AlarmCard: View {
                     Text(alarm.text).font(.system(size: 12)).opacity(0.85) // .secondary is hard to read on some wallpapers
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .onClearGlass()
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -211,11 +218,10 @@ struct AlarmCard: View {
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 28)
-                .background(Color.primary.opacity(LiquidGlass.isAvailable ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .contentShape(Rectangle())
+            Text(title).font(.system(size: 13, weight: .medium)).onClearGlass().frame(maxWidth: .infinity).frame(height: 30)
+                .clearGlassButton()
         }
         .buttonStyle(.plain)
-        .opacity(alarm.asked == nil ? 1 : 0.5)
+        .opacity(alarm.asked == nil ? 1 : 0.65)
     }
 }

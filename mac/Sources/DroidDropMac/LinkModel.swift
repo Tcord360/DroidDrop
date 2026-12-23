@@ -158,6 +158,15 @@ final class LinkModel: ObservableObject {
         alarms.show = { panel.show($0) }
         alarms.change = { panel.change($0) }
         alarms.hide = { panel.hide($0) }
+        alarms.missed = { [weak self] alarm in
+            guard let self, let phone = self.phones.first(where: { $0.id == alarm.phoneID }) else { return }
+            self.notifier.requestAccess() // when the phone's other notifications are off, macOS may not have asked yet
+            self.notifier.show(PhoneNote(missed: alarm, icon: self.alarms.iconData(for: alarm)), from: phone, severalPhones: false)
+        }
+        alarms.found = { [weak self] alarm in
+            self?.notifier.remove(key: PhoneNote(missed: alarm, icon: Data()).key, phoneID: alarm.phoneID)
+        }
+        notifier.onMissedAlarm = { [weak self] in self?.alarms.again($0) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -246,7 +255,8 @@ final class LinkModel: ObservableObject {
         case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
         case "files-ask": macFiles.phoneAsks(phone)
         case "note":
-            guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
+            guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }),
+                  !alarms.isKnownMissed(note) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
         case "app-icon":
             guard let package = m.header["pkg"] as? String else { return }
