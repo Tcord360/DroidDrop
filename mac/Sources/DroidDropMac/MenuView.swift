@@ -104,7 +104,7 @@ struct MenuView: View {
                 statusCard
                 if model.photosDenied && model.importToPhotos { photosWarning }
                 phonesSection
-                if !model.devices.isEmpty { LinkSection(link: model.link, storage: model.link.storage) }
+                if !model.devices.isEmpty { LinkSection(link: model.link, storage: model.link.storage, alarms: model.link.alarms) }
                 sleepCard
                 if !model.activity.isEmpty { activitySection }
             }

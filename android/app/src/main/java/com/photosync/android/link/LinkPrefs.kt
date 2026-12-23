@@ -27,6 +27,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendNotifications", true)
         set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
 
+    /** Whether an alarm that rings here shows on the Mac. */
+    var sendAlarms: Boolean
+        get() = sp.getBoolean("sendAlarms", true)
+        set(v) = sp.edit().putBoolean("sendAlarms", v).apply()
+
     /** Which apps' notifications go to the Mac. */
     var noteChoice: NoteChoice
         get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())

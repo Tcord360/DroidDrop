@@ -6,11 +6,16 @@ import UniformTypeIdentifiers
 struct LinkSection: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
+    @ObservedObject var alarms: PhoneAlarms
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel(text: "Connected phone")
             Card {
+                ForEach(alarms.shown) { alarm in
+                    AlarmRow(alarms: alarms, alarm: alarm)
+                    Divider().padding(.leading, 46)
+                }
                 if link.phones.isEmpty {
                     CardRow(symbol: "bell.badge", tint: .secondary, title: "Get your phone's notifications",
                             subtitle: "Tap Connect in DroidDrop on the phone")
@@ -157,6 +162,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText(link.noteOpening.explanation)
         }
+        AlarmSettings(alarms: link.alarms)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")

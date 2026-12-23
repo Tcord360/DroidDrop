@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Allow, click and close one like a person would
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography pyobjc-framework-Quartz
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography pyobjc-framework-Quartz pyobjc-framework-Vision
           mac/Tests/link/build.sh
           # GitHub's Macs don't show notifications unless this runs.
           launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
@@ -101,7 +101,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' :app:assembleDebug :fakeclock:assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
@@ -121,7 +121,7 @@ jobs:
           script: |
             cd android && ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.photosync.android.CalendarTest --no-daemon --console=plain
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk
+            python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk android/fakeclock/build/outputs/apk/debug/fakeclock-debug.apk
       - name: Stand-in Mac log
         if: always()
         run: cat photos.log link.log

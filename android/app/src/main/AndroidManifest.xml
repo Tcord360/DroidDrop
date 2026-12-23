@@ -32,6 +32,14 @@
     <!-- Rings with vibration when the Mac is looking for this phone -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Snoozing an alarm from the Mac for a time chosen there: rings like an alarm clock -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
     <!-- The phone's storage on the Mac: only used after the person turns it on in Android's settings -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -160,6 +168,24 @@
             android:name=".link.LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".link.SnoozeAlarmReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".link.SnoozeAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted|mediaPlayback" />
+
+        <activity
+            android:name=".link.SnoozeAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
 
         <service
             android:name=".link.PhoneNotifications"

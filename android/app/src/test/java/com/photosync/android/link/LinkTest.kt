@@ -91,4 +91,35 @@ class LinkTest {
         assertTrue(empty.model == null && empty.memory == null && empty.screens.isEmpty() && empty.disk == 0L)
         assertEquals(null, MacInfo.parse("not json"))
     }
+
+    @Test fun knowsWhichAlarmRings() {
+        val samsung = AlarmNote.SAMSUNG
+        val google = "com.google.android.deskclock"
+        val on = Notification.FLAG_ONGOING_EVENT
+        val service = Notification.FLAG_NO_CLEAR or Notification.FLAG_FOREGROUND_SERVICE
+        val alarm = Notification.CATEGORY_ALARM
+        fun of(pkg: String, category: String?, flags: Int, channel: String?, full: Boolean) = AlarmNote.of(pkg, category, flags, channel, full)
+        assertEquals(AlarmNote.RINGING, of(samsung, alarm, on, "notification_channel_firing_alarm_and_timer", false))
+        assertEquals(AlarmNote.RINGING, of(samsung, alarm, on, "notification_channel_firing_alarm_and_timer_in_dex", false))
+        assertEquals("Samsung's timer", AlarmNote.OTHER, of(samsung, null, on, "notification_channel_firing_alarm_and_timer_in_dex", false))
+        assertEquals(AlarmNote.SNOOZED, of(samsung, alarm, on, "notification_channel_snoozed_alarm", false))
+        assertEquals(AlarmNote.OTHER, of(samsung, alarm, on, "notification_channel_other", false))
+        assertEquals(AlarmNote.RINGING, of(google, alarm, on, "Firing", true))
+        assertEquals("Android 14 and newer", AlarmNote.RINGING, of(google, alarm, service, "Firing", true))
+        assertEquals("a running timer", AlarmNote.OTHER, of(google, alarm, on, "Timers", false))
+        assertEquals(AlarmNote.SNOOZED, of(google, Notification.CATEGORY_EVENT, on, "Snoozed", false))
+        assertEquals("another clock app", AlarmNote.RINGING, of("org.example.clock", alarm, on, null, true))
+        assertEquals("a reminder", AlarmNote.OTHER, of("org.example.todo", alarm, Notification.FLAG_AUTO_CANCEL, null, true))
+    }
+
+    @Test fun findsTheAlarmsButtons() {
+        assertEquals(0, AlarmButtons.find(listOf("Snooze", "Stop"), dismiss = false))
+        assertEquals(1, AlarmButtons.find(listOf("Snooze", "Stop"), dismiss = true))
+        assertEquals(0, AlarmButtons.find(listOf("Sluiten", "Snoozen"), dismiss = true))
+        assertEquals("the other one", 1, AlarmButtons.find(listOf("Snooze", "Klaar"), dismiss = true))
+        assertEquals("the other one", 0, AlarmButtons.find(listOf("Later", "Dismiss"), dismiss = false))
+        assertNull(AlarmButtons.find(listOf("A", "B"), dismiss = true))
+        assertNull(AlarmButtons.find(listOf("Dismiss"), dismiss = false))
+        assertNull(AlarmButtons.find(emptyList(), dismiss = true))
+    }
 }

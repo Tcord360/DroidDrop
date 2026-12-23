@@ -11,6 +11,9 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private let folder = Bundle.main.bundleURL.deletingLastPathComponent()
     private lazy var center = UNUserNotificationCenter.current()
     private var quit: DispatchWorkItem?
+    /// Alarms that ring now. macOS puts a notification away after a few seconds, so these come back.
+    private var ringing: [String: (content: UNMutableNotificationContent, until: Date)] = [:]
+    private var again: Timer?
 
     func applicationWillFinishLaunching(_ n: Notification) {
         center.delegate = self
@@ -21,6 +24,10 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "note", actions: [mute], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: "reply", actions: [reply, mute], intentIdentifiers: [], options: [.customDismissAction]),
+            // For alarms. Closing one leaves the phone ringing: it shouldn't silence an alarm by accident.
+            UNNotificationCategory(identifier: "alarm", actions: [UNNotificationAction(identifier: "alarm-dismiss", title: "Dismiss", options: []),
+                                                                  UNNotificationAction(identifier: "alarm-snooze", title: "Snooze", options: [])],
+                                   intentIdentifiers: [], options: [.customDismissAction]),
         ])
     }
 
@@ -48,8 +55,11 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             defer { try? FileManager.default.removeItem(at: file) }
             guard allowed, let data = try? Data(contentsOf: file),
                   let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            if let ids = m["remove"] as? [String] { center.removeDeliveredNotifications(withIdentifiers: ids) }
-            if m["removeAll"] != nil { center.removeAllDeliveredNotifications() }
+            if let ids = m["remove"] as? [String] {
+                ids.forEach { ringing[$0] = nil }
+                center.removeDeliveredNotifications(withIdentifiers: ids)
+            }
+            if m["removeAll"] != nil { ringing = [:]; center.removeAllDeliveredNotifications() }
             guard let id = m["id"] as? String else { continue }
             let content = UNMutableNotificationContent()
             content.title = m["title"] as? String ?? ""
@@ -57,20 +67,48 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             content.body = m["body"] as? String ?? ""
             content.sound = .default
             content.threadIdentifier = m["thread"] as? String ?? ""
-            content.categoryIdentifier = m["reply"] as? Bool == true ? "reply" : "note"
+            content.categoryIdentifier = m["alarm"] != nil ? "alarm" : m["reply"] as? Bool == true ? "reply" : "note"
             content.userInfo = m["info"] as? [String: Any] ?? [:]
             if let path = m["picture"] as? String,
                let picture = try? UNNotificationAttachment(identifier: "picture", url: URL(fileURLWithPath: path)) {
                 content.attachments = [picture]
             }
             center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            if m["alarm"] != nil { ring(id, content) }
         }
+    }
+
+    /// Shows an alarm again, without a sound, until it stops or the person closes it. Not needed when they chose the
+    /// style that stays on screen.
+    private func ring(_ id: String, _ content: UNMutableNotificationContent) {
+        guard let copy = content.mutableCopy() as? UNMutableNotificationContent else { return }
+        copy.sound = nil
+        ringing[id] = (copy, Date().addingTimeInterval(15 * 60))
+        guard again == nil else { return }
+        again = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in self?.showAgain() }
+    }
+
+    private func showAgain() {
+        // Without DroidDrop nobody would say that it stopped.
+        ringing = ringing.filter { $0.value.until > Date() && isHostRunning($0.value.content.userInfo) }
+        guard !ringing.isEmpty else { again?.invalidate(); again = nil; return }
+        center.getNotificationSettings { settings in
+            guard settings.alertStyle == .banner else { return }
+            DispatchQueue.main.async {
+                for (id, alarm) in self.ringing { self.center.add(UNNotificationRequest(identifier: id, content: alarm.content, trigger: nil)) }
+            }
+        }
+    }
+
+    private func isHostRunning(_ info: [AnyHashable: Any]) -> Bool {
+        guard let host = info["host"] as? String, let id = Bundle(path: host)?.bundleIdentifier else { return true }
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
     }
 
     /// Notifications stay when this app quits, and macOS starts it again when one is clicked.
     private func stayAwhile() {
         quit?.cancel()
-        let later = DispatchWorkItem { NSApp.terminate(nil) }
+        let later = DispatchWorkItem { self.ringing.isEmpty ? NSApp.terminate(nil) : self.stayAwhile() }
         quit = later
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: later)
     }
@@ -82,7 +120,12 @@ final class NoteApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
-        var m: [String: Any] = ["info": response.notification.request.content.userInfo]
+        let request = response.notification.request
+        if request.content.categoryIdentifier == "alarm", response.actionIdentifier != UNNotificationDefaultActionIdentifier {
+            ringing[request.identifier] = nil
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier { return done() }
+        }
+        var m: [String: Any] = ["info": request.content.userInfo]
         switch response.actionIdentifier {
         case UNNotificationDefaultActionIdentifier: m["action"] = "open"
         case UNNotificationDismissActionIdentifier: m["action"] = "dismiss"

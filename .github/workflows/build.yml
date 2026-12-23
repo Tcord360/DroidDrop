@@ -145,7 +145,7 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE secret missing: this APK can't update an existing install"
           fi
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../DroidDrop-android.apk
       - uses: actions/upload-artifact@v4
         with:
