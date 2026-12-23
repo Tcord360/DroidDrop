@@ -47,6 +47,10 @@
         android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Merges the calendars with the Mac's: only asked for once the person turns that on -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
     <!-- Turns the screen on when the Mac starts to control this phone -->
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
 
@@ -196,6 +200,14 @@
         <activity
             android:name=".link.NoteAppsActivity"
             android:exported="false" />
+
+        <!-- Android's question about the calendars, after the Mac asked to merge them -->
+        <activity
+            android:name=".calendar.CalendarAskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- The Mac's files: the app's own list, and a place in Android's Files app -->
         <activity

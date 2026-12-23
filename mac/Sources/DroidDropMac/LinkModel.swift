@@ -1,6 +1,9 @@
 import AppKit
 import Foundation
 
+/// The server is made after what sends through it.
+private final class CalendarMessages { weak var server: LinkServer? }
+
 struct PhoneBattery: Equatable {
     var percent: Int
     var charging: Bool
@@ -66,19 +69,23 @@ final class LinkModel: ObservableObject {
     let macMedia: MacMedia
     let phoneMedia: PhoneMedia
     let alarms: PhoneAlarms
+    let calendars: CalendarSync
     private let isPreview: Bool
     private let notifier: PhoneNotifier
     private let panels = LinkPanels()
     private let folder: URL
     private var phonesURL: URL { folder.appendingPathComponent("linked-phones.json") }
 
-    init(preview: Bool, macName: String = "Mac", folder: URL = Store.supportDir) {
+    init(preview: Bool, macName: String = "Mac", folder: URL = Store.supportDir, macCalendars: CalStore? = nil) {
         isPreview = preview
         self.folder = folder
         notifier = PhoneNotifier(folder: folder)
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview, folder: folder)
+        let calendarMessages = CalendarMessages()
+        calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
+                                 access: { macCalendars == nil ? MacCalendarAccess.state : .allowed }) { calendarMessages.server?.send($0, to: $1) }
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -108,6 +115,7 @@ final class LinkModel: ObservableObject {
         let server = LinkServer(macID: macID, macName: macName, phones: saved,
                                 tempDir: folder.appendingPathComponent("incoming-link", isDirectory: true))
         self.server = server
+        calendarMessages.server = server
         storage = PhoneStorage(server: server, folder: folder)
         macControl = MacControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneControl = PhoneControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
@@ -116,6 +124,7 @@ final class LinkModel: ObservableObject {
         macMedia = MacMedia(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
         phones = saved
+        calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
         server.onOnline = { [weak self] ids in MainActor.assumeIsolated { self?.onlineChanged(ids) } }
@@ -167,6 +176,7 @@ final class LinkModel: ObservableObject {
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
         alarms.onlineChanged(ids)
+        calendars.onlineChanged(ids, phones: phones)
     }
 
     private func pairRequestChanged(_ request: LinkRequest?) {
@@ -194,6 +204,7 @@ final class LinkModel: ObservableObject {
         if phoneScreen.phone?.id == phone.id { phoneScreen.stop() }
         if phoneControl.phone?.id == phone.id { phoneControl.stop() }
         server?.forget(phone.id)
+        calendars.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
         apps[phone.id] = nil
@@ -242,6 +253,7 @@ final class LinkModel: ObservableObject {
             notifier.apps.iconCame(package, m.payload)
             alarms.iconCame(package, m.payload)
         case "apps": appsChanged(PhoneApp.list(m), on: phone)
+        case "cal-state", "cal-changed", "cal-answer": calendars.heard(m, from: phone)
         case "note-gone":
             if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
         default: break // from a newer phone app
@@ -418,6 +430,7 @@ final class LinkModel: ObservableObject {
         online = ["p"]
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
         storage.loadPreviewData(phoneID: "p", open: busy)
+        calendars.loadPreviewData(ready: !busy)
         apps = ["p": [("Calendar", true), ("Candy Game", false), ("Gmail", true), ("Instagram", false), ("Messages", true),
                       ("Photos", true), ("Telegram", true), ("WhatsApp", true), ("YouTube", false)]
             .map { PhoneApp(id: $0.0, name: $0.0, on: $0.1) }]

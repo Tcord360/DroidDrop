@@ -905,6 +905,40 @@ def phone_screen():
     print(f"ok  the phone's screen goes to the Mac, {mac()['screen']['pictures']} pictures, and turns along")
 
 
+def calendars():
+    """Turned on by the person, then read and written by the Mac. In a calendar of its own, that only exists on this phone."""
+    def ask(t, **m):
+        tell(t=t, id=f"c{time.time()}", **m)
+        ask.n = getattr(ask, "n", 0) + 1
+        return wait(f"the answer to {t}", lambda: said("cal-answer")[ask.n - 1:])[0]
+    if any(m["on"] for m in said("cal-state")) or not said("cal-state"): fail("calendars should be off until the person turns them on")
+    if "turned off" not in ask("cal-list").get("error", ""): fail("the calendars could be read without permission")
+    open_app(); time.sleep(1)
+    tap("Mac", exact=True); to_top()
+    tap("Calendars on your Mac", scroll=True)
+    wait("Android's question", lambda: find("Allow", exact=True) is not None)
+    shot("19-calendar-ask")
+    tap("Allow", exact=True)
+    wait("the Mac to hear that it's on", lambda: said("cal-state", on=True))
+    shot("20-calendar-on")
+    made = json.loads(ask("cal-new", name="From Mac")["payload"])
+    start = int(time.time()) // 86400 * 86400_000 + 9 * 3600_000
+    window = {"from": start - 30 * 86400_000, "to": start + 90 * 86400_000}
+    event = {"id": "x", "cal": "x", "title": "Dentist é", "place": "Main St 1", "start": start, "end": start + 3600_000, "zone": "Europe/Amsterdam", "alerts": [15]}
+    before = len(said("cal-changed"))
+    added = json.loads(ask("cal-add", event=event, cal=made["id"], **window)["payload"])
+    def read(): return [e for e in map(json.loads, ask("cal-read", ids=[], **window)["payload"].splitlines()) if e["cal"] == made["id"]]
+    if read() != [added] or added["title"] != "Dentist é" or added["start"] != start: fail(f"the event isn't as it was sent: {added}")
+    wait("the phone to say that something changed", lambda: len(said("cal-changed")) > before)
+    changed = ask("cal-change", event=dict(added, title="Dentist, 2nd"), fields=["title"], without=[], **window)
+    if json.loads(changed["payload"])["title"] != "Dentist, 2nd": fail(f"the change: {changed}")
+    if "nothing was deleted" not in ask("cal-remove", event=added).get("error", ""): fail("deleted something else than the person saw")
+    if "error" in ask("cal-remove", event=read()[0]) or read(): fail("deleting a duplicate")
+    tap("Calendars on your Mac", scroll=True)
+    wait("the Mac to hear that it's off", lambda: not said("cal-state")[-1]["on"])
+    print("ok  the Mac can read and add to the calendars, once the person turned it on")
+
+
 def update():
     """Installing over the app, as the Update button does, keeps the pairing."""
     before = len(said("status"))
@@ -921,7 +955,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, calendars, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

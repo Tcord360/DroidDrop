@@ -34,6 +34,13 @@ enum UIRenderer {
             render(MediaPanel(activity: model.link.phoneMedia.activity).background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,
                    to: outputDir.appendingPathComponent("media-\(name).png"))
+            let calendars: [(String, AnyView)] = [("choose", AnyView(CalendarChooser(sync: model.link.calendars, choice: model.link.calendars.choice!))),
+                                                  ("preview", AnyView(CalendarPreview(sync: model.link.calendars))),
+                                                  ("review", AnyView(CalendarReviews(sync: model.link.calendars)))]
+            for (part, view) in calendars {
+                render(view.background(Color(nsColor: .windowBackgroundColor)), appearance: appearance,
+                       to: outputDir.appendingPathComponent("calendar-\(part)-\(name).png"))
+            }
             for tab in SettingsTab.allCases {
                 render(SettingsPage(tab: tab).environmentObject(model)
                         .frame(width: 500)
