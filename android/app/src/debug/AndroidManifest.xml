@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- For src/test/dex_e2e.py. Not in the app people get, which is the release build. -->
+        <activity android:name="com.photosync.android.dex.DexTestPage" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+    </application>
+</manifest>

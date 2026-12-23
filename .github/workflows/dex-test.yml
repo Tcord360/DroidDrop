@@ -1,0 +1,59 @@
+name: Test DeX
+
+on:
+  push:
+    paths: ["android/app/src/main/java/com/photosync/android/dex/**", "android/app/src/debug/**", "android/app/src/test/dex_e2e.py", "android/app/src/test/link_mac.py",
+            "android/app/src/test/java/com/photosync/android/dex/**", ".github/workflows/dex-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    name: Android ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['36', '36.1', '37.0']  # 36.1 is what One UI 8.5 is made from, 37 One UI 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep 'system-images;android-3[67].*x86_64' | cut -c1-90 || true
+      - name: Unit tests and app
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --tests '*DexTest' :app:assembleDebug --no-daemon --console=plain
+      - name: Start the stand-in Mac
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
+          echo "PHONE=test-phone:$(head -c 32 /dev/urandom | base64)" >> "$GITHUB_ENV"
+      - run: |
+          "$RUNNER_TEMP/venv/bin/python" android/app/src/test/link_mac.py /tmp/received --phone "$PHONE" > link.log 2>&1 &
+          sleep 3; curl -s http://127.0.0.1:8769/
+      - name: DeX's display, mouse and keyboard on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            python3 android/app/src/test/dex_e2e.py screens-dex android/app/build/outputs/apk/debug/app-debug.apk "$PHONE"
+      - name: Stand-in Mac log
+        if: always()
+        run: cut -c1-300 link.log | tail -n 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "screens-dex-${{ matrix.api }}", path: screens-dex, if-no-files-found: ignore }

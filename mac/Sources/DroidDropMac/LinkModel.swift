@@ -68,6 +68,7 @@ final class LinkModel: ObservableObject {
     let phoneControl: PhoneControl
     let phoneScreen: PhoneScreen
     let macScreen: MacScreen
+    let dexScreen: DexScreen
     let macFiles: MacFiles
     /// What plays here, on the phone; and the other way around.
     let macMedia: MacMedia
@@ -89,6 +90,7 @@ final class LinkModel: ObservableObject {
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview, folder: folder)
+        dexScreen = DexScreen(preview: preview)
         cable = Cable(preview: preview, macName: macName)
         let calendarMessages = CalendarMessages()
         calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
@@ -131,6 +133,8 @@ final class LinkModel: ObservableObject {
         macScreen = MacScreen(server: server, control: macControl)
         macMedia = MacMedia(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
+        dexScreen.server = server
+        dexScreen.serial = { [weak self] in self?.cable.serial(of: $0) }
         phones = saved
         calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
@@ -191,6 +195,7 @@ final class LinkModel: ObservableObject {
         macControl.onlineChanged(ids)
         phoneControl.onlineChanged(ids)
         phoneScreen.onlineChanged(ids)
+        dexScreen.onlineChanged(ids)
         macScreen.onlineChanged(ids)
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
@@ -222,6 +227,7 @@ final class LinkModel: ObservableObject {
         storage.forget(phone.id)
         if phoneScreen.phone?.id == phone.id { phoneScreen.stop() }
         if phoneControl.phone?.id == phone.id { phoneControl.stop() }
+        if dexScreen.phone?.id == phone.id { dexScreen.stop() }
         server?.forget(phone.id)
         calendars.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
@@ -243,6 +249,9 @@ final class LinkModel: ObservableObject {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: phonesURL.path)
     }
 
+    /// Only Samsung has DeX. A phone's name starts with its maker.
+    func mayHaveDex(_ phone: LinkedPhone) -> Bool { phone.name.lowercased().hasPrefix("samsung") }
+
     // MARK: Messages
 
     private func handle(_ m: LinkMessage, from phone: LinkedPhone) {
@@ -251,6 +260,7 @@ final class LinkModel: ObservableObject {
             guard let percent = m.header["battery"] as? Int, (0...100).contains(percent) else { return }
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
             cable.phoneCharges()
+        case "dex-state": dexScreen.phoneSaid(m, from: phone)
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
