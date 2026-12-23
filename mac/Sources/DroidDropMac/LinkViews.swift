@@ -164,6 +164,7 @@ struct LinkSettings: View {
             FooterText(link.noteOpening.explanation)
         }
         AlarmSettings(alarms: link.alarms)
+        AlarmSignalSettings(signals: link.alarms.signals)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")

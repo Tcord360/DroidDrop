@@ -79,6 +79,7 @@ final class PhoneAlarms: ObservableObject {
     var found: ((RingingAlarm) -> Void)?
     /// Missed alarms, and when. The phone may say the same a moment later.
     private var missing: [(alarm: RingingAlarm, at: Date)] = []
+    let signals: AlarmSignals
     private let isPreview: Bool
     private let folder: URL
     private var icons: [String: NSImage] = [:]
@@ -87,6 +88,7 @@ final class PhoneAlarms: ObservableObject {
     init(preview: Bool, folder: URL) {
         isPreview = preview
         self.folder = folder
+        signals = AlarmSignals(preview: preview)
         AppDefaults.store.register(defaults: ["phoneAlarms": true, "phoneAlarmStay": 30])
         let staying = AppDefaults.store.integer(forKey: "phoneAlarmStay")
         stay = Self.stays.contains(staying) ? staying : 30
