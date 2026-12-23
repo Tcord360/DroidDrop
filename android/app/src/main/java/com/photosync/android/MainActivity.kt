@@ -202,7 +202,7 @@ private fun App() {
                 }
                 Tab.MAC -> {
                     if (paired) LinkCard(prefs, resumed)
-                    // Works on its own: the Mac side is the Clipboard Sync tool in MacMod's.
+                    // Works on its own, with its own pairing.
                     ClipCard(resumed)
                 }
                 Tab.SETTINGS -> {

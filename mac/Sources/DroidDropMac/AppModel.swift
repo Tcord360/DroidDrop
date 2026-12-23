@@ -61,6 +61,7 @@ final class AppModel: ObservableObject {
     /// Notifications, files, battery and ringing.
     let link: LinkModel
     let phoneMenu: PhoneMenu
+    let clip: ClipSync
     /// The tab the Settings window shows.
     @Published var settingsTab = SettingsTab.general
 
@@ -213,6 +214,7 @@ final class AppModel: ObservableObject {
                 .appendingPathComponent("DroidDropPreview-\(UUID().uuidString)"))
             link = LinkModel(preview: true)
             phoneMenu = PhoneMenu(link: link, preview: true)
+            clip = ClipSync(defaults: UserDefaults(suiteName: "DroidDropPreview") ?? .standard, folder: FileManager.default.temporaryDirectory.appendingPathComponent("DroidDropPreviewClip"))
             return
         }
         let env = ProcessInfo.processInfo.environment
@@ -220,6 +222,7 @@ final class AppModel: ObservableObject {
         let macName = Host.current().localizedName ?? "Mac"
         link = LinkModel(preview: false, macName: macName)
         phoneMenu = PhoneMenu(link: link, preview: false)
+        clip = ClipSync()
 
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: .main) { [store] _ in store.flush() }
@@ -239,7 +242,7 @@ final class AppModel: ObservableObject {
             switch name {
             case "photos": return service?.port
             case "link": return server?.port
-            case "clip": return 8766 // Clipboard Sync, another MacMod's tool; nothing listens there without it
+            case "clip": return ClipServer.defaultPort // nothing listens there while clipboard sync is off
             default: return nil
             }
         }
@@ -249,6 +252,7 @@ final class AppModel: ObservableObject {
         if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }
         service.start()
         link.cable.start()
+        clip.startOrStop()
         refresh(scanDisk: true)
         startImports() // anything left over from last time
         // For the automatic test of the Update button.

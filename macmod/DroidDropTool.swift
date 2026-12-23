@@ -37,7 +37,14 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
         }
     }
 
-    func attach(host: MacModHost) { ModHost.host = host }
+    func attach(host: MacModHost) {
+        ModHost.host = host
+        // Not while DroidDrop is off: then the old Clipboard Sync tool can go on.
+        if UserDefaults.standard.bool(forKey: "tool.\(Self.id).enabled") { ClipMove.takeOver() }
+        NotificationCenter.default.addObserver(self, selector: #selector(toolsChanged), name: Notification.Name("MacModsToolsChanged"), object: nil)
+    }
+
+    @objc private func toolsChanged() { model?.clip.startOrStop() }
 
     func start() {
         if model == nil { model = AppModel() }
@@ -93,7 +100,36 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 menu.addItem(dex)
             }
         }
+        if let clip = model?.clip { menu.addItem(clipboardItem(clip)) }
         menu.addItem(ModMenu.item("Open Inbox Folder", target: self, action: #selector(openInbox)))
+    }
+
+    private func clipboardItem(_ clip: ClipSync) -> NSMenuItem {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(ModMenu.disabled(clip.statusText))
+        menu.addItem(.separator())
+        let on = ModMenu.item("Sync Clipboard", target: self, action: #selector(toggleClipboard))
+        on.state = clip.isOn ? .on : .off
+        menu.addItem(on)
+        let send = ModMenu.item("Send Clipboard Now", target: self, action: #selector(sendClipboard))
+        send.isEnabled = !clip.online.isEmpty
+        menu.addItem(send)
+        menu.addItem(.separator())
+        menu.addItem(ModMenu.item(clip.phones.isEmpty ? "Pair a Phone…" : "Clipboard Settings…", target: self, action: #selector(clipboardSettings)))
+        let item = NSMenuItem(title: "Clipboard", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func toggleClipboard() { model?.clip.isOn.toggle() }
+    @objc private func sendClipboard() { model?.clip.sendNow() }
+
+    @objc private func clipboardSettings() {
+        guard let model else { return }
+        if model.clip.phones.isEmpty { model.clip.startPairing() }
+        model.settingsTab = .clipboard
+        ModHost.openSettings(Self.id)
     }
 
     @objc private func sendFiles(_ item: NSMenuItem) {
