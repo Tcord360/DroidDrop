@@ -162,7 +162,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// The phone's end of the video.
-    private final class Feed: LinkStream {
+    final class Feed: LinkStream {
         // Called on the main queue.
         var onFormat: ((CGSize) -> Void)?
         var onPicture: ((CMSampleBuffer) -> Void)?

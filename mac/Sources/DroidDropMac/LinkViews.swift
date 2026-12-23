@@ -63,6 +63,7 @@ struct LinkSection: View {
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
                 Menu {
                     Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone) }
+                    if link.mayHaveDex(phone) { Button("DeX on This Mac", systemImage: "display") { link.dexScreen.start(phone) } }
                     Button("Control Phone", systemImage: "cursorarrow.rays") { link.phoneControl.start(phone) }
                 } label: {
                     Image(systemName: "cursorarrow.rays").frame(width: 18, height: 16)
@@ -190,6 +191,7 @@ struct LinkSettings: View {
         MediaSettings(mac: link.macMedia, phone: link.phoneMedia, activity: link.phoneMedia.activity)
         FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
+        if link.phones.contains(where: link.mayHaveDex) { DexSettings(dex: link.dexScreen) }
         Section("Connected phones") {
             if link.phones.isEmpty {
                 Text("In DroidDrop on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
@@ -248,6 +250,27 @@ private struct FilesSettings: View {
             }
         } footer: {
             FooterText("Your home folder, iCloud Drive and other disks, without hidden files and the Library folder. What you delete from the phone goes to the Trash.")
+        }
+    }
+}
+
+private struct DexSettings: View {
+    @ObservedObject var dex: DexScreen
+
+    var body: some View {
+        Section {
+            Picker(selection: $dex.zoom) {
+                ForEach(DexScreen.Zoom.allCases) { Text($0.label).tag($0) }
+            } label: {
+                Text("DeX on this Mac")
+                Text("Samsung DeX with this Mac's screen, trackpad and keyboard. Start it from the menu with the pointer, next to your phone.")
+            }
+            Toggle(isOn: $dex.wireless) {
+                Text("DeX without the cable")
+                Text("After you started DeX once with the cable, it also works over Wi-Fi, until the phone restarts.")
+            }
+        } footer: {
+            FooterText("It needs USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX. Press ⌃⌥ to get your pointer back.")
         }
     }
 }

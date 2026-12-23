@@ -4,6 +4,7 @@
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
@@ -171,6 +172,30 @@ MainActor.assumeIsolated {
         case "screen": link.phoneScreen.start(link.phones[0])
         case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
         case "screen-close": link.phoneScreen.stop()
+        case "dex":
+            AppDefaults.store.set(false, forKey: "dexFullScreen")
+            link.dexScreen.start(link.phones.first { $0.name == parts[1] } ?? LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
+        case "dex-wireless": link.dexScreen.wireless = parts[1] == "on"
+        case "dex-state": print("DEX", link.dexScreen.state, link.dexScreen.pictures, Int(link.dexScreen.size.width), link.dexScreen.way,
+                                link.dexScreen.isLocked ? "locked" : "open", link.dexScreen.isControlling ? "controls" : "free")
+        case "dex-close": link.dexScreen.stop()
+        case "dex-event":
+            let w = NSApp.windows.first { $0.isVisible && $0.title.hasPrefix("DeX on ") }
+            @MainActor func key(_ type: NSEvent.EventType, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+                NSApp.postEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: w?.windowNumber ?? 0, context: nil,
+                                                 characters: type == .flagsChanged ? "" : "c", charactersIgnoringModifiers: type == .flagsChanged ? "" : "c",
+                                                 isARepeat: false, keyCode: code)!, atStart: false)
+            }
+            switch parts[1] {
+            case "copy": key(.flagsChanged, 55, .command); key(.keyDown, 8, .command); key(.flagsChanged, 55)
+            case "click":
+                for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    NSApp.postEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: 50, y: 50), modifierFlags: [], timestamp: 0, windowNumber: w?.windowNumber ?? 0,
+                                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                }
+            case "release": key(.flagsChanged, 58, [.control, .option])
+            default: break
+            }
         case "busy": busy.show(parts[1] == "on")
         case "displays": // where they are, and what their pixels are
             print("DISPLAYS", ExtraDisplay.active().map { id in
