@@ -71,6 +71,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     /// How the Mac asked for `line`, when it comes over the phone's connection; "" with the cable.
     private var id = ""
     private var answered = false
+    /// The phone couldn't start it over its own connection, so adb is next.
+    private var direct = false
     private var lastHeard = Date()
     private var search: Task<Void, Never>?
     private var run = UUID()
@@ -96,6 +98,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
         self.phone = phone
+        direct = false
         show()
         start()
     }
@@ -116,9 +119,16 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
                 let all = hasTool ? await Adb.devices() : []
                 guard let self, self.run == mine, !Task.isCancelled else { return }
                 let device = Self.pick(phone.name, serial: self.serial(phone.id), from: all)
-                let canCall = self.wireless && self.server != nil && self.ready.contains(phone.id)
-                if let device, device.usb || !canCall {
+                let canCall = !self.direct && self.wireless && self.server != nil && self.ready.contains(phone.id)
+                if let device, !canCall {
                     self.state = .starting
+                    // With the helper it comes over the connection the rest uses, which goes on when the cable comes out.
+                    if device.usb, self.wireless, !self.direct, self.server != nil {
+                        _ = try? await Adb.shell(Self.helperCommand, on: device.serial)
+                        for _ in 0..<15 where self.run == mine && !self.ready.contains(phone.id) { try? await Task.sleep(nanoseconds: 200_000_000) }
+                        guard self.run == mine, !Task.isCancelled else { return }
+                        if self.ready.contains(phone.id) { return self.call(phone, mine) }
+                    }
                     await self.connect(device, mine)
                     return
                 }
@@ -209,7 +219,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         if m.header["ready"] as? Bool == true { ready.insert(phone.id); helped.insert(phone.id) } else { ready.remove(phone.id); helped.remove(phone.id) }
         guard let failed = m.header["id"] as? String, failed == id, !id.isEmpty, !answered else { return }
         // Without a helper, the window explains what to do.
-        if ready.contains(phone.id) { hangUp(); state = .failed("The phone couldn't start it. Try again, or connect it with the cable.") } else { start() }
+        if ready.contains(phone.id), !direct, serial(phone.id) != nil { direct = true; start() }
+        else if ready.contains(phone.id) { hangUp(); state = .failed("The phone couldn't start it. Try again, or connect it with the cable.") } else { start() }
     }
 
     func onlineChanged(_ ids: Set<String>) { ready.formIntersection(ids) }
@@ -222,9 +233,6 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
             let line = newLine(mine)
             line.opened(send: { [weak c] m, _ in c.map { Self.send(m, $0) } }, close: { c.cancel() })
             Self.receive(c, line)
-            if device.usb, wireless, let phone, !ready.contains(phone.id) {
-                Task { _ = try? await Adb.shell(Self.helperCommand, on: device.serial) }
-            }
         } catch {
             guard run == mine else { return }
             state = .failed(error.localizedDescription)

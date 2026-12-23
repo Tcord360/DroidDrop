@@ -132,6 +132,7 @@ class Mac:
     def __init__(self, port, control):
         self.phones, self.live, self.clips = {}, None, []
         self.code, self.acks = None, []
+        self.steady = None  # for a Mac that knows connections that change ways (steady_peer.py)
         srv = socket.create_server(("", port))
         threading.Thread(target=self._serve, args=(srv,), daemon=True).start()
         mac = self
@@ -174,6 +175,7 @@ class Mac:
             m = w.read_plain()
             if m["t"] == "pair": self._pair(w, m)
             elif m["t"] == "hello": self._session(w, m)
+            elif m["t"] == "steady" and self.steady: self.steady.attach(w.sock, m)
         except Exception as e:
             print("connection ended:", repr(e), flush=True)
         finally:

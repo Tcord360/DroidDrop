@@ -2,8 +2,10 @@ package com.photosync.android.cable
 
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.net.LocalServerSocket
@@ -11,6 +13,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.photosync.android.FoundMac
 import com.photosync.android.MacClient
 import com.photosync.android.Prefs
@@ -25,6 +28,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import javax.crypto.Mac
@@ -34,7 +39,8 @@ import javax.crypto.spec.SecretKeySpec
  * The cable between this phone and the Mac, used for everything while it's there. The Mac starts it: over
  * Android's accessory mode, or over adb when this phone allows USB debugging there.
  *
- * Anything that connects to the Mac can use [HOST], [LINK] or [CLIP] as the Mac's address.
+ * Anything that connects to the Mac can use [HOST], [LINK] or [CLIP] as the Mac's address. With [STEADY] it goes
+ * over the cable or Wi-Fi, whichever is there, and stays when that changes.
  */
 object Cable {
     /** The Mac's address for MacClient, for as long as the cable is there. */
@@ -42,6 +48,7 @@ object Cable {
     /** The same for ClipLink: Phone and Mac, and Clipboard Sync. */
     const val LINK = ClipLink.CABLE + "link"
     const val CLIP = ClipLink.CABLE + "clip"
+    const val STEADY = ClipLink.STEADY + "link"
     private const val SOCKET = "com.photosync.android.cable"
     private const val TAG = "Cable"
 
@@ -56,6 +63,7 @@ object Cable {
     @Volatile private var carrier: AutoCloseable? = null
     private var listening = false
     private val doors = CableDoors { mux }
+    @Volatile private var steady: Steady? = null
 
     /** Uses a cable that's already there, and waits for one. Harmless to call often. */
     fun start(context: Context) {
@@ -65,10 +73,51 @@ object Cable {
                 listening = true
                 MacClient.cablePort = { hasToken -> if (state.value.let { it != null && (it.ours || !hasToken) }) doors.port("photos") else null }
                 ClipLink.cablePort = { name -> if (isUp) doors.port(name) else null }
+                val steady = steady(app).also { steady = it }
+                MacClient.steadyPort = { steady.port("photos") }
+                ClipLink.steadyPort = steady::port
+                // Android tells this when the cable comes in or out, and when the Mac asks for accessory mode.
+                ContextCompat.registerReceiver(app, usbChanged, IntentFilter("android.hardware.usb.action.USB_STATE"), ContextCompat.RECEIVER_NOT_EXPORTED)
                 Thread({ listen(app) }, "cable-adb").apply { isDaemon = true; start() }
             }
         }
         openAccessory(app)
+    }
+
+    private fun steady(app: Context) = Steady(
+        routes = {
+            val wifi = LinkPrefs(app).run { (listOfNotNull(Prefs(app).host?.takeIf { it != HOST }) + macHosts).distinct().map { it to port } }
+            listOfNotNull(if (isUp) Steady.Route(true) { Socket("127.0.0.1", doors.port("link")) } else null) + wifi.map { (host, port) ->
+                Steady.Route(false) { Socket().apply { try { connect(InetSocketAddress(host, port), 2_500) } catch (e: Exception) { close(); throw e } } }
+            }
+        },
+        identity = { LinkPrefs(app).run { key?.let { phoneId to it } } },
+        onMac = { m ->
+            // Where it is without the cable, also when this phone only ever met it over the cable.
+            val hosts = m.optJSONArray("hosts")
+            LinkPrefs(app).saveMac((0 until (hosts?.length() ?: 0)).map { hosts!!.getString(it) }.take(4), m.optInt("port"))
+        })
+
+    /** The network changed: connections find out whether they still get through. */
+    fun networkChanged() { steady?.check() }
+
+    private val usbChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val app = context.applicationContext
+            if (intent.getBooleanExtra("accessory", false)) Thread {
+                // Android can need a moment, and what's left of the last time has to be gone.
+                for (wait in longArrayOf(0, 500, 1_000, 2_000, 4_000)) {
+                    Thread.sleep(wait)
+                    if (isUp) break
+                    openAccessory(app)
+                }
+            }.start()
+            else if (!intent.getBooleanExtra("connected", true)) Thread {
+                val usb = app.getSystemService(UsbManager::class.java)
+                val gone = synchronized(this@Cable) { mux.takeIf { carrier is ParcelFileDescriptor && usb?.accessoryList.isNullOrEmpty() } }
+                gone?.end()
+            }.start()
+        }
     }
 
     /** Like [start], and gives the Mac a moment to answer. Not for the main thread. */
@@ -153,6 +202,7 @@ object Cable {
         }
         Log.i(TAG, if (now == null) "No cable" else "Connected to ${now.macName}, ours: ${now.ours}")
         state.value = now
+        if (now != null) steady?.prefer()
         LinkService.cableChanged(context)
         ClipSyncService.cableChanged(context)
         if (now?.ours == true && Prefs(context).autoSync) SyncWorker.syncNow(context, cable = true)

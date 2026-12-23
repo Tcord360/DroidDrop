@@ -13,6 +13,7 @@ import argparse, base64, hashlib, http.server, json, os, shutil, socket, struct,
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_peer import Mac, b64, unb64, video
+from steady_peer import SteadyMac
 
 
 BASE = "/dropdroid-0123456789abcdef/Test Phone"
@@ -33,7 +34,8 @@ class LinkMac(Mac):
         super().__init__(port, control)
         self.control.server_close()
         mac = self
-        self.waiting, self.seen = {}, 0
+        self.waiting, self.seen, self.connects = {}, 0, 0
+        self.steady = SteadyMac({"link": port, "photos": 8765}, lambda phone: self.phones.get(phone), port)
         self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/Documents")
@@ -42,7 +44,7 @@ class LinkMac(Mac):
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen, "seen": mac.seen})
+                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen, "seen": mac.seen, "connects": mac.connects, "ways": mac.steady.ways})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -230,6 +232,7 @@ class LinkMac(Mac):
         if ready.get("tunnel", "").startswith("dex-"): return self._carry_dex(w, self.waiting.pop(ready["tunnel"]))
         if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
+        self.connects += 1
         print("phone connected", flush=True)
         while True:
             h, p = w.recv()

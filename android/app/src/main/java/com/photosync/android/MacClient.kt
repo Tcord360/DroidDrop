@@ -19,16 +19,18 @@ class MacClient(private val host: String, private val port: Int, private val tok
         const val CABLE = "cable"
         /** The port on this phone that leads there, or null without a cable, or when a token shouldn't go to that Mac. */
         @Volatile var cablePort: (hasToken: Boolean) -> Int? = { null }
+        /** The port on this phone for what has to go on when the cable comes in or out (Steady.kt), or null when that can't be. */
+        @Volatile var steadyPort: () -> Int? = { null }
     }
 
     private fun url(path: String): URL {
-        if (host == CABLE) return URL("http://127.0.0.1:${cablePort(token != null) ?: throw IOException("The cable isn't connected")}$path")
+        if (host == CABLE) return URL("http://127.0.0.1:${cablePort(token != null) ?: steadyPort() ?: throw IOException("The cable isn't connected")}$path")
         val h = if (host.contains(':')) "[$host]" else host // IPv6 literal
         return URL("http://$h:$port$path")
     }
 
-    private fun open(path: String, method: String, readTimeoutMs: Int = 20_000): HttpURLConnection {
-        val c = url(path).openConnection() as HttpURLConnection
+    private fun open(path: String, method: String, readTimeoutMs: Int = 20_000, steady: Int? = null): HttpURLConnection {
+        val c = (steady?.let { URL("http://127.0.0.1:$it$path") } ?: url(path)).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 5_000
         c.readTimeout = readTimeoutMs
@@ -147,9 +149,11 @@ class MacClient(private val host: String, private val port: Int, private val tok
         input: InputStream,
         shouldStop: () -> Boolean = { false },
         burstId: String? = null,
+        /** Goes on when the cable comes in or out. The Mac can be too old for that. */
+        steady: Boolean = true,
         onBytes: (Long) -> Unit,
     ) {
-        val c = open("/upload", "PUT", readTimeoutMs = 180_000)
+        val c = open("/upload", "PUT", readTimeoutMs = 180_000, steady = if (steady && token != null) steadyPort() else null)
         try {
             c.doOutput = true
             c.setFixedLengthStreamingMode(length)

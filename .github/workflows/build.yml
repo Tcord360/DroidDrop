@@ -151,6 +151,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A build that finishes late must not replace a newer one.
+          NOW=$(gh release view macmod --repo "${{ github.repository }}" --json name --jq .name 2>/dev/null | grep -oE 'build [0-9]+' | grep -oE '[0-9]+' || echo 0)
+          if [ "$NOW" -gt $((100 + RUN)) ]; then echo "Build $NOW is already out"; exit 0; fi
           gh release delete macmod --repo "${{ github.repository }}" --yes --cleanup-tag || true
           gh release create macmod build/macmod/*.macmod.zip build/macmod/module.json \
             --repo "${{ github.repository }}" --latest=false \
@@ -201,6 +204,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           BUILD=$((100 + RUN))
+          # A build that finishes late must not replace a newer one.
+          NOW=$(gh release download latest --repo "$REPO" --pattern version.json --output - 2>/dev/null | jq -r .build || echo 0)
+          if [ "${NOW:-0}" -gt "$BUILD" ]; then echo "Build $NOW is already out"; exit 0; fi
           printf '{"build": %d, "commit": "%s"}\n' "$BUILD" "${GITHUB_SHA::7}" > version.json
           gh release delete latest --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
           cp DroidDrop-android.apk PhotoSync-android.apk # for installed versions, like PhotoSync-mac.dmg

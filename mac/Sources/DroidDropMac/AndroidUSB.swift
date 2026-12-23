@@ -26,7 +26,8 @@ final class AndroidUSB {
     private var port: IONotificationPortRef?
     private var iterators: [io_iterator_t] = []
     private var last: [USBPhone]?
-    private var checking = false
+    private var checks: [DispatchWorkItem] = []
+    private var timer: Timer?
 
     func start() {
         guard port == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
@@ -46,9 +47,18 @@ final class AndroidUSB {
             }
         }
         check()
+        // macOS can hold back a phone for as long as it asks whether the accessory may connect, and tells no one when it's done.
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
+        timer.tolerance = 2
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func stop() {
+        timer?.invalidate()
+        timer = nil
+        checks.forEach { $0.cancel() }
+        checks = []
         iterators.forEach { IOObjectRelease($0) }
         iterators = []
         if let port { IONotificationPortDestroy(port) }
@@ -63,14 +73,11 @@ final class AndroidUSB {
     /// What a phone can do shows up a moment after the phone itself.
     private func checkSoon() {
         check()
-        guard !checking else { return }
-        checking = true
-        for delay in [0.5, 1.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.port != nil else { return }
-                if delay > 1 { self.checking = false }
-                self.check()
-            }
+        checks.forEach { $0.cancel() }
+        checks = [0.3, 0.8, 1.5, 3].map { delay in
+            let look = DispatchWorkItem { [weak self] in self?.check() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: look)
+            return look
         }
     }
 
@@ -82,6 +89,9 @@ final class AndroidUSB {
     }
 
     // MARK: Looking
+
+    /// Serials of phones that were connected before. Main thread only.
+    nonisolated(unsafe) static var known: Set<String> = []
 
     static func phones() -> [USBPhone] {
         var iterator: io_iterator_t = 0
@@ -105,7 +115,9 @@ final class AndroidUSB {
         defer { parts.forEach { IOObjectRelease($0) } }
         let kinds = parts.map { USBKind(number($0, "bInterfaceClass"), number($0, "bInterfaceSubClass"), number($0, "bInterfaceProtocol"),
                                         text($0, "kUSBString") ?? text($0, "USB Interface Name")) }
-        guard let found = USBKind.phone(vendor: vendor, product: product, kinds) else { return nil }
+        // One that was connected before is a phone, also when it's set to only charge and shows nothing it can do.
+        guard let found = USBKind.phone(vendor: vendor, product: product, kinds)
+                ?? (known.contains(serial) ? (isAccessory: false, hasAdb: false, sharesInternet: false) : nil) else { return nil }
         let name = text(service, "USB Product Name") ?? text(service, "kUSBProductString") ?? "Android phone"
         return USBPhone(id: id, serial: serial, name: name.replacingOccurrences(of: "_", with: " "),
                         isAccessory: found.isAccessory, hasAdb: found.hasAdb, sharesInternet: found.sharesInternet)

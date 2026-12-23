@@ -141,6 +141,8 @@ class LinkService : Service() {
     @Volatile private var link: ClipLink? = null
     /** Whether [link] goes over the cable. */
     @Volatile private var wired = false
+    /** [link] goes on by itself when the cable comes in or out. */
+    @Volatile private var steady = false
     /** A connection over the cable that takes over from the one over Wi-Fi. */
     @Volatile private var successor: ClipLink? = null
     @Volatile private var lastHeard = 0L
@@ -222,6 +224,7 @@ class LinkService : Service() {
         runCatching {
             val asked = System.currentTimeMillis()
             timer.execute { ping() }
+            Cable.networkChanged()
             // Generous, because a big file on its way can hold up the answer.
             timer.schedule({ if (lastHeard < asked) link?.close() }, 10, TimeUnit.SECONDS)
         }
@@ -229,7 +232,8 @@ class LinkService : Service() {
 
     private fun cableChanged() {
         wake.offer(Unit)
-        if (Cable.isUp) runCatching { timer.execute(::moveToCable) }
+        if (steady && link != null) update { it.copy(cable = Cable.isUp) }
+        else if (Cable.isUp) runCatching { timer.execute(::moveToCable) }
     }
 
     /**
@@ -238,11 +242,12 @@ class LinkService : Service() {
      */
     private fun moveToCable() {
         val old = link ?: return
-        if (stopped || wired || !Cable.isUp) return
+        if (stopped || wired || steady || !Cable.isUp) return
         val key = prefs.key ?: return
         // A file starts over on another connection: let it finish first.
         if (awaiting.isNotEmpty() || receiver.isBusy) { timer.schedule(::moveToCable, 3, TimeUnit.SECONDS); return }
-        val next = runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.getOrNull() ?: return
+        val next = runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.getOrNull()
+            ?: return timer.schedule(::moveToCable, 3, TimeUnit.SECONDS).run {}
         val late = synchronized(tunnels) { (link !== old || stopped).also { if (!it) successor = next } }
         if (late) return next.close()
         // Usually the Mac already did.
@@ -273,13 +278,13 @@ class LinkService : Service() {
         while (!stopped) {
             val moved = successor
             successor = null
-            val open = if (moved != null) moved.also { wired = true } else connect(search = attempt != 1)
+            val open = if (moved != null) moved.also { wired = true; steady = false } else connect(search = attempt != 1)
             if (open != null) {
                 attempt = 0
                 awaiting.clear()
                 link = open
                 lastHeard = System.currentTimeMillis()
-                update { it.copy(connected = true, cable = wired, problem = null) }
+                update { it.copy(connected = true, cable = wired || steady && Cable.isUp, problem = null) }
                 lastStatus = ""
                 lastStorage = ""
                 sendStatus()
@@ -332,8 +337,11 @@ class LinkService : Service() {
         } catch (e: Exception) { null }
 
         wired = false
+        steady = true
+        attempt(Cable.STEADY, 0)?.let { return it }
+        steady = false
         if (Cable.isUp) runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
-        val host = photos.host
+        val host = photos.host?.takeIf { it != Cable.HOST }
         if (host != null) {
             attempt(host, prefs.port)?.let { return it }
             val port = linkPort(host, photos.port)
@@ -349,6 +357,8 @@ class LinkService : Service() {
                 attempt(mac.host, port)?.let {
                     // It has the paired key, so this really is our Mac: photos can use the address too.
                     prefs.savePort(port); photos.host = mac.host; photos.port = mac.port
+                    // Now that it's found, a connection that stays when the cable comes in or out.
+                    attempt(Cable.STEADY, 0)?.let { better -> steady = true; it.close(); return better }
                     return it
                 }
             }

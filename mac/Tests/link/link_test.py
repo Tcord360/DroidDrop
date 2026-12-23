@@ -3,13 +3,15 @@
 
     link_test.py <test program> <empty folder>
 """
-import glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
+import faulthandler, glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
 from clip_peer import Phone, video
 import cable_peer
+from steady_peer import SteadyPhone
 
+faulthandler.dump_traceback_later(600, exit=True)  # says where it hangs, instead of waiting for GitHub to stop it
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
 log = open(os.path.join(folder, "mac.log"), "w+")
@@ -704,6 +706,44 @@ try:
         s.settimeout(5)
         if s.recv(1): fail("something answered")
     print("ok  only leads to this app's own ports")
+
+    # ---- One connection, over the cable and Wi-Fi in turn, while files go both ways. ----
+    ways = {"Wi-Fi": lambda: socket.create_connection(("127.0.0.1", port), 5), "cable": lambda: c.open("link")}
+    steady = SteadyPhone(phone.id, phone.key, ways["Wi-Fi"])
+    going = Phone(port=steady.forward("link"), name="Test Phone")
+    going.id, going.key = phone.id, phone.key
+    w, f = going.connect(), going.connect(tunnel="files")
+    fine("roots")
+    wait("online", lambda: state("online=1"))
+    up, up_name, moving = os.urandom(60_000_000), f"Up {uuid.uuid4().hex[:8]}.bin", [True]
+    def switch():
+        n = 0
+        while moving or n < 6:
+            time.sleep(0.15); n += 1
+            steady.way = ways["cable" if n % 2 else "Wi-Fi"]
+            steady.switch()
+        print(f"    changed ways {n} times")
+    switching = threading.Thread(target=switch, daemon=True); switching.start()
+    start = time.time()
+    tell(f"send {path}")
+    sending = threading.Thread(target=send_file, args=(w, "up", up_name, up), daemon=True); sending.start()
+    begin, got = receive_file(w)
+    if got != data: fail("the file to the phone differs after changing ways")
+    w.send({"t": "file-ok", "id": begin["id"]})
+    sending.join()
+    arrived = os.path.join(DOWNLOADS, up_name)
+    wait("the file from the phone", lambda: os.path.exists(arrived) and os.path.getsize(arrived) == len(up), 60)
+    moving.clear(); switching.join()
+    if open(arrived, "rb").read() != up: fail("the file from the phone differs after changing ways")
+    os.remove(arrived)
+    fine("roots")
+    print(f"ok  files and what else is open go on over another way, {210 / (time.time() - start):.0f} MB/s")
+    try: steady.attach("other", "link", 1, 0, key=b"x" * 32); fail("somebody else got in")
+    except (ConnectionError, OSError): pass
+    if steady.attach("gone", "link", 5, 100)[1]["gone"] is not True: fail("it knows a connection it can't know")
+    if steady.attach("nowhere", "clip", 1, 0)[1]["gone"] is not True: fail("it leads to something else")
+    print("ok  only the paired phone can go on with a connection")
+    w = wired.connect(); wait("online", lambda: state("online=1"))
 
     c.start_over()
     try: w.recv(); fail("a connection survived starting over")

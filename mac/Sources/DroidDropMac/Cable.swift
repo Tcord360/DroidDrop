@@ -5,6 +5,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import os
 
 @MainActor
 final class Cable: ObservableObject {
@@ -31,6 +32,7 @@ final class Cable: ObservableObject {
     var token: @Sendable (_ hash: String) -> String? = { _ in nil }
     var onLog: ((String, String, Bool) -> Void)?
 
+    private static let log = Logger(subsystem: "com.photosync.mac", category: "cable")
     private let macName: String
     private let isPreview: Bool
     private let usb = AndroidUSB()
@@ -38,6 +40,8 @@ final class Cable: ObservableObject {
     /// What's being done about each phone that's plugged in, by serial.
     private var tasks: [String: Task<Void, Never>] = [:]
     private var links: [String: CableMux] = [:]
+    /// Serials of phones that are reached over adb, or will be as soon as the app there answers.
+    private var followed: Set<String> = []
     /// Serials of phones that were connected before → LinkedPhone.id.
     private var known: [String: String] {
         get { AppDefaults.store.dictionary(forKey: "cablePhones") as? [String: String] ?? [:] }
@@ -68,6 +72,7 @@ final class Cable: ObservableObject {
 
     private func look() {
         guard !isPreview else { return }
+        AndroidUSB.known = Set(known.keys)
         usb.start()
         // For tests: treats an emulator as a phone on a cable.
         if let serial = ProcessInfo.processInfo.environment["DROIDDROP_CABLE_SERIAL"] {
@@ -106,11 +111,25 @@ final class Cable: ObservableObject {
         let before = plugged
         plugged = phones
         for old in before where !phones.contains(old) {
+            Self.log.notice("\(old.name, privacy: .public) went away, accessory: \(old.isAccessory), adb: \(old.hasAdb)")
             tasks.removeValue(forKey: old.serial)?.cancel()
+            // Out, or back as another one: what went over it is over, even if nothing said so yet.
+            if !phones.contains(where: { $0.id == old.id }) { hangUp(old.serial) }
             if offered?.serial == old.serial { offered = nil }
         }
-        for phone in phones where !before.contains(phone) && links[phone.serial] == nil { begin(phone) }
+        for phone in phones where !before.contains(phone) {
+            Self.log.notice("\(phone.name, privacy: .public) is plugged in, accessory: \(phone.isAccessory), adb: \(phone.hasAdb), internet: \(phone.sharesInternet)")
+            begin(phone)
+        }
         if let w = waitingFor, !phones.contains(where: { $0.serial == w.serial }) { waitingFor = nil }
+    }
+
+    private func hangUp(_ serial: String) {
+        guard let link = links.removeValue(forKey: serial) else { return }
+        link.onPhone = nil
+        link.onEnd = nil
+        link.stop()
+        phoneIs(nil, serial)
     }
 
     /// A phone that charges and has no other cable is most likely the one that was just plugged in.
@@ -126,16 +145,23 @@ final class Cable: ObservableObject {
     private func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
 
     private func handle(_ phone: USBPhone) async {
+        // Over adb the phone never has to ask, so that goes first when it's allowed.
+        if phone.hasAdb, await usesAdb(phone) { await followAdb(phone) }
+        guard !Task.isCancelled else { return }
         if phone.isAccessory { return await openAccessory(phone) }
-        if phone.hasAdb, await usesAdb(phone) { return await followAdb(phone) }
-        guard !Task.isCancelled, !phone.sharesInternet else { return }
+        guard !phone.sharesInternet else { return }
+        // Its other parts, like adb, can show up a moment later. Then this starts over.
+        await pause(1.5)
+        guard !Task.isCancelled, links[phone.serial] == nil else { return }
         guard known[phone.serial] != nil || chosen.contains(phone.serial) || pairedPhoneCharges() else { offered = phone; return }
         // A phone that's locked can refuse until it's unlocked.
         while !Task.isCancelled {
             do {
                 try await Task.detached { try AndroidUSB.becomeAccessory(phone) }.value
+                Self.log.notice("\(phone.name, privacy: .public) was asked to become an accessory")
                 await pause(15) // it comes back as another one, which ends this
             } catch AndroidUSB.Problem.notSupported { return } catch {
+                Self.log.error("No accessory: \(error.localizedDescription, privacy: .public)")
                 if chosen.contains(phone.serial) { waitingFor = phone }
                 await pause(5)
             }
@@ -162,6 +188,8 @@ final class Cable: ObservableObject {
     private func followAdb(_ phone: USBPhone) async {
         let serial = phone.serial
         var failures = 0
+        followed.insert(serial)
+        defer { followed.remove(serial) }
         while !Task.isCancelled {
             if links[serial] == nil {
                 if let connection = try? await Adb.open(Self.phoneSocket, on: serial) {
@@ -171,19 +199,23 @@ final class Cable: ObservableObject {
                 } else {
                     failures += 1
                     if failures == 2 {
-                        guard let where_ = try? await Adb.shell("pm path com.photosync.android", on: serial), where_.contains("package:") else { return }
+                        // Only when it answers that the app isn't there; it can also just be busy.
+                        if let where_ = try? await Adb.shell("pm path com.photosync.android; echo done", on: serial),
+                           where_.contains("done"), !where_.contains("package:") { return }
                         _ = try? await Adb.shell("am start -n com.photosync.android/.cable.CableActivity", on: serial)
                     }
                 }
             }
-            await pause(failures < 5 ? 2 : 15)
+            // It's this quick because everything waits for it after the phone is plugged in.
+            await pause(failures == 0 ? 2 : failures < 4 ? 0.7 : failures < 12 ? 2 : 10)
+            if failures > 0, failures % 12 == 0 { _ = try? await Adb.shell("am start -n com.photosync.android/.cable.CableActivity", on: serial) }
         }
     }
 
     // MARK: Over accessory mode
 
     private func openAccessory(_ phone: USBPhone) async {
-        for attempt in 0..<6 {
+        for attempt in 0..<20 {
             await pause(attempt == 0 ? 0.3 : 1)
             guard !Task.isCancelled, links[phone.serial] == nil else { return }
             if let carrier = try? await Task.detached(operation: { try AndroidUSB.open(phone) }).value {
@@ -219,7 +251,8 @@ final class Cable: ObservableObject {
                 self.links[serial] = nil
                 self.phoneIs(nil, serial)
                 // Still plugged in, as after the Mac slept: open it again.
-                if let still = self.plugged.first(where: { $0.serial == serial }), still.isAccessory { self.begin(still) }
+                // Over adb that goes by itself.
+                if let still = self.plugged.first(where: { $0.serial == serial }), still.isAccessory, !self.followed.contains(serial) { self.begin(still) }
             }
         }
         links[serial] = mux
@@ -234,6 +267,7 @@ final class Cable: ObservableObject {
         if before == nil { onLog?("\(phone.name) is connected with a cable", "cable.connector", false) }
         serials[phone.id] = serial
         known[serial] = phone.id
+        AndroidUSB.known.insert(serial)
     }
 
     /// What only this phone and its Mac can make.
