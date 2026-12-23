@@ -260,9 +260,13 @@ try:
     alarm("alarm", "a1", title="Wake up", time=time.time() * 1000)
     if alarms(): fail("alarms are off")
     tell("alarms on")
-    alarm("alarm", "a1", title="Wake up", time=time.time() * 1000)  # said again, as after a lost connection
+    evening = time.mktime((2026, 1, 5, 19, 5, 0, 0, 0, -1)) * 1000
+    alarm("alarm", "a1", title="Wake up", time=evening)  # said again, as after a lost connection
     alarm("alarm", "a2", title="", time=time.time() * 1000)
     if alarms() != "Wake up,Alarm": fail(f"two alarms ring: {alarms()}")
+    for clock, text in (("twelve", "7:05 PM"), ("twentyFour", "19:05")):
+        tell("clock " + clock); time.sleep(0.3)
+        if f"CLOCK {text} · Ringing" not in output(): fail(f"the time as {text}")
     tell("alarm snooze")
     if expect(w, "alarm-snooze")[0] != {"t": "alarm-snooze", "id": "a1", "minutes": 0}: fail("snoozing as the clock does")
     tell("snooze-for 10"); tell("alarm snooze")
@@ -275,6 +279,8 @@ try:
     if "MISSED" in output(): fail("an alarm that was answered isn't missed")
     tell("alarm swipe"); time.sleep(0.3)
     if "MISSED Missed alarm Wake up" not in output(): fail("swiped away without an answer, so missed")
+    if "· 19:05 on " not in output(): fail("the time of a missed alarm")
+    tell("clock system")
     if alarms() != "Wake up!,Alarm": fail("the phone still rings")
     alarm("alarm-gone", "a1"); alarm("alarm-gone", "nothing")
     if alarms() != "Alarm": fail(f"stopped on the phone: {alarms()}")
