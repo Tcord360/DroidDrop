@@ -31,6 +31,7 @@
 
     <!-- In-app updates from GitHub -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Rings with vibration when the Mac is looking for this phone -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -102,6 +103,14 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".WakeWindowReceiver"
