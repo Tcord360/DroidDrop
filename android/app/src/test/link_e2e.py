@@ -75,9 +75,12 @@ def find_scrolling(text):
 
 
 def to_top():
-    """For what's near the top of a page that may still be further down."""
-    for _ in range(7): adb("input swipe 500 700 500 1600 200")
-    time.sleep(1)
+    """Back to the start of the Mac tab, which may still be further down. A slow emulator can miss some of the swipes."""
+    for _ in range(6):
+        for _ in range(4): adb("input swipe 500 700 500 1600 200")
+        time.sleep(1)
+        if find("Connection", exact=True) is not None: return
+    fail("the Mac tab doesn't scroll to its start")
 
 
 def tap(text, scroll=False, exact=False):
