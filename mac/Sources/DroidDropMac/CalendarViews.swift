@@ -286,8 +286,11 @@ struct CalendarReviews: View {
                 HStack {
                     EventLine(event: e, sync: sync)
                     Spacer()
-                    Button("Delete…", role: .destructive) { deleting = Deleting(event: e, review: review) }
-                        .disabled(e.people || sync.calendars[side]?.first { $0.id == e.cal }?.writable != true)
+                    let fixed = e.people || sync.calendars[side]?.first { $0.id == e.cal }?.writable != true
+                    Button(role: .destructive) { deleting = Deleting(event: e, review: review) } label: {
+                        Text("Delete…").foregroundStyle(fixed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    }
+                        .disabled(fixed)
                         .help(e.people ? "Other people are in this event, and deleting it could send them a message" : "")
                 }
             }
