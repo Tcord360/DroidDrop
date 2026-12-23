@@ -84,7 +84,7 @@ final class LinkModel: ObservableObject {
         notifier = PhoneNotifier(folder: folder)
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
-        alarms = PhoneAlarms(preview: preview)
+        alarms = PhoneAlarms(preview: preview, folder: folder)
         cable = Cable(preview: preview, macName: macName)
         let calendarMessages = CalendarMessages()
         calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
@@ -156,13 +156,20 @@ final class LinkModel: ObservableObject {
         notifier.ownIcons = ownIcons
         notifier.apps.askIcon = { [weak self] package, phone in self?.server?.send(["t": "icon-ask", "pkg": package], to: phone) }
         notifier.start()
-        notifier.onAlarm = { [weak self] phone, id, snooze in
-            snooze ? self?.alarms.snooze(id, on: phone) : self?.alarms.dismiss(id, on: phone)
-        }
         alarms.send = { [weak self] m, phone in self?.server?.send(m, to: phone) }
-        alarms.show = { [weak self] in self?.notifier.show($0) }
-        alarms.hide = { [weak self] in self?.notifier.remove($0) }
-        alarms.onTurnedOn = { [weak self] in self?.askForNotifications() }
+        let panel = AlarmPanel(alarms)
+        alarms.show = { panel.show($0) }
+        alarms.change = { panel.change($0) }
+        alarms.hide = { panel.hide($0) }
+        alarms.missed = { [weak self] alarm in
+            guard let self, let phone = self.phones.first(where: { $0.id == alarm.phoneID }) else { return }
+            self.notifier.requestAccess() // when the phone's other notifications are off, macOS may not have asked yet
+            self.notifier.show(PhoneNote(missed: alarm, icon: self.alarms.iconData(for: alarm)), from: phone, severalPhones: false)
+        }
+        alarms.found = { [weak self] alarm in
+            self?.notifier.remove(key: PhoneNote(missed: alarm, icon: Data()).key, phoneID: alarm.phoneID)
+        }
+        notifier.onMissedAlarm = { [weak self] in self?.alarms.again($0) }
         cable.pairedPhoneCharges = { [weak self] in self?.battery.values.contains { $0.charging } ?? false }
         cable.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         server.start()
@@ -254,9 +261,13 @@ final class LinkModel: ObservableObject {
         case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
         case "files-ask": macFiles.phoneAsks(phone)
         case "note":
-            guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
+            guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }),
+                  !alarms.isKnownMissed(note) else { return }
             notifier.show(note, from: phone, severalPhones: phones.count > 1)
-        case "app-icon": if let package = m.header["pkg"] as? String { notifier.apps.iconCame(package, m.payload) }
+        case "app-icon":
+            guard let package = m.header["pkg"] as? String else { return }
+            notifier.apps.iconCame(package, m.payload)
+            alarms.iconCame(package, m.payload)
         case "apps": appsChanged(PhoneApp.list(m), on: phone)
         case "cal-state", "cal-changed", "cal-answer": calendars.heard(m, from: phone)
         case "note-gone":
@@ -273,8 +284,7 @@ final class LinkModel: ObservableObject {
 
     private func askForNotifications() {
         guard !phones.isEmpty else { return }
-        if showNotifications || alarms.isOn { notifier.requestAccess() }
-        if alarms.isOn { notifier.apps.prepareAlarm() } // now, not when the first one rings
+        if showNotifications { notifier.requestAccess() }
     }
 
     /// The person may have changed it in System Settings.

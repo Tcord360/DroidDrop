@@ -87,6 +87,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             allowed && alarms) {
             if (allowed) { alarms = it; prefs.sendAlarms = it; Alarms.tellAll(context) } else { prefs.sendAlarms = true; explain = true }
         }
+        if (AlarmPresser.isNeeded && allowed && alarms) AlarmButtonsOption()
         StorageOption(prefs)
         CalendarOption(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
@@ -113,6 +114,35 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         confirmButton = {
             TextButton(onClick = { explain = false; notes = true; prefs.sendNotifications = true; openListenerSettings(context) }) { Text("Open settings") }
         },
+        dismissButton = {
+            TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }) { Text("App info") }
+        },
+    )
+}
+
+/** Samsung's clock only stops for its own buttons. */
+@Composable
+private fun AlarmButtonsOption() {
+    val context = LocalContext.current
+    val on = AlarmPresser.isOn(context)
+    var explain by remember { mutableStateOf(false) }
+    fun open() = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    SwitchItem(R.drawable.sym_touch_app, "Stop alarms from your Mac",
+        if (on) "Your Mac can press Dismiss and Snooze in Samsung's Clock" else "Samsung's Clock needs this before your Mac can stop an alarm",
+        on) { if (it) explain = true else open() }
+    if (explain) AlertDialog(
+        onDismissRequest = { explain = false },
+        title = { Text("Stop alarms from your Mac") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("In Accessibility, open Installed apps, choose \"DroidDrop: stop alarms from your Mac\" and turn it on.")
+                Text("DroidDrop then presses the Clock's own buttons when you choose one on your Mac. It only looks at the Clock, and only at that moment.")
+                Text("If Android says it's a restricted setting: open App info, tap ⋮ at the top, choose Allow restricted settings, and try again.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { explain = false; open() }) { Text("Open Accessibility") } },
         dismissButton = {
             TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
