@@ -1,6 +1,19 @@
 import AppKit
 import SwiftUI
 
+/// How the time of an alarm is written here.
+enum AlarmTime: String, CaseIterable {
+    case system, twelve, twentyFour
+
+    func text(_ time: Date) -> String {
+        if self == .system { return time.formatted(date: .omitted, time: .shortened) }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX") // otherwise the Mac's own choice wins from the format
+        f.dateFormat = self == .twelve ? "h:mm a" : "HH:mm"
+        return f.string(from: time)
+    }
+}
+
 /// An alarm that rings on the phone right now.
 struct RingingAlarm: Identifiable, Equatable {
     let id: String      // the phone's name for it
@@ -38,11 +51,11 @@ struct RingingAlarm: Identifiable, Equatable {
     /// Samsung's clock rings for a timer in the same way, and calls it that.
     var isTimer: Bool { title.localizedCaseInsensitiveContains("timer") }
 
-    var text: String {
+    func text(_ clock: AlarmTime) -> String {
         if let asked { return asked }
         return needsAccess ? "Stop it on \(phoneName). To do that from here next time, tap the question DroidDrop shows there."
               : stuck ? "The phone's clock didn't react. Stop it on \(phoneName)."
-              : "\(time.formatted(date: .omitted, time: .shortened)) · Ringing on \(phoneName)"
+              : "\(clock.text(time)) · Ringing on \(phoneName)"
     }
 }
 
@@ -65,6 +78,7 @@ final class PhoneAlarms: ObservableObject {
     @Published var stay: Int { didSet { if !isPreview { AppDefaults.store.set(stay, forKey: "phoneAlarmStay") } } }
     static let stays = [5, 10, 15, 20, 30, 45, 60, 120, 300, 0]
     @Published var glass: GlassKind { didSet { if !isPreview { AppDefaults.store.set(glass.rawValue, forKey: "phoneAlarmGlass") } } }
+    @Published var clock: AlarmTime { didSet { if !isPreview { AppDefaults.store.set(clock.rawValue, forKey: "phoneAlarmTime") } } }
     /// What the phone said about its clock when that last didn't react.
     @Published private(set) var trouble: String?
 
@@ -94,6 +108,7 @@ final class PhoneAlarms: ObservableObject {
         stay = Self.stays.contains(staying) ? staying : 30
         isOn = AppDefaults.store.bool(forKey: "phoneAlarms")
         glass = AppDefaults.store.string(forKey: "phoneAlarmGlass").flatMap(GlassKind.init) ?? .regular
+        clock = AppDefaults.store.string(forKey: "phoneAlarmTime").flatMap(AlarmTime.init) ?? .system
         let saved = AppDefaults.store.integer(forKey: "phoneAlarmSnooze")
         minutes = Self.choices.contains(saved) ? saved : 0
         if !preview { trouble = AppDefaults.store.string(forKey: "phoneAlarmTrouble") }
@@ -207,7 +222,7 @@ struct AlarmRow: View {
     let alarm: RingingAlarm
 
     var body: some View {
-        CardRow(symbol: "alarm.fill", tint: .orange, title: alarm.title, subtitle: alarm.text) {
+        CardRow(symbol: "alarm.fill", tint: .orange, title: alarm.title, subtitle: alarm.text(alarms.clock)) {
             HStack(spacing: 6) {
                 Button("Snooze") { alarms.snooze(alarm.id, on: alarm.phoneID) }
                 Button("Dismiss") { alarms.dismiss(alarm.id, on: alarm.phoneID) }
@@ -251,6 +266,12 @@ struct AlarmSettings: View {
                     Text(stay).monospacedDigit().frame(width: 88, alignment: .trailing)
                 }
             } label: { Text("Stays on screen for") }
+            .disabled(!alarms.isOn)
+            Picker("Time", selection: $alarms.clock) {
+                Text("Like this Mac").tag(AlarmTime.system)
+                Text("12-hour (AM/PM)").tag(AlarmTime.twelve)
+                Text("24-hour").tag(AlarmTime.twentyFour)
+            }
             .disabled(!alarms.isOn)
             if LiquidGlass.isAvailable {
                 Picker("Glass", selection: $alarms.glass) {

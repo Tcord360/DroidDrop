@@ -3,7 +3,7 @@
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
-// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "clock system|twelve|twentyFour", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
@@ -70,7 +70,7 @@ MainActor.assumeIsolated {
     let calendars = MadeUpCalendars("m", [CalInfo(id: "home", name: "Home", account: "iCloud")])
     let link = LinkModel(preview: false, macName: "Test Mac", folder: folder, macCalendars: calendars)
     let missed = link.alarms.missed
-    link.alarms.missed = { print("MISSED", PhoneNote(missed: $0, icon: Data()).title, $0.title); missed?($0) }
+    link.alarms.missed = { let n = PhoneNote(missed: $0, icon: Data(), clock: link.alarms.clock); print("MISSED", n.title, $0.title, "|", n.text); missed?($0) }
     let menu = PhoneMenu(link: link, preview: false)
     link.macControl.post = { e in
         let t = e.type
@@ -131,6 +131,7 @@ MainActor.assumeIsolated {
         case "signals": print("SIGNALS follows=\(NativeBanners.isAllowed) vibrates=\(link.alarms.signals.canVibrate)")
         case "sound": link.alarms.signals.repeats = parts[1] == "again"; link.alarms.signals.sound = parts[1] == "none" ? "" : "Tink"
         case "glass": link.alarms.glass = GlassKind(rawValue: parts[1])!
+        case "clock": link.alarms.clock = AlarmTime(rawValue: parts[1])!; print("CLOCK", link.alarms.shown.first?.text(link.alarms.clock) ?? "-")
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!
         case "alarm":
