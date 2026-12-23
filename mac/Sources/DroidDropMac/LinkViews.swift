@@ -178,6 +178,7 @@ struct LinkSettings: View {
         }
         AlarmSettings(alarms: link.alarms)
         CableSettings(cable: link.cable)
+        AlarmSignalSettings(signals: link.alarms.signals)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")
