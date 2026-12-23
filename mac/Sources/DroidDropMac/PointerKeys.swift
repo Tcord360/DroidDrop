@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The keys that give the pointer back to the Mac while the phone or DeX has it. ⌘⎋ unless someone chooses others.
-/// ⌃⌥ together always works too, so nobody gets stuck.
+/// ⌃⌘ or ⌃⌥ together always works too, so nobody gets stuck.
 struct PointerKeys: Codable, Equatable {
     var code: UInt16
     var flags: UInt
@@ -43,12 +43,36 @@ struct PointerKeys: Codable, Equatable {
     static func match(_ e: NSEvent) -> Bool {
         let flags = e.modifierFlags.intersection(modifiers)
         switch e.type {
-        case .flagsChanged: return flags == [.control, .option]
+        case .flagsChanged: return isEnough(flags)
         case .keyDown:
             let keys = current
             return e.keyCode == keys.code && flags.rawValue == keys.flags
         default: return false
         }
+    }
+
+    /// Whether these are enough without another key.
+    static func isEnough(_ flags: NSEvent.ModifierFlags) -> Bool {
+        let flags = flags.intersection(modifiers)
+        return flags == [.control, .command] || flags == [.control, .option]
+    }
+
+    /// Whether the keys are down right now, on the keyboard itself.
+    private static var areDown: Bool {
+        let now = CGEventSource.flagsState(.combinedSessionState)
+        let flags = NSEvent.ModifierFlags(rawValue: UInt(now.rawValue)).intersection(modifiers)
+        let keys = current
+        return isEnough(flags) || flags.rawValue == keys.flags && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keys.code))
+    }
+
+    /// Looks at the keyboard until the timer is stopped. macOS keeps some keys for itself, like ⌘⎋ for its Game Overlay in
+    /// a full screen, and then no event reaches the window.
+    @MainActor static func watch(_ found: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: 0.03, repeats: true) { _ in
+            MainActor.assumeIsolated { if areDown { found() } }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 }
 
@@ -65,7 +89,7 @@ struct PointerKeysSettings: View {
                 }
             } label: {
                 Text("Get the Mac's pointer back")
-                Text("While your trackpad and keyboard are the phone's or DeX's. Click to choose other keys. ⌃⌥ together always works too.")
+                Text("While your trackpad and keyboard are the phone's or DeX's. Click to choose other keys. ⌃⌘ together always works too.")
             }
         }
         .onDisappear(perform: stop)
