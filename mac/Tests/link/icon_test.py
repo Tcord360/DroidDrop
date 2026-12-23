@@ -170,6 +170,23 @@ def notifications():
     else: fail("closing one here doesn't reach the phone")
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
+    # An alarm makes room for macOS's own notifications, when macOS lets us see where those are.
+    tell("signals"); time.sleep(0.3)
+    print([l for l in output().splitlines() if l.startswith("SIGNALS")][-1])
+    if "follows=true" in output():
+        tell("alarms on"); tell("stay 0"); mouse(WIDTH / 2, 500, click=False)
+        w.send({"t": "alarm", "id": "room", "title": "Make room", "pkg": PKG, "app": "Test Mail", "time": time.time() * 1000}); time.sleep(2)
+        words("3-room-before"); top = places["Make room"][1]
+        note(20, "Coming through")
+        def both(): words("3-room"); return "Coming through" in places and "Make room" in places
+        wait("both on screen", both, 40)
+        time.sleep(0.6); words("3-room-moved")
+        if "Coming through" in places and places["Make room"][1] < places["Coming through"][1] + 30: fail(f"on top of each other: {places}")
+        wait("the alarm to move back", lambda: "Coming through" not in words("3-room-after") and abs(places["Make room"][1] - top) < 4, 30)
+        w.send({"t": "alarm-gone", "id": "room"}); time.sleep(1); tell("alarms off")
+        print("ok  an alarm makes room for macOS's own notifications")
+    else: print("--  macOS doesn't let this test see where notifications are")
+
     # An alarm of that app that nobody answers.
     tell("alarms on"); tell("stay 0")
     w.send({"t": "alarm", "id": "missed", "title": "Wake up early", "pkg": PKG, "app": "Test Mail", "time": time.time() * 1000}); time.sleep(2)
@@ -228,6 +245,16 @@ try:
     tell("glass regular")
     w.send({"t": "alarm-gone", "id": "ring1"}); gone("ring1", "Wake up")
     print("ok  an alarm shows with the clock's icon, and goes away when it stops on the phone")
+    # A Mac without speakers can't play it.
+    if subprocess.run(["afplay", "/System/Library/Sounds/Tink.aiff"], capture_output=True).returncode == 0:
+        def playing(): return subprocess.run(["pgrep", "-f", "afplay /System/Library/Sounds/Tink"], capture_output=True).returncode == 0
+        tell("sound again"); ring("ring9", "Loud")
+        wait("the sound, again and again", playing, 5); time.sleep(2); wait("the sound to repeat", playing, 5)
+        w.send({"t": "alarm-gone", "id": "ring9"}); time.sleep(2)
+        if any(playing() or time.sleep(0.2) for _ in range(10)): fail("it still sounds after the alarm stopped")
+        print("ok  the alarm's sound repeats, and stops with it")
+    else: print("--  this Mac can't play sound")
+    tell("sound none")
     choose("ring2", "Swimming", "Dismiss", "alarm-dismiss")
     choose("ring3", "Groceries", "Snooze", "alarm-snooze")
     print("ok  one click on Dismiss or Snooze goes to the phone")

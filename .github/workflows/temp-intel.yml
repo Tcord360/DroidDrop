@@ -30,3 +30,4 @@ jobs:
               i = Image.open(f).convert("RGB"); i.thumbnail((1000, 1500)); o = io.BytesIO(); i.save(o, "JPEG", quality=60)
               print("BEGIN", os.path.basename(f)[:-4]); print(base64.encodebytes(o.getvalue()).decode().strip()); print("END")
           P
+# 2

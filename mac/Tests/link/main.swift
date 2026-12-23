@@ -3,7 +3,8 @@
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
-// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -58,6 +59,7 @@ app.setActivationPolicy(.accessory)
 
 MainActor.assumeIsolated {
     let busy = Busy()
+    var painted: NSWindow?
     let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     AppDefaults.store = UserDefaults(suiteName: "dropdroid.linktest")!
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
@@ -124,6 +126,8 @@ MainActor.assumeIsolated {
         case "apps-state":
             print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
         case "alarms": link.alarms.isOn = parts[1] == "on"
+        case "signals": print("SIGNALS follows=\(NativeBanners.isAllowed) vibrates=\(link.alarms.signals.canVibrate)")
+        case "sound": link.alarms.signals.repeats = parts[1] == "again"; link.alarms.signals.sound = parts[1] == "none" ? "" : "Tink"
         case "glass": link.alarms.glass = GlassKind(rawValue: parts[1])!
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!
@@ -173,6 +177,21 @@ MainActor.assumeIsolated {
         case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
         case "screen-close": link.phoneScreen.stop()
         case "busy": busy.show(parts[1] == "on")
+        case "displays": // where they are, and what their pixels are
+            print("DISPLAYS", ExtraDisplay.active().map { id in
+                let b = CGDisplayBounds(id), m = CGDisplayCopyDisplayMode(id)
+                return "\(Int(b.minX)),\(Int(b.minY)),\(Int(b.width))x\(Int(b.height))@\(m?.pixelWidth ?? 0)x\(m?.pixelHeight ?? 0)"
+            }.joined(separator: " "))
+        case "paint": // a window that fills the display with this width in points
+            guard let screen = NSScreen.screens.first(where: { Int($0.frame.width) == Int(parts[1]) }) else { return print("PAINTED no") }
+            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = .screenSaver
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = .red
+            w.orderFrontRegardless()
+            painted?.orderOut(nil)
+            painted = w
+            print("PAINTED yes")
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "files": print("FILES", link.macFiles.state); if parts.count > 1 { link.macFiles.decide(parts[1] == "on") }
         case "versions": print("VERSIONS", (NSFileVersion.otherVersionsOfItem(at: URL(fileURLWithPath: parts[1])) ?? []).map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "-" })

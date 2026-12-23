@@ -61,7 +61,12 @@ jobs:
           mac/Tests/link/update_test.sh "$RUNNER_TEMP/before/mac/PhotoSync.app"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "screens-link-${{ matrix.os }}", path: screens, if-no-files-found: ignore }
+        with:
+          name: "screens-link-${{ matrix.os }}"
+          path: |
+            screens
+            ${{ runner.temp }}/link/*.h264
+          if-no-files-found: ignore
 
   icons:
     name: Notifications with their own icon

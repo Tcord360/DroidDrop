@@ -175,19 +175,20 @@ struct LinkSettings: View {
                 Text("macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's icon.")
             }
             .disabled(!link.showNotifications)
-            ForEach(link.phones.filter { link.apps[$0.id] != nil }) { phone in
-                LabeledContent {
-                    Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
-                        .disabled(!link.online.contains(phone.id))
-                        .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
-                            NoteAppsView(link: link, phone: $0)
-                        }
-                } label: {
-                    Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
-                    Text(PhoneApp.summary(link.apps[phone.id] ?? []))
-                }
-            }
+            // One list: SwiftUI mixes up two in one section that have the same phones.
             ForEach(link.phones) { phone in
+                if link.apps[phone.id] != nil {
+                    LabeledContent {
+                        Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
+                            .disabled(!link.online.contains(phone.id))
+                            .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
+                                NoteAppsView(link: link, phone: $0)
+                            }
+                    } label: {
+                        Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
+                        Text(PhoneApp.summary(link.apps[phone.id] ?? []))
+                    }
+                }
                 LabeledContent {
                     Button("Stop Asking…") { allowingScreen = phone }
                         .sheet(item: Binding(get: { allowingScreen?.id == phone.id ? allowingScreen : nil }, set: { allowingScreen = $0 })) {
@@ -206,6 +207,7 @@ struct LinkSettings: View {
         }
         AlarmSettings(alarms: link.alarms)
         CableSettings(cable: link.cable)
+        AlarmSignalSettings(signals: link.alarms.signals)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")
