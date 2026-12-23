@@ -237,6 +237,91 @@ def message_from(number):
 def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
 
 
+def alarms():
+    """Alarms that ring: Android's own clock app, and a stand-in for Samsung's."""
+    def rings(title, seconds=30): return wait(f"the alarm {title}", lambda: said("alarm", title=title), seconds)[-1]["id"]
+    def stops(id): wait("the alarm to stop", lambda: said("alarm-gone", id=id))
+    def pending(): return 'name="at"' in adb(f"run-as {PKG} cat shared_prefs/alarm.xml")  # what this app snoozed itself
+
+    # Samsung's.
+    clock = "com.sec.android.app.clockpackage"
+    subprocess.run(["adb", "install", "-r", sys.argv[4]], check=True, capture_output=True)
+    adb(f"pm grant {clock} android.permission.POST_NOTIFICATIONS")
+    def ring(title, extra=""): adb(f"am start-foreground-service -n {clock}/clock.AlarmService --es title {title} {extra}"); return rings(title)
+    id = ring("Dismissed")
+    if said("note", title="Dismissed"): fail("an alarm also came as a notification")
+    tell(t="alarm-dismiss", id=id); stops(id)
+    if said("alarm", title="Snoozed"): fail("snoozed, not dismissed")
+    for i in range(8):  # it once went wrong in one of two runs
+        id = ring(f"Later{i}")
+        tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+        wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
+        time.sleep(5)
+        if pending(): fail("the clock snoozed, so this app shouldn't")
+    id = ring("Onphone"); adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    print("ok  Samsung's clock: dismiss, snooze, and stopping it on the phone")
+
+    id = ring("Slow", "--ei late 9000")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    wait("this app to snooze for now", pending)
+    wait("this app to leave it to the clock", lambda: not pending())
+    print(adb("logcat -d -v time -s Link:V | grep -i -E 'alarm|snooze'"))
+    print("ok  doesn't ring twice when the clock snoozes late")
+
+    id = ring("Deaf", "--ez deaf true")
+    tell(t="alarm-dismiss", id=id)
+    wait("word that it still rings", lambda: said("alarm-stuck", id=id))
+    n = len(said("alarm", id=id)); post("/drop")
+    wait("the alarm again after reconnecting", lambda: mac()["online"] and len(said("alarm", id=id)) > n, 60)
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    id = ring("Nosnooze", "--ez nosnooze true")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    wait("this app to snooze instead", pending)
+    print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
+    adb("cmd statusbar expand-notifications"); time.sleep(2)
+    for _ in range(3):  # a silent notification starts out folded, on Android 16 in a group that's folded too
+        if find("Dismiss", exact=True) is not None: break
+        bottom = int(re.findall(r"\d+", find("Snoozed until").get("bounds"))[3])
+        arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its text or above it
+        tap_node(max(arrows, key=top)); time.sleep(1.5)
+    shot("20-snoozed")
+    tap("Dismiss", exact=True)
+    wait("that to be off again", lambda: not pending())
+    adb("cmd statusbar collapse")
+
+    # A time of its own: this app rings, also when it isn't running and the phone is locked.
+    id = ring("Chosen")
+    tell(t="alarm-snooze", id=id, minutes=1); stops(id)
+    wait("its own alarm", pending)
+    adb("input keyevent SLEEP"); adb(f"am kill {PKG}")
+    own = wait("it to ring here", lambda: [m for m in said("alarm", title="Chosen") if m["id"] != id], 100)[-1]["id"]
+    time.sleep(3); shot("21-own-alarm")
+    tell(t="alarm-dismiss", id=own); stops(own)
+    if pending() or "SnoozeAlarmService" in adb(f"dumpsys activity services {PKG}/.link.SnoozeAlarmService | grep ServiceRecord"): fail("it should be over")
+    adb("input keyevent WAKEUP"); adb("wm dismiss-keyguard")
+    print("ok  snoozes for a chosen time, and rings by itself")
+    adb(f"pm uninstall {clock}")
+
+    # The clock app that's on the emulator, for real.
+    if "deskclock" not in adb("pm list packages"): return print("--  no clock app on this emulator")
+    def set_alarm(title):
+        """Two minutes from now, so it can't be in the past already."""
+        hour, minute = map(int, adb("date -d @$(($(date +%s) + 90)) +%H:%M").strip().split(":"))
+        adb(f"am start -a android.intent.action.SET_ALARM --ei android.intent.extra.alarm.HOUR {hour} --ei android.intent.extra.alarm.MINUTES {minute} "
+            f"--es android.intent.extra.alarm.MESSAGE {title} --ez android.intent.extra.alarm.SKIP_UI true")
+        time.sleep(3); adb("input keyevent HOME")
+    set_alarm("Realsnooze")
+    id = rings("Realsnooze", 150)
+    shot("22-real-alarm")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    time.sleep(6)
+    if pending(): fail("the clock's own snooze wasn't recognised")
+    set_alarm("Realstop")
+    id = rings("Realstop", 150)
+    tell(t="alarm-dismiss", id=id); stops(id)
+    print("ok  the phone's real clock app")
+
+
 def ringing():
     def alarm_volume(): return adb("cmd media_session volume --stream 4 --get")
     adb("cmd media_session volume --stream 4 --set 2")
@@ -726,7 +811,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

@@ -239,6 +239,7 @@ class LinkService : Service() {
                 sendStatus()
                 sendStorage()
                 askAboutMac()
+                Alarms.tellAll(this)
                 wakeFileSender()
                 MacEdits.send(this)
                 try {
@@ -308,6 +309,9 @@ class LinkService : Service() {
             "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
             "note-open" -> main.post { PhoneNotifications.open(applicationContext, m.header.optString("key"), m.header.optString("pkg")) }
+            "alarm-dismiss", "alarm-snooze" -> main.post {
+                Alarms.act(applicationContext, m.header.optString("id"), m.type == "alarm-snooze", m.header.optInt("minutes").coerceIn(0, 60))
+            }
             "apps-ask" -> sendApps()
             "icon-ask" -> {
                 val pkg = m.header.optString("pkg")
@@ -506,7 +510,9 @@ class LinkService : Service() {
 /** Picks the connection up again after a restart or an app update. */
 class LinkBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            SnoozeAlarm.restore(context)
             LinkService.startIfOn(context)
+        }
     }
 }
