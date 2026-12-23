@@ -45,7 +45,7 @@ final class AlarmPanel {
     private func open() {
         guard panel == nil else { return }
         stack.onTimeUp = { [weak self] in self?.hide($0) }
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 10), styleMask: [.borderless, .nonactivatingPanel],
+        let p = GlassPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 10), styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -173,12 +173,12 @@ struct AlarmCard: View {
             HStack(spacing: 10) {
                 Group {
                     if let icon { Image(nsImage: icon).resizable().clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)) }
-                    else { Image(systemName: "alarm").font(.system(size: 24)).foregroundStyle(.secondary) }
+                    else { Image(systemName: "alarm").font(.system(size: 24)).opacity(0.85) }
                 }
                 .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(alarm.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    Text(alarm.text).font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.8)) // .secondary is hard to read on some wallpapers
+                    Text(alarm.text).font(.system(size: 12)).opacity(0.85) // .secondary is hard to read on some wallpapers
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -190,9 +190,7 @@ struct AlarmCard: View {
             .disabled(alarm.asked != nil)
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-        .shadow(color: .black.opacity(0.22), radius: 9, y: 3)
+        .clearGlassCard(radius: 20)
         .overlay(alignment: .topLeading) {
             if hovering {
                 Button(action: close) {
@@ -214,7 +212,7 @@ struct AlarmCard: View {
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 28)
-                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Color.primary.opacity(LiquidGlass.isAvailable ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
