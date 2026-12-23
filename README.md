@@ -83,7 +83,21 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **What plays on your Mac, on the phone.** A video in the browser, Spotify, Music: whatever the Mac shows as Now Playing also shows on the phone as something that plays, with its picture. Android's own player, widget apps and headset buttons control it. The sound stays on the Mac, and music on the phone just keeps playing. Turn it off with **What plays on your Mac** in the phone's Mac tab.
 - **What plays on the phone, on the Mac.** See and control it in the Mac menu, and in macOS's own Now Playing with the media keys while nothing plays on the Mac itself. The phone needs access to notifications for this, because that's how Android lets one app control another's media.
 - **What plays in the menu bar** (turn it off in Settings › Phone). While the phone plays something, it shows there too. From macOS 27.3 on it's a real Live Activity; where macOS doesn't have or allow those, it's an ordinary menu bar item with the same buttons.
+- **One calendar.** Turn on **Merge the Mac's and the phone's calendars** in Settings › Calendar on the Mac, and **Calendars on your Mac** on the phone. Events from Apple's calendars then also show on the phone, and Google's on the Mac, without signing in to Google. You choose which calendars take part and where copies go, and see what will happen before anything does. See [Merging calendars](#merging-calendars) for the rules.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
+
+## Merging calendars
+
+- **Nothing is deleted for you.** An event you delete on one side stays on the other and doesn't come back. That's also so for one day of a repeating event, and for its last days. Only duplicates can be deleted, one at a time, after you choose in **Review**.
+- **Changes follow**, both ways. If the title, place, notes or time changed on both sides, you pick which one is right.
+- **Nobody gets mail because of it.** Events with other people in them are copied without those people, and the original is never written to. If you change the copy, only the copy changes.
+- **Duplicates wait.** The same event twice in one place, or two that are almost the same (*Dentist* and *Dentist appointment* at the same time), are shown for you to decide.
+- **The same Google account on the Mac too?** Then its events are there already and aren't copied. Copies from the Mac go to a new calendar that's only on the phone, or you'd see each of them twice on the Mac.
+- On the Mac, copies go to a new calendar called *From Phone*, unless you choose another. If you want to stop, you can remove that calendar in one go.
+- It looks from a year back to two years ahead. New copies get the alerts of the original; later changes to alerts don't follow. A repeating event that's more often than daily, or has loose extra dates, isn't copied.
+- After the first time, more than 40 new events or changes at once wait until you've looked at them.
+
+`CalendarPlan.swift` has the rules, `CalendarMerger.swift` carries them out, and `MacCalendars.swift` and `PhoneCalendars.kt` read and write. The tests only use made-up calendars.
 
 ## Receiving while the Mac sleeps
 
@@ -167,6 +181,11 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `media-ask` | both | `on`: whether this side wants to hear what plays on the other. Nothing about media is sent before this |
 | `media` | both | `on`, and unless that's false `title`, `artist`, `album`, `app`, `pkg`, `playing`, `pos` and `dur` in ms (no `dur` when it's unknown), `rate`, `can` (a list of what `media-do` can do) and `art`, a name for the picture. The first time a picture is named, its JPEG follows |
 | `media-do` | both | `do`: `play`, `pause`, `next`, `previous` or `seek` with `pos` |
+| `cal-ask` | Mac | shows the question about the phone's calendars |
+| `cal-state` | phone | `on`: whether the Mac may merge the calendars |
+| `cal-changed` | phone | something changed in them |
+| `cal-list`, `cal-read`, `cal-add`, `cal-change`, `cal-remove`, `cal-new` | Mac | `id`, and what it's about: a time window as `from` and `to` (ms), `ids`, an `event` (`CalEvent` in `CalendarPlan.swift`), the `cal` it goes to, the `fields` to change, times to leave out as `without`, the `name` of a new calendar |
+| `cal-answer` | phone | the `id` of the question; the answer follows as JSON (for `cal-read` one event per line, in pieces while `more` is true), or `error` |
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.

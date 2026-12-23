@@ -18,6 +18,7 @@ import com.photosync.android.Prefs
 import com.photosync.android.R
 import com.photosync.android.UnauthorizedException
 import com.photosync.android.cable.Cable
+import com.photosync.android.calendar.CalendarLink
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.PairedMac
 import com.photosync.android.clip.RefusedException
@@ -87,6 +88,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             if (allowed) { alarms = it; prefs.sendAlarms = it; Alarms.tellAll(context) } else { prefs.sendAlarms = true; explain = true }
         }
         StorageOption(prefs)
+        CalendarOption(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
             info != null && info.files == null -> "Update DroidDrop on your Mac to open them here"
             state.connected -> "Open, change and download them. They're in Android's Files app too."
@@ -135,6 +137,21 @@ private fun StorageOption(prefs: LinkPrefs) {
             if (Build.VERSION.SDK_INT >= 30) context.startActivity(PhoneStorage.settings(context)) else ask.launch(PhoneStorage.OLD_PERMISSIONS)
         }
     }
+}
+
+@Composable
+private fun CalendarOption(prefs: LinkPrefs) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(prefs.shareCalendars) }
+    var allowed by remember { mutableStateOf(CalendarLink.isAllowed(context)) }
+    fun turn(value: Boolean) { on = value; prefs.shareCalendars = value; LinkService.calendarsChanged() }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = CalendarLink.isAllowed(context)
+        if (allowed) turn(true) else CalendarLink.openSettingsIfRefused(context)
+    }
+    SwitchItem(R.drawable.sym_calendar_month, "Calendars on your Mac",
+        if (allowed && on) "Choose what to merge in DroidDrop's settings on your Mac, under Calendar" else "Merge this phone's calendars with the ones on your Mac",
+        allowed && on) { if (allowed || !it) turn(it) else ask.launch(CalendarLink.PERMISSIONS) }
 }
 
 private fun openListenerSettings(context: Context) {

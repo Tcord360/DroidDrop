@@ -4,6 +4,7 @@
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "alarms on|off", "snooze-for <minutes>", "alarm dismiss|snooze" (the first that rings), "alarms-state",
+// "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
 
@@ -63,7 +64,8 @@ MainActor.assumeIsolated {
     // Muted with a version from before the phone kept the choice.
     AppDefaults.store.set(try! JSONEncoder().encode([MutedApp(id: "org.muted", name: "Muted")]), forKey: "mutedPhoneApps")
     AppDefaults.store.set(false, forKey: "phoneAlarms") // it would have macOS ask something right away
-    let link = LinkModel(preview: false, macName: "Test Mac", folder: folder)
+    let calendars = MadeUpCalendars("m", [CalInfo(id: "home", name: "Home", account: "iCloud")])
+    let link = LinkModel(preview: false, macName: "Test Mac", folder: folder, macCalendars: calendars)
     let menu = PhoneMenu(link: link, preview: false)
     link.macControl.post = { e in
         let t = e.type
@@ -183,6 +185,16 @@ MainActor.assumeIsolated {
             link.cable.use(test: StreamCarrier(c))
         case "cable-state": print("CABLE", link.cable.serials)
         case "cable-usb": print("USB", AndroidUSB.phones())
+        case "calendar":
+            let words = parts[1].split(separator: " ", maxSplits: 2).map(String.init)
+            switch words[0] {
+            case "put": calendars.put(words[2], CalTime.day(of: Date()) + Int64(words[1])! * 3_600_000)
+            case "on": link.calendars.isOn = true
+            case "merge": link.calendars.merge()
+            case "check": link.calendars.check()
+            default: print("CALENDAR", "\(link.calendars.state)".prefix(while: { $0 != "(" }), calendars.titles.joined(separator: ","), link.calendars.plan.reviews.count,
+                           calendars.list.map(\.name).joined(separator: ","))
+            }
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",
