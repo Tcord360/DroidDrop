@@ -20,6 +20,7 @@ def adb(command): return subprocess.run(["adb", "shell", command], capture_outpu
 class Mac:
     """What DexScreen.swift does."""
     def __init__(self, more=""):
+        self.lock = threading.Lock()
         self.said, self.config, self.video, self.pictures, self.over = [], b"", b"", 0, False
         if more == " wifi":
             self.s = socket.create_connection(("127.0.0.1", 8771))
@@ -30,6 +31,13 @@ class Mac:
             self.ask("exec:CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) exec app_process / "
                      f"com.photosync.android.dex.DexServer {W}x{H}/160{more} 2>/data/local/tmp/dex.log")
         threading.Thread(target=self.listen, daemon=True).start()
+        threading.Thread(target=self.stay, daemon=True).start()
+
+    def stay(self):
+        """Without it, the phone thinks the Mac is gone."""
+        try:
+            while not self.over: self.tell(t="here"); time.sleep(10)
+        except OSError: pass
 
     def ask(self, service):
         self.s.sendall(b"%04x" % len(service) + service.encode())
@@ -58,7 +66,7 @@ class Mac:
 
     def tell(self, **m):
         j = json.dumps(m).encode()
-        self.s.sendall(struct.pack(">II", 4 + len(j), len(j)) + j)
+        with self.lock: self.s.sendall(struct.pack(">II", 4 + len(j), len(j)) + j)
 
     def mouse(self, b=0, x=0, y=0, w=0): self.tell(t="mouse", b=b, x=x, y=y, w=w, h=0)
 
@@ -196,10 +204,12 @@ for way in ("", " overlay", " wifi"):
     print("    ", dex)
     if way == " overlay" and dex["way"] != "overlay": fail("the other way wasn't used")
     display = dex["display"]
-    adb(f"am start --display {display} -a android.settings.SETTINGS")
+    def settings_app(): adb(f"am start --display {display} -a android.settings.SETTINGS")
+    settings_app()
     # Only now, because there's nothing to film while a display is empty. An emulator's home screen doesn't always come up there.
     wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
-    wait("Settings on it", lambda: find(display, "Connected devices"), 60)
+    # Android's desktop can come up after it and close it.
+    wait("Settings on it", lambda: find(display, "Connected devices") or settings_app(), 90)
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
 
