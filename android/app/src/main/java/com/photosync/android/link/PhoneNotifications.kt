@@ -16,6 +16,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.photosync.android.media.MediaLink
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -44,6 +45,9 @@ class PhoneNotifications : NotificationListenerService() {
 
         /** Closed on the Mac: close it here too. */
         fun dismiss(key: String) { running?.let { l -> runCatching { l.cancelNotification(key) } } }
+
+        /** All notifications that show now, or none when we may not know. */
+        fun active(): List<StatusBarNotification> = running?.let { l -> runCatching { l.activeNotifications.toList() }.getOrNull() }.orEmpty()
 
         fun reply(key: String, text: String) { running?.answer(key, text) }
 
@@ -77,11 +81,16 @@ class PhoneNotifications : NotificationListenerService() {
     /** Answers sent from the Mac, per notification. */
     private val answers = HashMap<String, String>()
 
-    override fun onListenerConnected() { running = this }
-    override fun onListenerDisconnected() { if (running === this) running = null }
-    override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
+    override fun onListenerConnected() {
+        running = this
+        runCatching { activeNotifications.forEach { Alarms.posted(this, it) } } // one may be ringing already
+        MediaLink.changed(this)
+    }
+    override fun onListenerDisconnected() { if (running === this) { running = null; Alarms.lost() } }
+    override fun onDestroy() { if (running === this) { running = null; Alarms.lost() }; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, ranking: RankingMap) {
+        if (Alarms.posted(this, sbn)) return
         val prefs = LinkPrefs(this)
         if (!prefs.sendNotifications || !LinkService.isConnected) return
         val n = sbn.notification
@@ -114,6 +123,7 @@ class PhoneNotifications : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        Alarms.removed(sbn.key)
         if (shown.remove(sbn.key) != null) LinkService.send(JSONObject().put("t", "note-gone").put("key", sbn.key))
     }
 

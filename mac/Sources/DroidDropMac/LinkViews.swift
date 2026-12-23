@@ -6,11 +6,16 @@ import UniformTypeIdentifiers
 struct LinkSection: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
+    @ObservedObject var alarms: PhoneAlarms
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel(text: "Connected phone")
             Card {
+                ForEach(alarms.shown) { alarm in
+                    AlarmRow(alarms: alarms, alarm: alarm)
+                    Divider().padding(.leading, 46)
+                }
                 if link.phones.isEmpty {
                     CardRow(symbol: "bell.badge", tint: .secondary, title: "Get your phone's notifications",
                             subtitle: "Tap Connect in DroidDrop on the phone")
@@ -19,6 +24,7 @@ struct LinkSection: View {
                 ForEach(Array(link.phones.enumerated()), id: \.element.id) { index, phone in
                     if index > 0 { Divider().padding(.leading, 46) }
                     row(phone)
+                    MediaRow(media: link.phoneMedia, phoneID: phone.id)
                     ForEach(link.activeTransfers(phone.id).prefix(3)) { transferRow($0) }
                 }
                 if link.notificationsDenied && link.showNotifications && !link.phones.isEmpty {
@@ -173,6 +179,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText(link.noteOpening.explanation)
         }
+        AlarmSettings(alarms: link.alarms)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")
@@ -181,6 +188,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText("Files go over your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
         }
+        MediaSettings(mac: link.macMedia, phone: link.phoneMedia, activity: link.phoneMedia.activity)
         FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
         Section("Connected phones") {

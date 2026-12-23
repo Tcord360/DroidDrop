@@ -34,6 +34,7 @@ import com.photosync.android.control.MacControl
 import com.photosync.android.control.MacScreen
 import com.photosync.android.control.PhoneControlService
 import com.photosync.android.control.PhoneScreen
+import com.photosync.android.media.MediaLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -239,6 +240,8 @@ class LinkService : Service() {
                 sendStatus()
                 sendStorage()
                 askAboutMac()
+                MediaLink.connected(this)
+                Alarms.tellAll(this)
                 wakeFileSender()
                 MacEdits.send(this)
                 try {
@@ -253,6 +256,7 @@ class LinkService : Service() {
                     receiver.reset()
                     PhoneControlService.lost()
                     MacControl.lost()
+                    MediaLink.lost()
                     main.post { ringer.stop() } // nobody could stop it from the Mac any more
                     if (!stopped) update { it.copy(connected = false) }
                 }
@@ -308,6 +312,9 @@ class LinkService : Service() {
             "note-dismiss" -> PhoneNotifications.dismiss(m.header.optString("key"))
             "note-reply" -> PhoneNotifications.reply(m.header.optString("key"), m.header.optString("text"))
             "note-open" -> main.post { PhoneNotifications.open(applicationContext, m.header.optString("key"), m.header.optString("pkg")) }
+            "alarm-dismiss", "alarm-snooze" -> main.post {
+                Alarms.act(applicationContext, m.header.optString("id"), m.type == "alarm-snooze", m.header.optInt("minutes").coerceIn(0, 60))
+            }
             "apps-ask" -> sendApps()
             "icon-ask" -> {
                 val pkg = m.header.optString("pkg")
@@ -329,6 +336,7 @@ class LinkService : Service() {
                     if (info.files == "on") MacEdits.send(this)
                 }
             }
+            "media", "media-ask", "media-do" -> MediaLink.handle(applicationContext, m)
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
@@ -506,7 +514,9 @@ class LinkService : Service() {
 /** Picks the connection up again after a restart or an app update. */
 class LinkBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            SnoozeAlarm.restore(context)
             LinkService.startIfOn(context)
+        }
     }
 }

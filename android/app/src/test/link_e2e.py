@@ -40,7 +40,7 @@ def wait(what, check, seconds=30):
 
 
 def nodes():
-    adb("uiautomator dump /sdcard/ui.xml")
+    adb("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")  # it leaves the old one when the screen keeps moving
     try: found = list(ET.fromstring(adb("cat /sdcard/ui.xml")).iter("node"))
     except ET.ParseError: return []
     if any("isn't responding" in (n.get("text") or "") for n in found):  # a slow emulator's launcher
@@ -227,6 +227,79 @@ def apps():
     print("ok  so does the phone")
 
 
+def media():
+    """What plays on the Mac is this phone's media, also for widget apps; and what plays here goes to the Mac."""
+    apk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
+    subprocess.run(["adb", "install", "-r", "-g", apk], check=True, capture_output=True)
+    adb("cmd notification allow_listener test.droiddrop.player/player.Listener")
+    adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
+    def player(action, extra=""): return adb(f"am start-foreground-service -n test.droiddrop.player/player.PlayerService -a {action} {extra}")
+    def logged(tag): return re.findall(rf"{tag}\s*: (.*)", adb(f"logcat -d -s {tag}:I"))
+    def widget(press="", extra=""):
+        n = len(logged("Widget"))
+        player("widget", (f"--es do {press} " if press else "") + extra)
+        return wait("the widget app", lambda: logged("Widget")[n:])[-1].strip()
+
+    if not wait("the phone to ask for the Mac's media", lambda: said("media-ask"))[-1]["on"]: fail("the phone doesn't want the Mac's media")
+    song = {"t": "media", "on": True, "title": "Mac video", "artist": "Channel", "app": "Safari", "pkg": "com.apple.Safari", "playing": True, "pos": 60_000,
+            "dur": 300_000, "rate": 1, "can": ["play", "pause", "next", "previous", "seek"], "art": "m1"}
+    import io
+    from PIL import Image
+    cover = io.BytesIO(); Image.new("RGB", (480, 270), (20, 160, 60)).save(cover, "JPEG")
+    post("/picture?" + urllib.parse.quote(json.dumps(song)), cover.getvalue())
+    wait("a widget app to see it", lambda: widget() == "sees Mac video/Channel/playing/480")
+    widget("pause"); wait("Pause to reach the Mac", lambda: said("media-do", do="pause"))
+    if widget() != "sees Mac video/Channel/paused/480": fail("it should show as paused at once")
+    tell(**dict(song, playing=False))
+    adb("cmd statusbar expand-notifications"); time.sleep(3)
+    # Paused, because uiautomator waits for a screen that stands still, and Android's player moves while something plays.
+    wait("Android's own player to show it", lambda: find("Mac video"))
+    shot("20-mac-media")
+    adb("cmd statusbar collapse")
+    widget("next"); wait("Next to reach the Mac", lambda: said("media-do", do="next"))
+    widget("seek", "--ei pos 90000"); wait("the new place to reach the Mac", lambda: said("media-do", do="seek", pos=90_000))
+    if re.search(rf"{PKG}.*(GAIN|requestAudioFocus)", adb("dumpsys audio | grep -i -A15 'audio focus stack'")): fail("it took audio focus")
+    print("ok  what plays on the Mac is this phone's media, and a widget app controls it")
+
+    # ---- The other way around ----
+    if [m for m in said("media") if m["on"]]: fail(f"the Mac's own media came back: {said('media')}")
+    tell(t="media-ask", on=True)
+    wait("the phone to say that nothing plays", lambda: said("media", on=False))
+    player("start")
+    m = wait("the phone's song", lambda: [m for m in said("media", title="Phone song 1") if m["art"]])[-1]
+    if (m["artist"], m["app"], m["playing"], m["dur"], m["pkg"]) != ("Phone band", "Test player", True, 200_000, "test.droiddrop.player"): fail(f"wrong song: {m}")
+    if not 29_000 < m["pos"] < 60_000 or not 500 < m["payload"] < 200_000: fail(f"wrong place or picture: {m}")
+    def last(): return said("media")[-1]
+    tell(t="media-do", do="pause"); wait("it to pause", lambda: not last()["playing"])
+    if last()["payload"]: fail("the same picture twice")
+    tell(t="media-do", do="play"); wait("it to play", lambda: last()["playing"])
+    tell(t="media-do", do="next"); wait("the next song", lambda: last()["title"] == "Phone song 2")
+    tell(t="media-do", do="seek", pos=120_000); wait("the new place", lambda: 119_000 < last()["pos"] < 135_000)
+    if [p.strip() for p in logged("Player")] != ["pressed pause", "pressed play", "pressed next", "pressed seek"]: fail(f"the player heard {logged('Player')}")
+    time.sleep(3); n = len(said("media")); time.sleep(5)
+    if len(said("media")) != n: fail("the phone keeps talking while nothing changes")
+    if [m for m in said("media") if m.get("title") == "Mac video"]: fail("the Mac's own media came back")
+    if widget() != "sees Mac video/Channel/paused/480": fail("the Mac's media should still be there")
+    print("ok  what plays here goes to the Mac, which controls it, and nothing goes round in circles")
+
+    # ---- Switches, and losing the Mac ----
+    player("stop"); wait("the song to end on the Mac", lambda: not last()["on"])
+    open_app(); tap("Mac", exact=True)
+    tap("What plays on your Mac", scroll=True)
+    wait("the Mac to hear it's off", lambda: not said("media-ask")[-1]["on"])
+    shot("21-media-switches")
+    if widget() != "sees nothing": fail("it's still there after turning it off")
+    tap("What plays on your Mac")
+    wait("the Mac to hear it's on", lambda: said("media-ask")[-1]["on"])
+    tell(**song); wait("it to come back", lambda: widget().startswith("sees Mac video"))
+    asked = len(said("media-ask"))
+    post("/drop")
+    wait("the phone to be back", lambda: mac()["online"] and len(said("media-ask")) > asked, 60)
+    if widget() != "sees nothing": fail("media of a Mac that was gone")
+    adb("am force-stop test.droiddrop.player")
+    print("ok  it goes with the switch and with the connection")
+
+
 def message_from(number):
     """A text message's notification has something to open, which the shell's own can't have. Gives its key."""
     text = f"Open me, {number}"
@@ -235,6 +308,91 @@ def message_from(number):
 
 
 def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
+
+
+def alarms():
+    """Alarms that ring: Android's own clock app, and a stand-in for Samsung's."""
+    def rings(title, seconds=30): return wait(f"the alarm {title}", lambda: said("alarm", title=title), seconds)[-1]["id"]
+    def stops(id): wait("the alarm to stop", lambda: said("alarm-gone", id=id))
+    def pending(): return 'name="at"' in adb(f"run-as {PKG} cat shared_prefs/alarm.xml")  # what this app snoozed itself
+
+    # Samsung's.
+    clock = "com.sec.android.app.clockpackage"
+    subprocess.run(["adb", "install", "-r", sys.argv[4]], check=True, capture_output=True)
+    adb(f"pm grant {clock} android.permission.POST_NOTIFICATIONS")
+    def ring(title, extra=""): adb(f"am start-foreground-service -n {clock}/clock.AlarmService --es title {title} {extra}"); return rings(title)
+    id = ring("Dismissed")
+    if said("note", title="Dismissed"): fail("an alarm also came as a notification")
+    tell(t="alarm-dismiss", id=id); stops(id)
+    if said("alarm", title="Snoozed"): fail("snoozed, not dismissed")
+    for i in range(8):  # it once went wrong in one of two runs
+        id = ring(f"Later{i}")
+        tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+        wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
+        time.sleep(5)
+        if pending(): fail("the clock snoozed, so this app shouldn't")
+    id = ring("Onphone"); adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    print("ok  Samsung's clock: dismiss, snooze, and stopping it on the phone")
+
+    id = ring("Slow", "--ei late 9000")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    wait("this app to snooze for now", pending)
+    wait("this app to leave it to the clock", lambda: not pending())
+    print(adb("logcat -d -v time -s Link:V | grep -i -E 'alarm|snooze'"))
+    print("ok  doesn't ring twice when the clock snoozes late")
+
+    id = ring("Deaf", "--ez deaf true")
+    tell(t="alarm-dismiss", id=id)
+    wait("word that it still rings", lambda: said("alarm-stuck", id=id))
+    n = len(said("alarm", id=id)); post("/drop")
+    wait("the alarm again after reconnecting", lambda: mac()["online"] and len(said("alarm", id=id)) > n, 60)
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    id = ring("Nosnooze", "--ez nosnooze true")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    wait("this app to snooze instead", pending)
+    print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
+    adb("cmd statusbar expand-notifications"); time.sleep(2)
+    for _ in range(3):  # a silent notification starts out folded, on Android 16 in a group that's folded too
+        if find("Dismiss", exact=True) is not None: break
+        bottom = int(re.findall(r"\d+", find("Snoozed until").get("bounds"))[3])
+        arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its text or above it
+        tap_node(max(arrows, key=top)); time.sleep(1.5)
+    shot("20-snoozed")
+    tap("Dismiss", exact=True)
+    wait("that to be off again", lambda: not pending())
+    adb("cmd statusbar collapse")
+
+    # A time of its own: this app rings, also when it isn't running and the phone is locked.
+    id = ring("Chosen")
+    tell(t="alarm-snooze", id=id, minutes=1); stops(id)
+    wait("its own alarm", pending)
+    adb("input keyevent SLEEP"); adb(f"am kill {PKG}")
+    own = wait("it to ring here", lambda: [m for m in said("alarm", title="Chosen") if m["id"] != id], 100)[-1]["id"]
+    time.sleep(3); shot("21-own-alarm")
+    tell(t="alarm-dismiss", id=own); stops(own)
+    if pending() or "SnoozeAlarmService" in adb(f"dumpsys activity services {PKG}/.link.SnoozeAlarmService | grep ServiceRecord"): fail("it should be over")
+    adb("input keyevent WAKEUP"); adb("wm dismiss-keyguard")
+    print("ok  snoozes for a chosen time, and rings by itself")
+    adb(f"pm uninstall {clock}")
+
+    # The clock app that's on the emulator, for real.
+    if "deskclock" not in adb("pm list packages"): return print("--  no clock app on this emulator")
+    def set_alarm(title):
+        """Two minutes from now, so it can't be in the past already."""
+        hour, minute = map(int, adb("date -d @$(($(date +%s) + 90)) +%H:%M").strip().split(":"))
+        adb(f"am start -a android.intent.action.SET_ALARM --ei android.intent.extra.alarm.HOUR {hour} --ei android.intent.extra.alarm.MINUTES {minute} "
+            f"--es android.intent.extra.alarm.MESSAGE {title} --ez android.intent.extra.alarm.SKIP_UI true")
+        time.sleep(3); adb("input keyevent HOME")
+    set_alarm("Realsnooze")
+    id = rings("Realsnooze", 150)
+    shot("22-real-alarm")
+    tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+    time.sleep(6)
+    if pending(): fail("the clock's own snooze wasn't recognised")
+    set_alarm("Realstop")
+    id = rings("Realstop", 150)
+    tell(t="alarm-dismiss", id=id); stops(id)
+    print("ok  the phone's real clock app")
 
 
 def ringing():
@@ -710,6 +868,36 @@ def phone_screen():
     print(f"ok  the phone's screen goes to the Mac, {mac()['screen']['pictures']} pictures, and turns along")
 
 
+def phone_screen_allowed():
+    """Once the person has allowed it with adb, Android doesn't ask about the screen anymore."""
+    adb(f"appops set {PKG} PROJECT_MEDIA allow")
+    def shows(id):
+        wait("video", lambda: (mac()["screen"] or {}).get("open") and mac()["screen"]["pictures"] > 3)
+        wait("the clicked notification to open", lambda: "messaging" in in_front())
+        shot(f"19-{id}")
+        tell(t="screen-stop")
+        wait("the video to stop", lambda: not mac()["screen"]["open"])
+        time.sleep(2)
+        adb("input keyevent KEYCODE_HOME")
+    adb(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.control.PhoneControlService; settings put secure accessibility_enabled 1")
+    for n in (1, 2):
+        key = message_from(f"555000{n + 2}")
+        time.sleep(3)  # looking at the screen stopped the accessibility service for a moment
+        tell(t="screen-ask", id=f"control-{n}", note=key, pkg="com.android.settings")
+        shows(f"control-{n}")
+    print("ok  with the permission from adb, a notification opens on the Mac without a tap on the phone, every time")
+    adb("settings delete secure enabled_accessibility_services")
+    key = message_from("5550005")
+    tell(t="screen-ask", id="tap", note=key, pkg="com.android.settings")
+    time.sleep(2)
+    adb("cmd statusbar expand-notifications")
+    wait("the question", lambda: find("Show this screen on Test Mac?") is not None)
+    tap("Show this screen on Test Mac?")
+    shows("tap")
+    adb(f"appops set {PKG} PROJECT_MEDIA default")
+    print("ok  without Control from your Mac, only DroidDrop's own question is left")
+
+
 def update():
     """Installing over the app, as the Update button does, keeps the pairing."""
     before = len(said("status"))
@@ -726,7 +914,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, phone_screen_allowed, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

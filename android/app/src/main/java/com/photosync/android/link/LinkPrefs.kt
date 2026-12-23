@@ -27,6 +27,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendNotifications", true)
         set(v) = sp.edit().putBoolean("sendNotifications", v).apply()
 
+    /** Whether an alarm that rings here shows on the Mac. */
+    var sendAlarms: Boolean
+        get() = sp.getBoolean("sendAlarms", true)
+        set(v) = sp.edit().putBoolean("sendAlarms", v).apply()
+
     /** Which apps' notifications go to the Mac. */
     var noteChoice: NoteChoice
         get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())
@@ -41,6 +46,14 @@ class LinkPrefs(context: Context) {
     var shareStorage: Boolean
         get() = sp.getBoolean("shareStorage", true)
         set(v) = sp.edit().putBoolean("shareStorage", v).apply()
+
+    /** What plays on the Mac is a media session here; and what plays here shows on the Mac. */
+    var macMedia: Boolean
+        get() = sp.getBoolean("macMedia", true)
+        set(v) = sp.edit().putBoolean("macMedia", v).apply()
+    var phoneMedia: Boolean
+        get() = sp.getBoolean("phoneMedia", true)
+        set(v) = sp.edit().putBoolean("phoneMedia", v).apply()
 
     /** The last "mac" message, so the Mac's details are there when it's away too. */
     var macInfo: String?

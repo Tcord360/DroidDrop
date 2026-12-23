@@ -14,7 +14,39 @@ env:
   RUN: ${{ github.run_number }}
 
 jobs:
+  # The Live Activity needs macOS 27.3's SDK, which only the newest Macs at GitHub have, and their queue can be long.
+  # So it's made once and kept until its code changes.
+  live-made:
+    runs-on: ubuntu-latest
+    outputs:
+      hit: ${{ steps.made.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: made
+        uses: actions/cache/restore@v4
+        with: { path: live.tar, key: "live-activity-${{ hashFiles('mac/LiveActivity/**') }}", lookup-only: true }
+
+  live:
+    needs: live-made
+    if: needs.live-made.outputs.hit != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ls -d /Applications/Xcode*; xcodebuild -version; xcrun --sdk macosx --show-sdk-version; sw_vers
+      - id: key
+        run: echo "key=live-activity-${{ hashFiles('mac/LiveActivity/**') }}" >> "$GITHUB_OUTPUT"
+      - run: |
+          X=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
+          mac/LiveActivity/build.sh
+          codesign -d --entitlements - "mac/LiveActivity/build/DroidDrop Now Playing.app/Contents/PlugIns/NowPlayingActivity.appex" | grep app-sandbox
+          tar -cf live.tar -C mac/LiveActivity build
+      - uses: actions/cache/save@v4
+        with: { path: live.tar, key: "${{ steps.key.outputs.key }}" }
+
   mac:
+    needs: [live-made, live]
+    if: ${{ !cancelled() && (needs.live.result == 'success' || needs.live.result == 'skipped') && needs.live-made.result == 'success' }}
     # GitHub's Apple silicon Macs can have a queue so long that it gives up on the job. Its Intel ones don't,
     # and with the newest Xcode (26 SDK) they build the same Apple silicon app.
     runs-on: macos-15-intel
@@ -24,6 +56,10 @@ jobs:
       HAS_SELF_SIGN: ${{ secrets.MAC_SIGNING_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        with: { path: live.tar, key: "live-activity-${{ hashFiles('mac/LiveActivity/**') }}", fail-on-cache-miss: true }
+      - run: tar -xf live.tar -C mac/LiveActivity
 
       - name: Use the newest Xcode
         run: |
@@ -145,7 +181,7 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE secret missing: this APK can't update an existing install"
           fi
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../DroidDrop-android.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -154,7 +190,7 @@ jobs:
 
   release:
     needs: [mac, android]
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.mac.result == 'success' && needs.android.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

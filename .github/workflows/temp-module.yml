@@ -1,0 +1,18 @@
+name: Temp module
+on:
+  push:
+    branches: ["claude/project-thread-ca2d8l"]
+    paths: [".github/workflows/temp-module.yml"]
+jobs:
+  module:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
+          BUILD_NUMBER=246 bash macmod/build_module.sh
+          gh release upload gmail-test build/macmod/*.macmod.zip -R $GITHUB_REPOSITORY --clobber
+          gh release edit gmail-test -R $GITHUB_REPOSITORY --notes "DroidDrop 1.0.246 for MacMod's plus Connect Gmail, to try before it's published. MacMod's doesn't install this by itself."
