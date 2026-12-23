@@ -365,8 +365,9 @@ try:
         if not m["extra"] or m["wide"] != 1560: fail(f"wrong answer: {m}")
         now = displays()
         print("    ", own, "->", now, f"in {time.time() - started:.1f} s")
-        new = [d for d in now if d not in own]
-        if len(now) != len(own) + 1 or len(new) != 1 or not new[0].endswith("1560x720@3120x1440"): fail(f"no display of 1560x720 points with twice the pixels: {now}")
+        # GitHub's Macs give their own display another size as soon as there are two, so only the new one has to be right.
+        new = [d for d in now if d.endswith("1560x720@3120x1440")]
+        if len(now) != len(own) + 1 or len(new) != 1: fail(f"no display of 1560x720 points with twice the pixels: {now}")
         s = phone.connect(tunnel=m["id"])
         video_file = first_picture(s)
         # What's on it is what the phone gets: a red window there. The file is for looking at.
@@ -392,11 +393,11 @@ try:
         s = phone.connect(tunnel=m["id"]); first_picture(s)
         w.send({"t": "mac-screen-stop", "keep": True}); s.sock.close()
         m = extra(900)
-        other = [d for d in displays() if d not in own]
-        if len(other) != 1 or not other[0].endswith("1950x900@3900x1800"): fail(f"another size: {displays()}")
+        other = displays()
+        if len(other) != len(own) + 1 or len([d for d in other if d.endswith("1950x900@3900x1800")]) != 1: fail(f"another size: {other}")
         s = phone.connect(tunnel=m["id"]); first_picture(s)
         w.send({"t": "mac-screen-stop"}); s.sock.close()
-        wait("the display to go", lambda: displays() == own)
+        wait("the display to go", lambda: len(displays()) == len(own) and "1950x900" not in str(displays()))
         w.send({"t": "control-stop"})
         print("ok  the phone gets a display of its own, which goes away with it")
 
