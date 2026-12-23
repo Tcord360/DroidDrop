@@ -25,6 +25,7 @@ import com.photosync.android.FoundMac
 import com.photosync.android.LocalScan
 import com.photosync.android.MainActivity
 import com.photosync.android.R
+import com.photosync.android.cable.Cable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -71,8 +72,13 @@ class ClipSyncService : Service() {
             if (service != null) service.sendOutgoing() else startIfOn(context)
         }
 
-        /** Every Mac with Clipboard Sync on this network. */
+        /** The cable was plugged in or pulled: use it, or do without. */
+        fun cableChanged(context: Context) { running?.cableChanged() ?: startIfOn(context) }
+
+        /** Every Mac with Clipboard Sync on this network, or the one at the other end of the cable. */
         suspend fun findMacs(context: Context): List<FoundMac> {
+            val wired = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Cable.state.value?.takeIf { Cable.answers("clip") } }
+            if (wired != null) return listOf(FoundMac(wired.macName, Cable.CLIP, ClipLink.DEFAULT_PORT))
             val bonjour = Discovery(context).browse(SERVICE_TYPE, 5_000)
             val hotspot = LocalScan.openHosts(LocalScan.hotspotPrefixes(context), ClipLink.DEFAULT_PORT)
                 .filter { h -> bonjour.none { it.host == h } }
@@ -87,6 +93,8 @@ class ClipSyncService : Service() {
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val wake = LinkedBlockingQueue<Unit>(1)
     @Volatile private var link: ClipLink? = null
+    /** Whether [link] goes over the cable. */
+    @Volatile private var wired = false
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
     private var worker: Thread? = null
@@ -97,6 +105,7 @@ class ClipSyncService : Service() {
         super.onCreate()
         prefs = ClipPrefs(this)
         running = this
+        Cable.start(this)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Clipboard sync", NotificationManager.IMPORTANCE_MIN))
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -151,6 +160,12 @@ class ClipSyncService : Service() {
         }
     }
 
+    private fun cableChanged() {
+        wake.offer(Unit)
+        // What's being sent right now goes again on the next connection.
+        if (Cable.isUp && !wired) runCatching { sender.execute { if (Cable.answers("clip")) link?.close() } }
+    }
+
     private fun ping() {
         val open = link ?: return
         sender.execute { runCatching { open.send(JSONObject().put("t", "ping")) }.onFailure { open.close() } }
@@ -194,6 +209,8 @@ class ClipSyncService : Service() {
             refused = refused || e.code == "unknown-phone"; null
         } catch (e: Exception) { null }
 
+        wired = false
+        if (Cable.isUp) runCatching { ClipLink.connect(Cable.CLIP, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
         val known = prefs.host to prefs.port
         known.first?.let { host -> attempt(host, known.second)?.let { return it } }
         val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()

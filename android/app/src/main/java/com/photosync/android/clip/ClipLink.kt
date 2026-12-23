@@ -77,13 +77,20 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
         /** Longer than the 25 s between our pings, so silence means the connection is gone. */
         private const val READ_TIMEOUT_MS = 60_000
 
+        /** In front of a name, as a host: that part of the Mac at the other end of the cable (Cable.kt). */
+        const val CABLE = "cable:"
+        /** The port on this phone that leads to that part of the Mac, or null without a cable. */
+        @Volatile var cablePort: (name: String) -> Int? = { null }
+
         private fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
         private fun JSONObject.bytes(key: String): ByteArray = Base64.getDecoder().decode(getString(key))
 
         private fun open(host: String, port: Int): ClipLink {
             val socket = Socket()
             try {
-                socket.connect(InetSocketAddress(host, port), 4_000)
+                val address = if (!host.startsWith(CABLE)) InetSocketAddress(host, port)
+                    else InetSocketAddress("127.0.0.1", cablePort(host.removePrefix(CABLE)) ?: throw IOException("The cable isn't connected"))
+                socket.connect(address, 4_000)
                 socket.soTimeout = 10_000
                 socket.tcpNoDelay = true
                 return ClipLink(socket)

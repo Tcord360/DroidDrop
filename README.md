@@ -47,6 +47,18 @@ Install `DroidDrop-android.apk` on the phone (Android 8 or newer; you'll need to
 
 Options: include videos, camera photos only (skips screenshots/WhatsApp/downloads), only on Wi-Fi, and automatic sync about every 30 minutes.
 
+## With a cable
+
+Plug the phone into the Mac, and everything goes over the cable instead of Wi-Fi: photos, files, the clipboard, notifications, screens, all of it. It also works without any Wi-Fi, and pairing does too. Pull the cable and it goes on over Wi-Fi.
+
+- **The first time**, unlock the phone and let DroidDrop use the cable when Android asks; tick the box to always allow it. macOS may ask whether the phone may connect. If the Mac doesn't know the phone yet, click **Connect** next to it in the Mac menu.
+- The Mac menu says *by cable* and the phone's Mac tab *Connected with a cable*.
+- A connection that's already open, like a screen that's being shown, stays where it is. A file that's being sent finishes first.
+- **How fast it is** depends on the slowest part: the phone's USB port, the cable and the Mac's port. A Thunderbolt cable works, but doesn't make a phone's port faster.
+- Samsung phones block USB while they're locked. Plug it in unlocked, or unlock it afterwards.
+- While the cable is used, macOS apps that copy files over USB (MTP) can't see the phone. A phone that shares its internet connection over USB keeps doing that, and DroidDrop then stays on Wi-Fi. Turn the cable off in Settings › Phone on the Mac.
+- With USB debugging on and allowed for this Mac, it goes through adb, and nothing on the phone changes.
+
 ## Clipboard sync
 
 Copy on your Mac and paste on your phone, and the other way around. The Mac side is the Clipboard Sync tool in [MacMod's](https://github.com/Tcord360/MacMods), from [MacClip](https://github.com/Tcord360/MacClip); its README has the setup steps and the encrypted protocol. The phone side is `android/app/src/main/java/com/photosync/android/clip`. `clip_e2e.py` tests it on an emulator.
@@ -117,7 +129,7 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 - **Removing inbox copies is safe** because Photos keeps its own copy. To actually free disk space, you need **Optimize Mac Storage** (see above).
 - **Nothing is deleted from the phone.**
 - **Background syncs may be delayed.** Android may postpone them to save battery. Open the app and tap **Sync now** if you want it immediately.
-- **Use it on your home network only.** Photos go over plain HTTP on your local network, protected by a pairing token. (Clipboard sync and Phone and Mac are encrypted.) Fine at home, but don't use it on public Wi-Fi.
+- **Use it on your home network only**, or with a cable. Photos go over plain HTTP on your local network, protected by a pairing token. (Clipboard sync and Phone and Mac are encrypted.) Fine at home, but don't use it on public Wi-Fi.
 
 ## Protocol (for tinkering)
 
@@ -191,6 +203,22 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `mkdir`, `move`, `trash` | `path`; `name`; for `move` also `to`, a folder | `item` |
 
 **Screens.** The video has a connection of its own, opened by the phone with `"tunnel": id`. `format` carries `w`, `h` and the H.264 parameter sets, and each `frame` one picture with start codes; `key` says whether it stands on its own. The Mac sends `key-frame` when it needs such a picture. For the Mac's screen, frames are numbered with `n` and the phone answers each with `seen` and that `n`; no more than three are underway, so pictures don't queue up in a slow network, and the Mac lowers the detail when they take long. `pointer` says where the Mac's pointer went (`x`, `y`) or carries a picture of it (`w`, `h`, its tip at `tipX`, `tipY`, on a display `of` points wide). On a shown screen, `input` and `touch` also have `k`: `to`, which puts the pointer at `x`, `y` from 0 to 1.
+
+**The cable.** The Mac starts it, in one of two ways. If the phone allows USB debugging there, through adb's server, to the abstract socket `com.photosync.android.cable` that the app listens on (`Adb.swift`). Otherwise it asks the phone to be an [accessory](https://source.android.com/docs/core/interaction/accessories/aoa) of `DroidDrop`, `DroidDrop for Mac`, which gives both apps a pair of USB pipes (`AndroidUSB.swift`). Either way `CableMux` on both sides carries many connections over it. On the phone they start at a port only the phone itself can reach, and on the Mac they end at the ports above, so nothing else knows about the cable.
+
+Each frame is a kind (1 byte), a connection (4 bytes), a length (2 bytes) and at most 16,377 bytes. Numbers are big-endian. What's written to USB in one go is a multiple of 16,384 bytes or not a multiple of 512, with `pad` where needed.
+
+| Kind | From | |
+|---|---|---|
+| 0 `hello` | both | `DroidDrop cable\n` and JSON, in a write of its own. The phone starts: `v`, a random `session`, `phone` (its id), `name`, `paired` (a hash of its photo token). The Mac answers with the same `session`, its `name`, and `proof`, made with that token. Without the right `proof` the phone sends no photos there. A new `session` ends all connections |
+| 1 `ping`, 2 `pong` | both | after 20 seconds of silence, all connections end |
+| 3 `open` | phone | the name of where it goes: `photos`, `link` or `clip` |
+| 4 `data`, 6 `end`, 7 `reset` | both | |
+| 5 `credit` | both | 4 bytes: how many more may be sent. Each connection starts with 512 KB, so one that isn't read doesn't hold up the rest |
+| 8 `pad` | both | nothing |
+| 9 `again` | Mac | asks for a new `hello` |
+
+`cable_peer.py` is either end of it for tests.
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.

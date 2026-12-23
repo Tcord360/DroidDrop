@@ -27,6 +27,10 @@ final class SyncService: @unchecked Sendable {
     var onEvent: (@Sendable (Event) -> Void)?
     private var server: HTTPServer?
     private let link: LinkServer?
+    private let portLock = NSLock()
+    private var _port: UInt16?
+    /// Where phones reach it, once it's listening. Safe to read from any thread.
+    var port: UInt16? { portLock.lock(); defer { portLock.unlock() }; return _port }
 
     init(store: Store, macName: String, link: LinkServer? = nil) {
         self.store = store
@@ -40,7 +44,11 @@ final class SyncService: @unchecked Sendable {
             gate: { [unowned self] method, path, headers in self.gate(method, path, headers) },
             handler: { [unowned self] request in self.handle(request) }
         )
-        server.onState = { [weak self] status, port in self?.onEvent?(.server(status: status, port: port)) }
+        server.onState = { [weak self] status, port in
+            guard let self else { return }
+            self.portLock.lock(); self._port = port; self.portLock.unlock()
+            self.onEvent?(.server(status: status, port: port))
+        }
         server.start(port: port, serviceName: macName)
         self.server = server
     }
@@ -65,7 +73,8 @@ final class SyncService: @unchecked Sendable {
     private func handle(_ r: HTTPRequest) -> HTTPResponse {
         ActivityStamp.touch()
         if let device = store.device(forToken: r.header(Self.tokenHeader)) {
-            store.noteContact(deviceId: device.id, address: r.remoteIPv4)
+            store.noteContact(deviceId: device.id, // Over the cable it seems to come from this Mac itself.
+                              address: r.remoteIPv4.flatMap { $0.hasPrefix("127.") ? nil : $0 })
         }
         switch r.path {
         case "/ping":

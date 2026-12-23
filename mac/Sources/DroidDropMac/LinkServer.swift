@@ -370,7 +370,7 @@ final class LinkServer: @unchecked Sendable {
         }
     }
 
-    private func drop(_ link: Link) {
+    private func drop(_ link: Link, replaced: Bool = false) {
         guard links.removeValue(forKey: link.id) != nil else { return }
         link.connection.stateUpdateHandler = nil
         link.connection.cancel()
@@ -383,8 +383,10 @@ final class LinkServer: @unchecked Sendable {
             visitor.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in visitor.cancel() })
         }
         if link.isLive {
-            if let id = link.phoneID { dropTunnels(id) }
-            reportOnline()
+            if !replaced {
+                if let id = link.phoneID { dropTunnels(id) }
+                reportOnline()
+            }
             // What was on its way starts over when the phone is back.
             if let id = link.phoneID, let first = outbox[id]?.first, first.transfer.state == .moving {
                 outbox[id]?[0].transfer.state = .waiting
@@ -456,7 +458,8 @@ final class LinkServer: @unchecked Sendable {
             guard ready.type == "ready" else { throw LinkCryptoError.badFrame }
             if let id = ready.header["tunnel"] as? String { return beginTunnel(id, from: phone, link) }
             // One connection per phone: a new one replaces what's left of the old one.
-            for old in Array(links.values) where old.isLive && old.phoneID == phone.id { drop(old) }
+            // It may have moved to or from the cable; what has a connection of its own, like video, just goes on.
+            for old in Array(links.values) where old.isLive && old.phoneID == phone.id { drop(old, replaced: true) }
             link.stage = .live(phone)
             link.touch()
             reportOnline()

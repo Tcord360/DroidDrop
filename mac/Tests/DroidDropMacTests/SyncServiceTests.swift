@@ -72,7 +72,14 @@ final class SyncServiceTests: XCTestCase {
 
         let (done, _) = try await call("POST", "/done", token: token, json: [:])
         XCTAssertEqual(done, 200)
-        XCTAssertEqual(store.allDevices().first?.lastAddress, "127.0.0.1")
+
+        // Over the cable, phones come from this Mac itself. That isn't where to find them on Wi-Fi.
+        let phone = try XCTUnwrap(store.allDevices().first)
+        XCTAssertNotNil(phone.lastSeen)
+        XCTAssertNil(phone.lastAddress)
+        store.noteContact(deviceId: phone.id, address: "192.168.1.50")
+        _ = try await call("POST", "/check", token: token, json: ["keys": [key]])
+        XCTAssertEqual(store.allDevices().first?.lastAddress, "192.168.1.50")
     }
 
     func testBigUploadIsStreamedToDisk() async throws {

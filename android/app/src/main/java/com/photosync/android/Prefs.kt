@@ -115,13 +115,15 @@ class Prefs(context: Context) {
         if (j.has("instantDelay")) instantDelaySeconds = j.getInt("instantDelay")
     }
 
+    /** The paired Mac: over the cable if there is one, and otherwise at its last address. */
+    fun macClient(token: String): MacClient? =
+        if (MacClient.cablePort(true) != null) MacClient(MacClient.CABLE, 0, token) else host?.let { MacClient(it, port, token) }
+
     /** Sends the current options to the Mac in the background (best effort). */
     fun backUpToMac() {
-        val host = host ?: return
         val token = token ?: return
         val settings = settingsJson()
-        val port = port
-        Thread { runCatching { MacClient(host, port, token).saveSettings(settings) } }.start()
+        Thread { runCatching { macClient(token)?.saveSettings(settings) } }.start()
     }
 
     fun forgetMac() {

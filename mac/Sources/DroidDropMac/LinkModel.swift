@@ -69,6 +69,8 @@ final class LinkModel: ObservableObject {
     let macMedia: MacMedia
     let phoneMedia: PhoneMedia
     let alarms: PhoneAlarms
+    /// The cable between them, when there is one.
+    let cable: Cable
     let calendars: CalendarSync
     private let isPreview: Bool
     private let notifier: PhoneNotifier
@@ -83,6 +85,7 @@ final class LinkModel: ObservableObject {
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview, folder: folder)
+        cable = Cable(preview: preview, macName: macName)
         let calendarMessages = CalendarMessages()
         calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
                                  access: { macCalendars == nil ? MacCalendarAccess.state : .allowed }) { calendarMessages.server?.send($0, to: $1) }
@@ -167,6 +170,8 @@ final class LinkModel: ObservableObject {
             self?.notifier.remove(key: PhoneNote(missed: alarm, icon: Data()).key, phoneID: alarm.phoneID)
         }
         notifier.onMissedAlarm = { [weak self] in self?.alarms.again($0) }
+        cable.pairedPhoneCharges = { [weak self] in self?.battery.values.contains { $0.charging } ?? false }
+        cable.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -240,6 +245,7 @@ final class LinkModel: ObservableObject {
         case "status":
             guard let percent = m.header["battery"] as? Int, (0...100).contains(percent) else { return }
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
+            cable.phoneCharges()
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
@@ -438,6 +444,7 @@ final class LinkModel: ObservableObject {
         let phone = LinkedPhone(id: "p", name: "Samsung SM-S721B", key: Data(), pairedAt: Date(), deviceID: "1")
         phones = [phone]
         online = ["p"]
+        if busy { cable.loadPreviewData(phoneID: "p") }
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
         storage.loadPreviewData(phoneID: "p", open: busy)
         calendars.loadPreviewData(ready: !busy)
