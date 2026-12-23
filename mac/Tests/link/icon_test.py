@@ -126,8 +126,11 @@ def notifications():
     # The folder is there a moment before its signature.
     wait("its signature", lambda: subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], capture_output=True).returncode == 0)
     time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
-    mouse(*MIDDLE, click=False); time.sleep(1); shot("1-hover")
-    mouse(*OPTIONS); time.sleep(1); shot("1-options")
+    mouse(*MIDDLE, click=False); time.sleep(1); words("1-hover")
+    # Its height depends on the language. A key press without the menu would end up somewhere else.
+    mouse(*next((at for text, at in places.items() if text.startswith(("Options", "Opties"))), OPTIONS)); time.sleep(1)
+    words("1-options")
+    if not any(text.startswith(("Allow", "Sta toe")) for text in places): fail("the menu with Allow didn't open")
     key(125); time.sleep(0.3); key(36)  # down to Allow, and return
     wait("the answer", lambda: read("allowed") == "yes")
     print("ok  makes an app with the phone app's name and icon, and macOS asks about it")
@@ -177,7 +180,8 @@ def notifications():
     w.send({"t": "note", "key": f"0|{PKG}|77|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Missed alarm", "text": "7:00, Wake up early", "photo": False,
             "time": time.time() * 1000}); time.sleep(0.5)
     if waiting(): fail("the phone's own word about it came twice")
-    if "Missed alarm" not in words("3-missed"): fail("no missed alarm among macOS's notifications")
+    # Earlier ones may still be waiting for their turn.
+    wait("the missed alarm among macOS's notifications", lambda: "Missed alarm" in words("3-missed"), 40)
     w.send({"t": "alarm-gone", "id": "missed"}); time.sleep(5); tell("alarms off")
     print("ok  an alarm that nobody answered is in Notification Center, once")
 
@@ -215,7 +219,7 @@ try:
         time.sleep(0.5); words(f"4-{id}-chosen")
         w.send({"t": "alarm-gone", "id": id}); gone(id, title)
     ring("ring1", "Wake up")
-    if expect(w, "icon-ask")[0]["pkg"] != CLOCK: fail("asked for another icon")
+    while expect(w, "icon-ask")[0]["pkg"] != CLOCK: pass  # the other test's alarm asked for one too
     w.send({"t": "app-icon", "pkg": CLOCK}, icon())
     time.sleep(20)
     if "Wake up" not in words("4-ring1-later"): fail("an alarm doesn't stay on screen until it stops")
@@ -235,6 +239,7 @@ try:
     for id in ("ring6", "ring7", "ring8"): w.send({"t": "alarm-gone", "id": id})
     gone("ring8", "Tea")
     print("ok  several alarms at once")
+    before = output().count("MISSED")
     ring("ring4", "Laundry")
     drag(WIDTH - 250, places["Laundry"][1], 200); gone("ring4", "Laundry")
     tell("stay 5"); time.sleep(0.3)
@@ -242,7 +247,7 @@ try:
     tell("alarms-state"); time.sleep(0.3)
     if "ALARMS Laundry,Dentist" not in output(): fail("the menu forgot an alarm that still rings")
     if "MISSED Missed alarm Laundry" not in output() or "MISSED Missed alarm Dentist" not in output(): fail("they weren't answered, so missed")
-    if output().count("MISSED") != 2: fail("only alarms without an answer are missed")
+    if output().count("MISSED") != before + 2: fail("only alarms without an answer are missed")
     print("ok  swiping an alarm away, and how long it stays")
     tell("alarms off")
 

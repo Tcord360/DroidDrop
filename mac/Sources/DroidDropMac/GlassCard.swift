@@ -22,7 +22,7 @@ private struct CardShadow: View {
 
     var body: some View {
         ZStack {
-            shape.fill(.black).shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+            shape.fill(.black).shadow(color: .black.opacity(0.17), radius: 12, y: 4)
             shape.fill(.black).blendMode(.destinationOut)
         }
         .compositingGroup()
@@ -54,8 +54,8 @@ extension View {
             if kind == .clear {
                 self
                     .foregroundStyle(.white)
-                    // Clear glass hardly dims what's behind it. This also makes the whole card take clicks and swipes.
-                    .background(shape.fill(Color.black.opacity(0.12)))
+                    // Clear glass hardly dims what's behind it, so white text on a white page needs this. It also makes the whole card take clicks and swipes.
+                    .background(shape.fill(Color.black.opacity(0.35)))
                     .glassEffect(.clear, in: shape)
                     .contentShape(shape)
                     .environment(\.colorScheme, .dark)

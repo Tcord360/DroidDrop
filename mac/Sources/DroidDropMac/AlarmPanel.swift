@@ -151,7 +151,7 @@ struct AlarmStackView: View {
     let close: (String) -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 7) {
             ForEach(stack.shown, id: \.key) { alarm in
                 AlarmCard(alarm: alarm, icon: alarms.icon(for: alarm), glass: alarms.glass,
                           dismiss: { alarms.dismiss(alarm.id, on: alarm.phoneID) },
