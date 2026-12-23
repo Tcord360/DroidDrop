@@ -37,6 +37,9 @@ jobs:
         run: |
           mac/Tests/link/build_phone.sh
           python3 mac/Tests/link/storage_test.py mac/.build/linktest "$RUNNER_TEMP/storage"
+      - name: macOS's own calendars, with made-up events
+        if: always()
+        run: mac/Tests/calendar/calendar_test.sh
       - name: Unit tests
         if: always()
         working-directory: mac
@@ -119,6 +122,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
+            cd android && ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.photosync.android.CalendarTest --no-daemon --console=plain
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             python3 android/app/src/test/link_e2e.py screens-link /tmp/received android/app/build/outputs/apk/debug/app-debug.apk android/fakeclock/build/outputs/apk/debug/fakeclock-debug.apk
       - name: Stand-in Mac log

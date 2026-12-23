@@ -510,6 +510,60 @@ try:
     f = phone.connect(tunnel="files"); refused("off", "list", path="home")
     print("ok  turning it off closes everything at once")
 
+    # ---- Calendars ----
+    events, calls = {}, []
+    day = int(time.time()) // 86400 * 86400_000
+    def put(title, hours): i = str(len(events) + 1); events[i] = {"id": i, "cal": "5", "title": title, "start": day + hours * 3600_000, "end": day + (hours + 1) * 3600_000, "zone": "Europe/Amsterdam"}
+    def answer(h, payload=b"", **m): w.send(dict(m, t="cal-answer", id=h["id"]), payload)
+    def calendars(until, seconds=20):
+        """Answers as the phone does, until the Mac is where it should be."""
+        end = time.time() + seconds
+        w.sock.settimeout(0.4)
+        while time.time() < end:
+            tell("calendar state"); time.sleep(0.1)
+            now = [l for l in output().splitlines() if l.startswith("CALENDAR ")]
+            if now and re.fullmatch(until, now[-1]): break
+            try: h, _ = w.recv()
+            except TimeoutError: continue
+            if not h["t"].startswith("cal-"): continue
+            calls.append(h["t"])
+            if h["t"] == "cal-list": answer(h, json.dumps([{"id": "5", "name": "anna@example.com", "account": "anna@example.com", "color": "#4285F4"}]).encode())
+            elif h["t"] == "cal-read":
+                lines = [json.dumps(e).encode() + b"\n" for e in events.values()]
+                for l in lines: answer(h, l, more=True)  # in pieces
+                answer(h)
+            elif h["t"] in ("cal-add", "cal-change"):
+                e = dict(h["event"], cal="5")
+                if h["t"] == "cal-add": e["id"] = str(len(events) + 1)
+                events[e["id"]] = e
+                answer(h, json.dumps(e).encode())
+            else: fail(f"the Mac asked {h}")
+        else: fail(f"calendars should be {until}: {now[-1:]} after {calls}")
+        w.sock.settimeout(None)
+    put("Dinner", 40); put("Gym", 60)
+    tell("calendar put 12 Dentist"); tell("calendar put 60 Gym")
+    w.send({"t": "cal-state", "on": True}); time.sleep(1.5)
+    calendars("CALENDAR off .*")
+    if calls: fail(f"asked for calendars while it's off: {calls}")
+    tell("calendar on")
+    calendars("CALENDAR ready Dentist,Gym 0 Home")
+    if set(calls) != {"cal-list", "cal-read"}: fail(f"did more than look before the person agreed: {calls}")
+    tell("calendar merge")
+    calendars("CALENDAR upToDate Dentist,Dinner,Gym 0 Home,From Phone")
+    if sorted(e["title"] for e in events.values()) != ["Dentist", "Dinner", "Gym"]: fail(f"on the phone: {events}")
+    print("ok  calendars: looks first, then both sides show everything once")
+    next(e for e in events.values() if e["title"] == "Dinner")["title"] = "Late dinner"
+    calls.clear(); w.send({"t": "cal-changed"})
+    calendars("CALENDAR upToDate Dentist,Gym,Late dinner 0 .*")
+    if {"cal-add", "cal-change", "cal-remove"} & set(calls): fail(f"a change on the phone came back: {calls}")
+    events.clear(); w.send({"t": "cal-changed"}); calls.clear(); time.sleep(6)
+    tell("calendar check"); time.sleep(1); calendars("CALENDAR upToDate Dentist,Gym,Late dinner 0 .*")
+    time.sleep(1)
+    if {"cal-add", "cal-change", "cal-remove"} & set(calls): fail(f"what was deleted on the phone came back: {calls}")
+    if stat.S_IMODE(os.stat(glob.glob(os.path.join(folder, "calendars-*.json"))[0]).st_mode) != 0o600: fail("others can read the calendar file")
+    print("ok  a change on the phone reaches the Mac, and what's deleted on the phone stays on the Mac")
+    w.send({"t": "cal-state", "on": False}); calendars("CALENDAR needsPhone .*")
+
     tell("forget")
     try:
         while True: w.recv()

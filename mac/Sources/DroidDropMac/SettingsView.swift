@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, photos, phone, menu, sleep, updates
+    case general, photos, phone, calendar, menu, sleep, updates
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: return "General"
         case .photos: return "Photos"
         case .phone: return "Phone"
+        case .calendar: return "Calendar"
         case .menu: return "Phone Icon"
         case .sleep: return "Sleep"
         case .updates: return "Updates"
@@ -19,6 +20,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .photos: return "photo.on.rectangle"
         case .phone: return "iphone"
+        case .calendar: return "calendar"
         case .menu: return "menubar.rectangle"
         case .sleep: return "moon"
         case .updates: return "arrow.down.circle"
@@ -52,6 +54,7 @@ struct SettingsPage: View {
             case .general: general
             case .photos: photos
             case .phone: LinkSettings(link: model.link, storage: model.link.storage)
+            case .calendar: CalendarSettings(sync: model.link.calendars, link: model.link)
             case .menu: PhoneMenuSettings(menu: model.phoneMenu)
             case .sleep: sleep
             case .updates: updates
