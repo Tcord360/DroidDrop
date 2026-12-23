@@ -25,6 +25,9 @@ enum UIRenderer {
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,
                    to: outputDir.appendingPathComponent("note-apps-\(name).png"))
+            render(MediaPanel(activity: model.link.phoneMedia.activity).background(Color(nsColor: .windowBackgroundColor)),
+                   appearance: appearance,
+                   to: outputDir.appendingPathComponent("media-\(name).png"))
             for tab in SettingsTab.allCases {
                 render(SettingsPage(tab: tab).environmentObject(model)
                         .frame(width: 500)

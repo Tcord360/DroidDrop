@@ -142,8 +142,9 @@ final class LinkServer: @unchecked Sendable {
     }
 
     /// Sends a message if the phone is connected right now.
-    func send(_ header: [String: Any], to phoneID: String) {
-        let message = LinkMessage(header)
+    func send(_ header: [String: Any], to phoneID: String) { send(LinkMessage(header), to: phoneID) }
+
+    func send(_ message: LinkMessage, to phoneID: String) {
         queue.async {
             guard let link = self.live(phoneID) else { return }
             self.send(message, over: link)

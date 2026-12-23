@@ -62,6 +62,9 @@ final class LinkModel: ObservableObject {
     let phoneScreen: PhoneScreen
     let macScreen: MacScreen
     let macFiles: MacFiles
+    /// What plays here, on the phone; and the other way around.
+    let macMedia: MacMedia
+    let phoneMedia: PhoneMedia
     let alarms: PhoneAlarms
     private let isPreview: Bool
     private let notifier: PhoneNotifier
@@ -89,6 +92,8 @@ final class LinkModel: ObservableObject {
             phoneControl = PhoneControl(preview: true) { _, _ in }
             phoneScreen = PhoneScreen(server: nil, control: phoneControl)
             macScreen = MacScreen(server: nil, control: macControl)
+            macMedia = MacMedia(preview: true) { _, _ in }
+            phoneMedia = PhoneMedia(preview: true) { _, _ in }
             return
         }
 
@@ -108,6 +113,8 @@ final class LinkModel: ObservableObject {
         phoneControl = PhoneControl(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneScreen = PhoneScreen(server: server, control: phoneControl)
         macScreen = MacScreen(server: server, control: macControl)
+        macMedia = MacMedia(preview: false) { [weak server] m, id in server?.send(m, to: id) }
+        phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
         phones = saved
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
@@ -124,6 +131,9 @@ final class LinkModel: ObservableObject {
             self.panels.closeFiles()
         }
         macFiles.ask = { [weak self] phone in self?.panels.askFiles(phone: phone) { self?.macFiles.decide($0) } }
+        macMedia.onChange = { [weak self] in self?.phoneMedia.macPlays = self?.macMedia.track?.playing == true }
+        macMedia.stepAside = { [weak self] in self?.phoneMedia.stepAside() ?? false }
+        phoneMedia.onNeed = { [weak self] in self?.macMedia.isNeededHere = $0 }
         notifier.onAuthorization = { [weak self] allowed in self?.notificationsDenied = !allowed }
         notifier.onDismiss = { [weak self] phone, key in self?.server?.send(["t": "note-dismiss", "key": key], to: phone) }
         notifier.onReply = { [weak self] phone, key, text in
@@ -156,6 +166,8 @@ final class LinkModel: ObservableObject {
         phoneControl.onlineChanged(ids)
         phoneScreen.onlineChanged(ids)
         macScreen.onlineChanged(ids)
+        macMedia.onlineChanged(ids)
+        phoneMedia.onlineChanged(ids)
         alarms.onlineChanged(ids)
     }
 
@@ -218,6 +230,8 @@ final class LinkModel: ObservableObject {
         case "touch-state": phoneControl.heard(m, from: phone)
         case "screen-off": phoneScreen.refused(m, from: phone)
         case "mac-screen-start", "mac-screen-stop", "mac-screen-next": macScreen.handle(m, from: phone)
+        case "media": phoneMedia.handle(m, from: phone)
+        case "media-ask", "media-do": macMedia.handle(m, from: phone)
         case "mac-ask":
             tellAboutMac(phone.id)
         case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
@@ -408,6 +422,7 @@ final class LinkModel: ObservableObject {
                       ("Photos", true), ("Telegram", true), ("WhatsApp", true), ("YouTube", false)]
             .map { PhoneApp(id: $0.0, name: $0.0, on: $0.1) }]
         if busy {
+            phoneMedia.loadPreviewData(phoneID: "p")
             ringing = ["p"]
             alarms.loadPreviewData()
             transfers = [LinkTransfer(id: "t", phoneID: "p", name: "Holiday video.mp4", size: 100, toPhone: true,

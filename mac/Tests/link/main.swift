@@ -2,6 +2,7 @@
 // input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
+// "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "alarms on|off", "snooze-for <minutes>", "alarm dismiss|snooze" (the first that rings), "alarms-state",
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -12,6 +13,16 @@ setvbuf(stdout, nil, _IOLBF, 0)
 setenv("DROIDDROP_LINK_ACCEPT", "1", 1)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+
+/// The menu bar items that are on the screen, each with where it is. NSApp.windows can also hold ones that macOS is done with.
+@MainActor func barItems() -> [String] {
+    let shown = Set((CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { $0[kCGWindowNumber as String] as? Int })
+    return NSApp.windows.filter { $0.className.contains("StatusBar") }.compactMap { w in
+        let what = "\(Int(w.frame.minX))+\(Int(w.frame.width))\(w.isVisible ? "" : " hidden")\(shown.contains(w.windowNumber) ? "" : " offscreen")"
+        if !w.isVisible { print("LEFTOVER", what) }
+        return w.isVisible ? what : nil
+    }
+}
 
 /// Noise all over the screen, 60 times a second: the most a video can be asked to carry.
 @MainActor final class Busy {
@@ -149,6 +160,19 @@ MainActor.assumeIsolated {
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "files": print("FILES", link.macFiles.state); if parts.count > 1 { link.macFiles.decide(parts[1] == "on") }
         case "versions": print("VERSIONS", (NSFileVersion.otherVersionsOfItem(at: URL(fileURLWithPath: parts[1])) ?? []).map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "-" })
+        case "media": // what this Mac thinks is playing, on both sides
+            func say(_ t: MediaTrack?) -> String { t.map { "\($0.title)/\($0.playing ? "playing" : "paused")/\(Int($0.position()))/\($0.picture?.count ?? 0)" } ?? "-" }
+            print("MEDIA mac=\(say(link.macMedia.track)) phone=\(say(link.phoneMedia.shown?.track)) broken=\(link.macMedia.isBroken)",
+                  "bar=\(link.phoneMedia.activity.way),\(barItems().count) \(barItems())")
+        case "media-flicker": // the item comes and goes faster than macOS can draw it, and ends up gone
+            for i in 0..<10 {
+                link.phoneMedia.inMenuBar = i % 2 == 0
+                if i % 3 == 0 { RunLoop.main.run(until: Date() + 0.03) }
+            }
+        case "media-tell": link.phoneMedia.tell(MediaCommand(rawValue: parts[1])!)
+        case "media-mac": link.macMedia.isOn = parts[1] == "on"
+        case "media-phone": link.phoneMedia.isOn = parts[1] == "on"
+        case "media-bar": link.phoneMedia.inMenuBar = parts[1] == "on"
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",

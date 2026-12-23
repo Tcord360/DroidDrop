@@ -40,7 +40,7 @@ def wait(what, check, seconds=30):
 
 
 def nodes():
-    adb("uiautomator dump /sdcard/ui.xml")
+    adb("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")  # it leaves the old one when the screen keeps moving
     try: found = list(ET.fromstring(adb("cat /sdcard/ui.xml")).iter("node"))
     except ET.ParseError: return []
     if any("isn't responding" in (n.get("text") or "") for n in found):  # a slow emulator's launcher
@@ -225,6 +225,79 @@ def apps():
     find_scrolling("All except 1")  # the summary under the row, which can be just below the screen's edge
     ask(t="apps-set", on=True)
     print("ok  so does the phone")
+
+
+def media():
+    """What plays on the Mac is this phone's media, also for widget apps; and what plays here goes to the Mac."""
+    apk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
+    subprocess.run(["adb", "install", "-r", "-g", apk], check=True, capture_output=True)
+    adb("cmd notification allow_listener test.droiddrop.player/player.Listener")
+    adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
+    def player(action, extra=""): return adb(f"am start-foreground-service -n test.droiddrop.player/player.PlayerService -a {action} {extra}")
+    def logged(tag): return re.findall(rf"{tag}\s*: (.*)", adb(f"logcat -d -s {tag}:I"))
+    def widget(press="", extra=""):
+        n = len(logged("Widget"))
+        player("widget", (f"--es do {press} " if press else "") + extra)
+        return wait("the widget app", lambda: logged("Widget")[n:])[-1].strip()
+
+    if not wait("the phone to ask for the Mac's media", lambda: said("media-ask"))[-1]["on"]: fail("the phone doesn't want the Mac's media")
+    song = {"t": "media", "on": True, "title": "Mac video", "artist": "Channel", "app": "Safari", "pkg": "com.apple.Safari", "playing": True, "pos": 60_000,
+            "dur": 300_000, "rate": 1, "can": ["play", "pause", "next", "previous", "seek"], "art": "m1"}
+    import io
+    from PIL import Image
+    cover = io.BytesIO(); Image.new("RGB", (480, 270), (20, 160, 60)).save(cover, "JPEG")
+    post("/picture?" + urllib.parse.quote(json.dumps(song)), cover.getvalue())
+    wait("a widget app to see it", lambda: widget() == "sees Mac video/Channel/playing/480")
+    widget("pause"); wait("Pause to reach the Mac", lambda: said("media-do", do="pause"))
+    if widget() != "sees Mac video/Channel/paused/480": fail("it should show as paused at once")
+    tell(**dict(song, playing=False))
+    adb("cmd statusbar expand-notifications"); time.sleep(3)
+    # Paused, because uiautomator waits for a screen that stands still, and Android's player moves while something plays.
+    wait("Android's own player to show it", lambda: find("Mac video"))
+    shot("20-mac-media")
+    adb("cmd statusbar collapse")
+    widget("next"); wait("Next to reach the Mac", lambda: said("media-do", do="next"))
+    widget("seek", "--ei pos 90000"); wait("the new place to reach the Mac", lambda: said("media-do", do="seek", pos=90_000))
+    if re.search(rf"{PKG}.*(GAIN|requestAudioFocus)", adb("dumpsys audio | grep -i -A15 'audio focus stack'")): fail("it took audio focus")
+    print("ok  what plays on the Mac is this phone's media, and a widget app controls it")
+
+    # ---- The other way around ----
+    if [m for m in said("media") if m["on"]]: fail(f"the Mac's own media came back: {said('media')}")
+    tell(t="media-ask", on=True)
+    wait("the phone to say that nothing plays", lambda: said("media", on=False))
+    player("start")
+    m = wait("the phone's song", lambda: [m for m in said("media", title="Phone song 1") if m["art"]])[-1]
+    if (m["artist"], m["app"], m["playing"], m["dur"], m["pkg"]) != ("Phone band", "Test player", True, 200_000, "test.droiddrop.player"): fail(f"wrong song: {m}")
+    if not 29_000 < m["pos"] < 60_000 or not 500 < m["payload"] < 200_000: fail(f"wrong place or picture: {m}")
+    def last(): return said("media")[-1]
+    tell(t="media-do", do="pause"); wait("it to pause", lambda: not last()["playing"])
+    if last()["payload"]: fail("the same picture twice")
+    tell(t="media-do", do="play"); wait("it to play", lambda: last()["playing"])
+    tell(t="media-do", do="next"); wait("the next song", lambda: last()["title"] == "Phone song 2")
+    tell(t="media-do", do="seek", pos=120_000); wait("the new place", lambda: 119_000 < last()["pos"] < 135_000)
+    if [p.strip() for p in logged("Player")] != ["pressed pause", "pressed play", "pressed next", "pressed seek"]: fail(f"the player heard {logged('Player')}")
+    time.sleep(3); n = len(said("media")); time.sleep(5)
+    if len(said("media")) != n: fail("the phone keeps talking while nothing changes")
+    if [m for m in said("media") if m.get("title") == "Mac video"]: fail("the Mac's own media came back")
+    if widget() != "sees Mac video/Channel/paused/480": fail("the Mac's media should still be there")
+    print("ok  what plays here goes to the Mac, which controls it, and nothing goes round in circles")
+
+    # ---- Switches, and losing the Mac ----
+    player("stop"); wait("the song to end on the Mac", lambda: not last()["on"])
+    open_app(); tap("Mac", exact=True)
+    tap("What plays on your Mac", scroll=True)
+    wait("the Mac to hear it's off", lambda: not said("media-ask")[-1]["on"])
+    shot("21-media-switches")
+    if widget() != "sees nothing": fail("it's still there after turning it off")
+    tap("What plays on your Mac")
+    wait("the Mac to hear it's on", lambda: said("media-ask")[-1]["on"])
+    tell(**song); wait("it to come back", lambda: widget().startswith("sees Mac video"))
+    asked = len(said("media-ask"))
+    post("/drop")
+    wait("the phone to be back", lambda: mac()["online"] and len(said("media-ask")) > asked, 60)
+    if widget() != "sees nothing": fail("media of a Mac that was gone")
+    adb("am force-stop test.droiddrop.player")
+    print("ok  it goes with the switch and with the connection")
 
 
 def message_from(number):
@@ -811,7 +884,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
