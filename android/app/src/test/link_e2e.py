@@ -79,7 +79,7 @@ def to_top():
     for _ in range(6):
         for _ in range(4): adb("input swipe 500 700 500 1600 200")
         time.sleep(1)
-        if find("Connection", exact=True) is not None: return
+        if find("Chip", exact=True) is not None: return  # the first thing about the Mac
     fail("the Mac tab doesn't scroll to its start")
 
 
