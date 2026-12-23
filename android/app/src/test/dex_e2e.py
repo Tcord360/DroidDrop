@@ -4,7 +4,7 @@ desktop comes up on the same kind of display, and everything else is the same.
 
     dex_e2e.py <folder for pictures>
 """
-import json, os, re, socket, struct, subprocess, sys, threading, time
+import base64, json, os, re, socket, struct, subprocess, sys, threading, time
 import xml.etree.ElementTree as ET
 
 SHOTS = sys.argv[1]
@@ -74,6 +74,9 @@ class Mac:
     def shot(self, name):
         open("/tmp/dex.h264", "wb").write(self.video)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "/tmp/dex.h264", "-update", "1", f"{SHOTS}/{name}.png"])
+        # Small, in the log too, for whoever can't download GitHub's artifacts.
+        small = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"{SHOTS}/{name}.png", "-vf", "scale=800:-2", "-q:v", "9", "-f", "mjpeg", "-"], capture_output=True).stdout
+        print(f"PICTURE {name} {base64.b64encode(small).decode()}")
 
 
 def fail(what):
@@ -89,7 +92,7 @@ def wait(what, check, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
         r = check()
-        if r: return r
+        if r is not None and r is not False and r != []: return r
         time.sleep(0.5)
     fail("waiting for " + what)
 
