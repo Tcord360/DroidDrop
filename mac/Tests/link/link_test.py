@@ -3,11 +3,12 @@
 
     link_test.py <test program> <empty folder>
 """
-import glob, hashlib, json, os, re, shutil, socketserver, stat, subprocess, sys, threading, time, uuid
+import glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
 from clip_peer import Phone, video
+import cable_peer
 
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
@@ -122,7 +123,7 @@ def picture_lag(phone, w, confirms, mbit=6, seconds=6):
 
 def receive_file(w):
     begin, _ = expect(w, "file-begin")
-    data = b""
+    data = bytearray()
     while True:
         h, p = w.recv()
         if h["t"] == "file-data": data += p
@@ -524,7 +525,7 @@ try:
             now = [l for l in output().splitlines() if l.startswith("CALENDAR ")]
             if now and re.fullmatch(until, now[-1]): break
             try: h, _ = w.recv()
-            except TimeoutError: continue
+            except (TimeoutError, socket.timeout): continue  # the same thing, but not before Python 3.10
             if not h["t"].startswith("cal-"): continue
             calls.append(h["t"])
             if h["t"] == "cal-list": answer(h, json.dumps([{"id": "5", "name": "anna@example.com", "account": "anna@example.com", "color": "#4285F4"}]).encode())
@@ -563,6 +564,59 @@ try:
     if stat.S_IMODE(os.stat(glob.glob(os.path.join(folder, "calendars-*.json"))[0]).st_mode) != 0o600: fail("others can read the calendar file")
     print("ok  a change on the phone reaches the Mac, and what's deleted on the phone stays on the Mac")
     w.send({"t": "cal-state", "on": False}); calendars("CALENDAR needsPhone .*")
+
+    # ---- The cable. A socket stands in for it: GitHub's Macs have no phone plugged in. ----
+    tell("files on"); expect(w, "mac")
+    door = socket.create_server(("127.0.0.1", 0))
+    tell(f"cable {door.getsockname()[1]}")
+    c = cable_peer.Cable(door.accept()[0], phone=phone.id, name="Test Phone", paired=cable_peer.token_hash("secret"))
+    if not c.up.wait(10): fail("the Mac didn't answer over the cable")
+    if c.hello.get("proof") != cable_peer.proof("secret", c.session): fail(f"no proof that it's the paired Mac: {c.hello}")
+    def cables(): tell("cable-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("CABLE")][-1]
+    wait("the Mac to know which phone it is", lambda: phone.id in cables())
+
+    f = phone.connect(tunnel="files"); fine("roots")
+    wired = Phone(port=c.forward("link"), name="Test Phone")
+    wired.id, wired.key = phone.id, phone.key
+    w2 = wired.connect()
+    try:
+        while True: w.recv()
+    except (ConnectionError, OSError): pass
+    w = w2
+    w.send({"t": "status", "battery": 58, "charging": True})
+    wait("the battery level over the cable", lambda: state("online=1 battery=58,true"))
+    fine("roots")
+    print("ok  moves to the cable, and what has a connection of its own goes on")
+
+    path = os.path.join(folder, "cable.bin")
+    data = os.urandom(150_000_000)
+    open(path, "wb").write(data)
+    start = time.time()
+    tell(f"send {path}")
+    begin, got = receive_file(w)
+    if got != data: fail("the file differs")
+    print(f"ok  150 MB over the cable, {150 / (time.time() - start):.0f} MB/s with this test's slow end")
+    w.send({"t": "file-ok", "id": begin["id"]})
+    for s in (c.open("nothing"), c.open("clip")):
+        s.settimeout(5)
+        if s.recv(1): fail("something answered")
+    print("ok  only leads to this app's own ports")
+
+    c.start_over()
+    try: w.recv(); fail("a connection survived starting over")
+    except (ConnectionError, OSError): pass
+    if not c.up.wait(5): fail("it doesn't start over")
+    w = wired.connect(); wait("online", lambda: state("online=1"))
+    # Something else than a greeting, as after this app was restarted.
+    c.raw(b"\xff" * 100)
+    time.sleep(1.5); c.say(cable_peer.PING)
+    wait("the Mac to ask for a new greeting", lambda: c.hello["session"] == c.session and c.up.is_set())
+    wait("another connection", lambda: wired.connect())
+    c.pull()
+    wait("the Mac to notice that it's out", lambda: phone.id not in cables())
+    w = phone.connect(); wait("online over Wi-Fi", lambda: state("online=1"))
+    tell("cable-usb"); time.sleep(0.5)
+    print("ok  starts over, and goes on over Wi-Fi when it's pulled;", [l for l in output().splitlines() if l.startswith("USB")])
 
     tell("forget")
     try:

@@ -235,9 +235,19 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.handle(event) }
         }
         self.service = service
+        link.cable.port = { [weak service, weak server = link.server] name in
+            switch name {
+            case "photos": return service?.port
+            case "link": return server?.port
+            case "clip": return 8766 // Clipboard Sync, another MacMod's tool; nothing listens there without it
+            default: return nil
+            }
+        }
+        link.cable.token = { [store] hash in store.allDevices().first { Cable.hash(ofToken: $0.token) == hash }?.token }
         applySleepSettings()
         if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }
         service.start()
+        link.cable.start()
         refresh(scanDisk: true)
         startImports() // anything left over from last time
         // For the automatic test of the Update button.
