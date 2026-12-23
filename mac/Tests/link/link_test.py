@@ -341,6 +341,65 @@ try:
         if lag > 0.4: fail(f"on slow Wi-Fi the picture runs {lag:.2f} s behind")
         print(f"ok  this Mac's screen goes to the phone, {len(p)} bytes for the first picture")
 
+    # ---- A display of the phone's own ----
+    if "MAYCAPTURE true" in output():
+        def displays():
+            tell("displays"); time.sleep(0.4)
+            return [l for l in output().splitlines() if l.startswith("DISPLAYS")][-1].split()[1:]
+        def extra(tall):
+            w.send({"t": "mac-screen-start", "extra": True, "w": 2340, "h": 1080, "tall": tall, "seen": True, "pointer": False})
+            while True:
+                m = expect(w, "mac-screen")[0]
+                if m.get("failed"): fail(f"no extra display: {displays()}")
+                if "id" in m: return m
+                print("     macOS asks about the display, or is slow")
+        def first_picture(s):
+            h, config = expect(s, "format")
+            if (h["w"], h["h"]) != (2340, 1080): fail(f"the picture should have the phone's pixels: {h}")
+            h, p = expect(s, "frame")
+            s.send({"t": "seen", "n": h["n"]})
+            return config + p
+        own = displays()
+        started = time.time()
+        m = extra(720)
+        if not m["extra"] or m["wide"] != 1560: fail(f"wrong answer: {m}")
+        now = displays()
+        print("    ", own, "->", now, f"in {time.time() - started:.1f} s")
+        new = [d for d in now if d not in own]
+        if len(now) != len(own) + 1 or len(new) != 1 or not new[0].endswith("1560x720@3120x1440"): fail(f"no display of 1560x720 points with twice the pixels: {now}")
+        s = phone.connect(tunnel=m["id"])
+        video_file = first_picture(s)
+        # What's on it is what the phone gets: a red window there. The file is for looking at.
+        tell("paint 1560"); wait("a window on it", lambda: "PAINTED yes" in output())
+        s.sock.settimeout(1)
+        end = time.time() + 2
+        while time.time() < end:
+            try: h, p = s.recv()
+            except OSError: break
+            if h["t"] == "frame": video_file += p; s.send({"t": "seen", "n": h["n"]})
+        open(os.path.join(folder, "second-display.h264"), "wb").write(video_file)
+        w.send({"t": "control-start"}); expect(w, "control")
+        before = len(events())
+        control("to", x=0.5, y=0.5)
+        wait("the touch", lambda: len(events()) > before)
+        x, y = map(int, new[0].split(",")[:2])
+        if f"x={x + 779} y={y + 359}" not in events()[-1]: fail(f"a touch in the middle of {new[0]} went to {events()[-1]}")
+        # Out of sight for a moment, it stays, and the same one comes back.
+        w.send({"t": "mac-screen-stop", "keep": True}); s.sock.close(); time.sleep(3)
+        if displays() != now: fail(f"it should stay for a while: {displays()}")
+        m = extra(720)
+        if displays() != now: fail(f"coming back changed the displays: {displays()}")
+        s = phone.connect(tunnel=m["id"]); first_picture(s)
+        w.send({"t": "mac-screen-stop", "keep": True}); s.sock.close()
+        m = extra(900)
+        other = [d for d in displays() if d not in own]
+        if len(other) != 1 or not other[0].endswith("1950x900@3900x1800"): fail(f"another size: {displays()}")
+        s = phone.connect(tunnel=m["id"]); first_picture(s)
+        w.send({"t": "mac-screen-stop"}); s.sock.close()
+        wait("the display to go", lambda: displays() == own)
+        w.send({"t": "control-stop"})
+        print("ok  the phone gets a display of its own, which goes away with it")
+
     # ---- This Mac's files on the phone ----
     HOME = os.path.join(os.path.expanduser("~"), f"DroidDrop test {uuid.uuid4().hex[:8]}")
     base = "home/" + os.path.basename(HOME)
