@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import com.photosync.android.cable.Cable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -21,6 +22,9 @@ class Discovery(private val context: Context) {
 
     /** Browses for [durationMs] and returns every DroidDrop Mac that could be resolved. */
     suspend fun discover(durationMs: Long = 6_000): List<FoundMac> {
+        // Nothing beats the cable.
+        val wired = Cable.mac()
+        if (wired != null && (Cable.state.value?.ours == true || !Prefs(context).isPaired)) return listOf(wired)
         val bonjour = browse(SERVICE_TYPE, durationMs)
         // Macs on this phone's hotspot, where Bonjour often doesn't reach.
         val hotspot = LocalScan.scan(LocalScan.hotspotPrefixes(context))

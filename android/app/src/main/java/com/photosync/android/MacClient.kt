@@ -14,7 +14,15 @@ class StoppedException : IOException("Stopped")
 /** Talks to the DroidDrop Mac app over plain HTTP on the local network. */
 class MacClient(private val host: String, private val port: Int, private val token: String? = null) {
 
+    companion object {
+        /** As a host: the Mac at the other end of the cable (Cable.kt). */
+        const val CABLE = "cable"
+        /** The port on this phone that leads there, or null without a cable, or when a token shouldn't go to that Mac. */
+        @Volatile var cablePort: (hasToken: Boolean) -> Int? = { null }
+    }
+
     private fun url(path: String): URL {
+        if (host == CABLE) return URL("http://127.0.0.1:${cablePort(token != null) ?: throw IOException("The cable isn't connected")}$path")
         val h = if (host.contains(':')) "[$host]" else host // IPv6 literal
         return URL("http://$h:$port$path")
     }

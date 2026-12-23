@@ -2,6 +2,7 @@ package com.photosync.android.link
 
 import android.content.Context
 import com.photosync.android.Prefs
+import com.photosync.android.cable.Cable
 import com.photosync.android.clip.ClipLink
 
 /** More encrypted connections to the Mac, for what would hold up the main one. */
@@ -10,6 +11,7 @@ object LinkTunnels {
     fun open(context: Context, id: String): ClipLink? {
         val prefs = LinkPrefs(context)
         val key = prefs.key ?: return null
+        if (Cable.isUp) runCatching { return ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key, id) }
         val host = Prefs(context).host ?: return null
         return ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id)
     }

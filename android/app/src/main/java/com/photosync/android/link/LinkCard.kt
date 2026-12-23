@@ -17,6 +17,7 @@ import com.photosync.android.MacClient
 import com.photosync.android.Prefs
 import com.photosync.android.R
 import com.photosync.android.UnauthorizedException
+import com.photosync.android.cable.Cable
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.PairedMac
 import com.photosync.android.clip.RefusedException
@@ -58,6 +59,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     Group {
         SwitchItem(R.drawable.sym_sync, "Connection", when {
             !on -> "Off"
+            state.connected && state.cable -> "Connected with a cable"
             state.connected -> "Connected"
             else -> "Looking for your Mac…"
         }, on) {
@@ -155,15 +157,14 @@ private fun SetUp(photos: Prefs, prefs: LinkPrefs, onPaired: () -> Unit) {
     /** Runs on a background thread. Asks over the paired photo connection, then agrees on a key. */
     suspend fun pair(): Pair<PairedMac, Int> {
         val token = photos.token ?: throw UnauthorizedException()
-        val saved = photos.host
-        val port = runCatching { MacClient(saved!!, photos.port, token).openLink(prefs.phoneId) }.getOrElse { first ->
+        val port = runCatching { photos.macClient(token)!!.openLink(prefs.phoneId) }.getOrElse { first ->
             if (first is UnauthorizedException || first is MacClient.TooOldException) throw first
             // The Mac may have another address now.
             val mac = Discovery(context).discover().firstOrNull { it.serviceName == photos.serviceName || it.serviceName == photos.macName }
                 ?: throw first
             MacClient(mac.host, mac.port, token).openLink(prefs.phoneId).also { photos.host = mac.host; photos.port = mac.port }
         }
-        return ClipLink.pair(photos.host!!, port, prefs.phoneId, prefs.phoneName) { code, name ->
+        return ClipLink.pair(if (MacClient.cablePort(true) != null) Cable.LINK else photos.host!!, port, prefs.phoneId, prefs.phoneName) { code, name ->
             val answer = CompletableFuture<Boolean>()
             // If this screen is gone, nobody can answer.
             if (scope.launch { answered = false; question = Triple(code, name, answer) }.isCancelled) answer.complete(false)

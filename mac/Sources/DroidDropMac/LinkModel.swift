@@ -66,6 +66,8 @@ final class LinkModel: ObservableObject {
     let macMedia: MacMedia
     let phoneMedia: PhoneMedia
     let alarms: PhoneAlarms
+    /// The cable between them, when there is one.
+    let cable: Cable
     private let isPreview: Bool
     private let notifier: PhoneNotifier
     private let panels = LinkPanels()
@@ -79,6 +81,7 @@ final class LinkModel: ObservableObject {
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview)
+        cable = Cable(preview: preview, macName: macName)
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -151,6 +154,8 @@ final class LinkModel: ObservableObject {
         alarms.show = { [weak self] in self?.notifier.show($0) }
         alarms.hide = { [weak self] in self?.notifier.remove($0) }
         alarms.onTurnedOn = { [weak self] in self?.askForNotifications() }
+        cable.pairedPhoneCharges = { [weak self] in self?.battery.values.contains { $0.charging } ?? false }
+        cable.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -222,6 +227,7 @@ final class LinkModel: ObservableObject {
         case "status":
             guard let percent = m.header["battery"] as? Int, (0...100).contains(percent) else { return }
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
+            cable.phoneCharges()
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
@@ -416,6 +422,7 @@ final class LinkModel: ObservableObject {
         let phone = LinkedPhone(id: "p", name: "Samsung SM-S721B", key: Data(), pairedAt: Date(), deviceID: "1")
         phones = [phone]
         online = ["p"]
+        if busy { cable.loadPreviewData(phoneID: "p") }
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
         storage.loadPreviewData(phoneID: "p", open: busy)
         apps = ["p": [("Calendar", true), ("Candy Game", false), ("Gmail", true), ("Instagram", false), ("Messages", true),

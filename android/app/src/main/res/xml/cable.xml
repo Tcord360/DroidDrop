@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What DroidDrop on the Mac calls itself when it asks to use the cable (AndroidUSB.swift). -->
+<resources>
+    <usb-accessory manufacturer="DroidDrop" model="DroidDrop for Mac" />
+</resources>

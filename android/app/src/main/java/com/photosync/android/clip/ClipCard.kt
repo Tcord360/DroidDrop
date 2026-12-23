@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.photosync.android.FoundMac
 import com.photosync.android.R
+import com.photosync.android.cable.Cable
 import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -142,7 +143,7 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
         if (searching) Searching("Looking for Macs…")
         error?.let { Detail(it, error = true) }
     }
-    macs.forEach { mac -> Item(R.drawable.sym_laptop_mac, mac.serviceName, mac.host, onClick = { if (!busy) pair(mac) }) }
+    macs.forEach { mac -> Item(R.drawable.sym_laptop_mac, mac.serviceName, if (mac.host == Cable.CLIP) "Connected with a cable" else mac.host, onClick = { if (!busy) pair(mac) }) }
     Item(R.drawable.sym_refresh, "Look again", onClick = { if (!searching && !busy) search() })
     Block {
         OutlinedTextField(

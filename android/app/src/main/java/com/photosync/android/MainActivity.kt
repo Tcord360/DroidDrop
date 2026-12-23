@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.photosync.android.cable.Cable
 import com.photosync.android.clip.ClipCard
 import com.photosync.android.clip.ClipSyncService
 import com.photosync.android.link.LinkCard
@@ -52,10 +53,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PhoneScreen.appOpened(this)
+        if (!Cable.isUp) Cable.openAccessory(this, ask = true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Cable.start(this)
         SyncWorker.armInstant(this) // make sure the new-photo watcher is running
         ClipSyncService.startIfOn(this)
         LinkService.startIfOn(this)
@@ -386,7 +389,7 @@ private fun PairingCard(prefs: Prefs, onPaired: () -> Unit) {
             if (searching) Searching("Searching the network…")
             error?.let { Detail(it, error = true) }
         }
-        macs.forEach { mac -> Item(R.drawable.sym_laptop_mac, mac.serviceName, mac.host, onClick = { selected = mac }) }
+        macs.forEach { mac -> Item(R.drawable.sym_laptop_mac, mac.serviceName, if (mac.host == Cable.HOST) "Connected with a cable" else mac.host, onClick = { selected = mac }) }
         Item(R.drawable.sym_refresh, "Search again", onClick = { if (!searching) search() })
         Item(R.drawable.sym_edit, "Enter IP address", onClick = { showManual = !showManual })
         if (showManual) Block {
@@ -430,6 +433,7 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
         prefs.macName = pr.macName
         prefs.token = pr.token
         prefs.clearSyncedCache()
+        if (mac.host == Cable.HOST) Cable.paired()
     }
 
     fun startFresh() {
@@ -443,6 +447,7 @@ private fun PairDialog(mac: FoundMac, prefs: Prefs, onDismiss: () -> Unit, onPai
         busy = true; error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
+                if (mac.host == Cable.HOST) Cable.paired()
                 runCatching { MacClient(mac.host, mac.port, pending!!.second.token).restore(p.id) }
             }
             busy = false
@@ -547,8 +552,10 @@ private fun PairedMac(prefs: Prefs, onForget: () -> Unit) {
     val context = LocalContext.current
     var recheck by remember { mutableStateOf(false) }
     var unpair by remember { mutableStateOf(false) }
+    val cable by Cable.state.collectAsState()
     Group("Paired Mac") {
-        Item(R.drawable.sym_laptop_mac, prefs.macName ?: "Mac", "${prefs.host}:${prefs.port}")
+        Item(R.drawable.sym_laptop_mac, prefs.macName ?: "Mac",
+            if (cable?.ours == true) "Connected with a cable" else if (prefs.host == Cable.HOST) "Paired over the cable" else "${prefs.host}:${prefs.port}")
         if (prefs.macWakeIntervalMinutes > 0) Item(R.drawable.sym_schedule, "Wakes every ${prefs.macWakeIntervalMinutes} minutes",
             "To receive photos while it's asleep" + when {
                 prefs.macRequirePhoneCharging -> ", only while this phone charges"

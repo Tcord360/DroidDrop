@@ -27,6 +27,7 @@ import com.photosync.android.MacClient
 import com.photosync.android.MainActivity
 import com.photosync.android.Prefs
 import com.photosync.android.R
+import com.photosync.android.cable.Cable
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.ClipMessage
 import com.photosync.android.clip.RefusedException
@@ -47,7 +48,7 @@ import java.util.concurrent.TimeUnit
  * It's Clipboard sync's connection (ClipLink) to another port, with other messages; README.md lists them.
  */
 class LinkService : Service() {
-    data class State(val connected: Boolean = false, val problem: String? = null, val event: String? = null)
+    data class State(val connected: Boolean = false, val cable: Boolean = false, val problem: String? = null, val event: String? = null)
 
     companion object {
         private const val CHANNEL = "link"
@@ -88,6 +89,9 @@ class LinkService : Service() {
             Outbox.clear(context)
         }
 
+        /** The cable was plugged in or pulled: move to it, or do without. */
+        fun cableChanged(context: Context) { running?.cableChanged() ?: startIfOn(context) }
+
         /** Sends a message if the Mac is connected right now. [payload] is made off the main thread. */
         fun send(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) { running?.post(header, payload) }
 
@@ -127,6 +131,10 @@ class LinkService : Service() {
     private val tunnelThreads = Executors.newCachedThreadPool()
     private lateinit var awake: PhoneStorage.Awake
     @Volatile private var link: ClipLink? = null
+    /** Whether [link] goes over the cable. */
+    @Volatile private var wired = false
+    /** A connection over the cable that takes over from the one over Wi-Fi. */
+    @Volatile private var successor: ClipLink? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
     @Volatile private var lastStatus = ""
@@ -140,6 +148,7 @@ class LinkService : Service() {
         ringer = Ringer(this) { on -> ringingChanged(on) }
         awake = PhoneStorage.Awake(this)
         running = this
+        Cable.start(this)
         MacDocuments.rootsChanged(this)
         getSystemService(NotificationManager::class.java).run {
             createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN))
@@ -181,7 +190,7 @@ class LinkService : Service() {
         tunnelThreads.shutdown()
         awake.end()
         val open = link
-        Thread { open?.close(); closeTunnels() }.start() // closing touches the network
+        Thread { open?.close(); successor?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
 
@@ -206,6 +215,28 @@ class LinkService : Service() {
         }
     }
 
+    private fun cableChanged() {
+        wake.offer(Unit)
+        if (Cable.isUp) runCatching { timer.execute(::moveToCable) }
+    }
+
+    /**
+     * Opens a second connection over the cable and goes on there. The Mac hangs up the first one; what has
+     * a connection of its own, like a screen that's being shown, doesn't notice.
+     */
+    private fun moveToCable() {
+        val old = link ?: return
+        if (stopped || wired || !Cable.isUp) return
+        val key = prefs.key ?: return
+        // A file starts over on another connection: let it finish first.
+        if (awaiting.isNotEmpty() || receiver.isBusy) { timer.schedule(::moveToCable, 3, TimeUnit.SECONDS); return }
+        val next = runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.getOrNull() ?: return
+        val late = synchronized(tunnels) { (link !== old || stopped).also { if (!it) successor = next } }
+        if (late) return next.close()
+        // Usually the Mac already did.
+        timer.schedule({ old.close() }, 2, TimeUnit.SECONDS)
+    }
+
     private fun ping() = post(JSONObject().put("t", "ping"))
 
     private fun post(header: JSONObject, payload: () -> ByteArray = { ByteArray(0) }) {
@@ -228,19 +259,21 @@ class LinkService : Service() {
         val waits = longArrayOf(1, 3, 8, 20, 60, 180) // seconds
         var attempt = 0
         while (!stopped) {
-            val open = connect(search = attempt != 1)
+            val moved = successor
+            successor = null
+            val open = if (moved != null) moved.also { wired = true } else connect(search = attempt != 1)
             if (open != null) {
                 attempt = 0
                 awaiting.clear()
                 link = open
                 lastHeard = System.currentTimeMillis()
-                update { it.copy(connected = true, problem = null) }
+                update { it.copy(connected = true, cable = wired, problem = null) }
                 lastStatus = ""
                 lastStorage = ""
                 sendStatus()
                 sendStorage()
                 askAboutMac()
-                MediaLink.connected(this)
+                if (moved == null) MediaLink.connected(this)
                 Alarms.tellAll(this)
                 wakeFileSender()
                 MacEdits.send(this)
@@ -249,17 +282,12 @@ class LinkService : Service() {
                 } catch (e: Exception) {
                     Log.i(TAG, "Disconnected: $e")
                 } finally {
-                    link = null
+                    synchronized(tunnels) { link = successor }
                     open.close()
-                    closeTunnels()
-                    MacFiles.lost()
                     receiver.reset()
-                    PhoneControlService.lost()
-                    MacControl.lost()
-                    MediaLink.lost()
-                    main.post { ringer.stop() } // nobody could stop it from the Mac any more
-                    if (!stopped) update { it.copy(connected = false) }
+                    if (link == null) lost()
                 }
+                if (link != null && !stopped) continue // it moved to the cable
             }
             if (stopped) break
             try {
@@ -268,7 +296,17 @@ class LinkService : Service() {
         }
     }
 
-    /** Tries the address that worked last, asks the Mac for its current port, then looks around the network. */
+    private fun lost() {
+        closeTunnels()
+        MacFiles.lost()
+        PhoneControlService.lost()
+        MacControl.lost()
+        MediaLink.lost()
+        main.post { ringer.stop() } // nobody could stop it from the Mac any more
+        if (!stopped) update { it.copy(connected = false, cable = false) }
+    }
+
+    /** Tries the cable, then the address that worked last, asks the Mac for its current port, then looks around the network. */
     private fun connect(search: Boolean): ClipLink? {
         val key = prefs.key ?: return null
         val photos = Prefs(this)
@@ -279,6 +317,8 @@ class LinkService : Service() {
             refused = refused || e.code == "unknown-phone"; null
         } catch (e: Exception) { null }
 
+        wired = false
+        if (Cable.isUp) runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
         val host = photos.host
         if (host != null) {
             attempt(host, prefs.port)?.let { return it }
@@ -426,8 +466,6 @@ class LinkService : Service() {
 
     /** The Mac has something to ask about files: give it a connection of its own, so nothing else has to wait. */
     private fun openStorage(id: String, base: String) {
-        val key = prefs.key ?: return
-        val host = Prefs(this).host ?: return
         if (!prefs.shareStorage || !PhoneStorage.isAllowed(this)) return sendStorage()
         if (base.length < 16 || tunnels.size >= 32) return
         awake.busy()
@@ -435,7 +473,7 @@ class LinkService : Service() {
         runCatching {
             tunnelThreads.execute {
                 try {
-                    StorageTunnel(ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id), awake::busy).use {
+                    StorageTunnel(LinkTunnels.open(this, id) ?: return@execute, awake::busy).use {
                         tunnels += it
                         try { if (link === main && !stopped) PhoneStorage.serve(this, it, base) } finally { tunnels -= it }
                     }
@@ -503,7 +541,7 @@ class LinkService : Service() {
     private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_link)
         .setContentTitle("Phone and Mac")
-        .setContentText(if (state.value.connected) "Connected to ${prefs.macName}" else "Looking for ${prefs.macName}")
+        .setContentText(if (state.value.connected) "Connected to ${prefs.macName}${if (state.value.cable) " with a cable" else ""}" else "Looking for ${prefs.macName}")
         .setOngoing(true).setShowWhen(false).setSilent(true)
         .setPriority(NotificationCompat.PRIORITY_MIN)
         .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),

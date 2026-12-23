@@ -34,11 +34,16 @@ class FileReceiver(private val open: (name: String) -> Target) {
     private class Incoming(val target: Target, val size: Long) { var got = 0L }
 
     private val incoming = HashMap<String, Incoming>()
+    /** A file is on its way. */
+    @Volatile var isBusy = false
+        private set
     /** Files that arrived; a Mac that missed the confirmation sends them again. */
     private val done = HashSet<String>()
 
     /** Handles a "file-…" message and returns the answer for the Mac, if there is one. */
-    fun handle(m: ClipMessage): JSONObject? {
+    fun handle(m: ClipMessage): JSONObject? = take(m).also { isBusy = incoming.isNotEmpty() }
+
+    private fun take(m: ClipMessage): JSONObject? {
         val id = m.header.optString("id")
         return try {
             when (m.type) {
@@ -73,6 +78,7 @@ class FileReceiver(private val open: (name: String) -> Target) {
     fun reset() {
         incoming.values.forEach(::abandon)
         incoming.clear()
+        isBusy = false
     }
 
     private fun abandon(file: Incoming) {
