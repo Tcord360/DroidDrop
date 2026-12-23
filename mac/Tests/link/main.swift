@@ -3,7 +3,7 @@
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
-// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
@@ -122,6 +122,8 @@ MainActor.assumeIsolated {
         case "apps-state":
             print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
         case "alarms": link.alarms.isOn = parts[1] == "on"
+        case "signals": print("SIGNALS follows=\(NativeBanners.isAllowed) vibrates=\(link.alarms.signals.canVibrate)")
+        case "sound": link.alarms.signals.repeats = parts[1] == "again"; link.alarms.signals.sound = parts[1] == "none" ? "" : "Tink"
         case "glass": link.alarms.glass = GlassKind(rawValue: parts[1])!
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!

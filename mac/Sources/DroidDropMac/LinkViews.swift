@@ -178,6 +178,7 @@ struct LinkSettings: View {
             FooterText(link.noteOpening.explanation)
         }
         AlarmSettings(alarms: link.alarms)
+        AlarmSignalSettings(signals: link.alarms.signals)
         CableSettings(cable: link.cable)
         Section {
             Toggle(isOn: $storage.automatic) {

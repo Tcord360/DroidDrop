@@ -1,5 +1,4 @@
 import AppKit
-import AudioToolbox
 import SwiftUI
 
 /// Alarms that ring on the phone, at the top right of the screen. Looks like a notification, but it's a window of our
@@ -9,6 +8,7 @@ import SwiftUI
 final class AlarmPanel {
     private let alarms: PhoneAlarms
     private let stack = AlarmStack()
+    private let banners = NativeBanners()
     private var panel: NSPanel?
     private var scrolling: Any?
     private var scrolled: CGFloat = 0
@@ -25,7 +25,7 @@ final class AlarmPanel {
         }
         stack.start(alarm.key, alarms.stay)
         fit()
-        if isNew { AlarmSound.play() }
+        if isNew { alarms.signals.start() }
     }
 
     /// Only when it's still on the screen.
@@ -39,6 +39,7 @@ final class AlarmPanel {
         guard stack.shown.contains(where: { $0.key == key }) else { return }
         stack.stop(key)
         withAnimation(.easeIn(duration: 0.25)) { stack.shown.removeAll { $0.key == key } }
+        if stack.shown.isEmpty { alarms.signals.stop() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.fit() }
     }
 
@@ -64,6 +65,8 @@ final class AlarmPanel {
         p.contentView = FirstClickView(rootView: AlarmStackView(stack: stack, alarms: alarms) { [weak self] in self?.leave($0) }
             .frame(width: Self.width))
         panel = p
+        banners.changed = { [weak self] in self?.fit(moving: true) }
+        banners.start()
         // Swiping it away with two fingers, like a notification.
         scrolling = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             MainActor.assumeIsolated { self?.scroll(e) }
@@ -79,10 +82,11 @@ final class AlarmPanel {
         if scrolled > 60, let key = stack.hovered { scrolled = 0; leave(key) }
     }
 
-    /// As big as what's in it, under the menu bar.
-    private func fit() {
+    /// As big as what's in it, under the menu bar and below macOS's own notifications.
+    private func fit(moving: Bool = false) {
         guard let panel, let view = panel.contentView else { return }
         guard !stack.shown.isEmpty else {
+            banners.stop()
             panel.orderOut(nil)
             if let scrolling { NSEvent.removeMonitor(scrolling) }
             scrolling = nil
@@ -93,20 +97,22 @@ final class AlarmPanel {
         let height = view.fittingSize.height
         guard let screen = (panel.isVisible ? panel.screen : nil) ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let area = screen.visibleFrame
-        panel.setFrame(NSRect(x: area.maxX - Self.width, y: area.maxY - height, width: Self.width, height: height), display: true)
+        var frame = NSRect(x: area.maxX - Self.width, y: area.maxY - height, width: Self.width, height: height)
+        if let bottom = banners.bottom, let main = NSScreen.screens.first {
+            let down = bottom - (main.frame.maxY - area.maxY)
+            if down > area.height * 0.6 { frame.origin.x -= 360 } // Notification Center is open: next to it
+            else if down > 0 { frame.origin.y -= down - 5 } // 7 between two, and 12 is already in the window
+        }
+        if moving {
+            // With them: they come in with this spring and leave in a quarter of a second.
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = banners.bottom == nil ? 0.25 : 0.45
+                c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else { panel.setFrame(frame, display: true) }
         panel.orderFrontRegardless()
     }
-}
-
-/// macOS plays it for us. NSSound opens the sound device in here, which can wait, and even had macOS ask about the microphone.
-private enum AlarmSound {
-    private static let id: SystemSoundID = {
-        var id: SystemSoundID = 0
-        AudioServicesCreateSystemSoundID(URL(fileURLWithPath: "/System/Library/Sounds/Glass.aiff") as CFURL, &id)
-        return id
-    }()
-
-    static func play() { DispatchQueue.global(qos: .userInitiated).async { AudioServicesPlaySystemSound(id) } }
 }
 
 /// The first click counts, also when another app is in front.
