@@ -39,6 +39,10 @@ enum UIRenderer {
                         .frame(width: 344).padding(20).background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: outputDir.appendingPathComponent("alarm-\(name).png"))
             }
+            render(PatternRecorder(title: "From Glass", taps: [(0, 3), (300, 1), (450, 1), (600, 2), (1200, 3), (1500, 1), (1650, 1), (1800, 2)].map {
+                VibrationTap(at: $0.0, strength: .init(rawValue: $0.1)!)
+            }) { _ in }.background(Color(nsColor: .windowBackgroundColor)),
+                   appearance: appearance, to: outputDir.appendingPathComponent("pattern-\(name).png"))
             render(MediaPanel(activity: model.link.phoneMedia.activity).background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,
                    to: outputDir.appendingPathComponent("media-\(name).png"))

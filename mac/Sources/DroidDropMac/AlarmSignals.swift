@@ -10,24 +10,24 @@ final class AlarmSignals: ObservableObject {
     /// Until the alarm leaves the screen, instead of once.
     @Published var repeats: Bool { didSet { save(repeats, "phoneAlarmSoundRepeats") } }
     @Published var vibrates: Bool { didSet { save(vibrates, "phoneAlarmVibrates") } }
-    /// Taps in milliseconds from the first one.
-    @Published var pattern: [Int] { didSet { save(pattern, "phoneAlarmPattern") } }
-    static let patterns: [(name: String, taps: [Int])] = [
-        ("Heartbeat", [0, 160, 900, 1060]), ("Steady", [0, 400, 800, 1200]), ("Rapid", [0, 90, 180, 270, 360, 450]),
-        ("Phone", [0, 60, 120, 180, 240, 300, 700, 760, 820, 880, 940, 1000]), ("S O S", [0, 150, 300, 650, 950, 1250, 1600, 1750, 1900]),
+    @Published var pattern: [VibrationTap] { didSet { save(VibrationTap.saved(pattern), "phoneAlarmPattern") } }
+    static let patterns: [(name: String, taps: [VibrationTap])] = [
+        ("Heartbeat", VibrationTap.list([0, 160, 900, 1060])), ("Steady", VibrationTap.list([0, 400, 800, 1200])), ("Rapid", VibrationTap.list([0, 90, 180, 270, 360, 450])),
+        ("Phone", VibrationTap.list([0, 60, 120, 180, 240, 300, 700, 760, 820, 880, 940, 1000])), ("S O S", VibrationTap.list([0, 150, 300, 650, 950, 1250, 1600, 1750, 1900])),
     ]
-    let canVibrate = TrackpadVibration.isPossible
+    let canVibrate: Bool
     private let isPreview: Bool
     private var player: Process?
     private var round = 0
 
     init(preview: Bool) {
         isPreview = preview
+        canVibrate = preview || TrackpadVibration.isPossible
         let d = AppDefaults.store
         sound = d.string(forKey: "phoneAlarmSound") ?? "Glass"
         repeats = d.bool(forKey: "phoneAlarmSoundRepeats")
         vibrates = d.bool(forKey: "phoneAlarmVibrates")
-        let saved = d.array(forKey: "phoneAlarmPattern") as? [Int] ?? []
+        let saved = VibrationTap.read(d.array(forKey: "phoneAlarmPattern"))
         pattern = saved.isEmpty ? Self.patterns[0].taps : saved
     }
 
@@ -36,7 +36,8 @@ final class AlarmSignals: ObservableObject {
     static let names: [String] = ((try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? [])
         .filter { $0.hasSuffix(".aiff") }.map { String($0.dropLast(5)) }.sorted()
 
-    private var file: URL? {
+    /// What sounds when an alarm rings.
+    var file: URL? {
         if sound.isEmpty { return nil }
         let own = URL(fileURLWithPath: sound.hasPrefix("/") ? sound : "/System/Library/Sounds/\(sound).aiff")
         // One that was moved or thrown away: an alarm shouldn't become silent because of that.
@@ -83,7 +84,9 @@ final class AlarmSignals: ObservableObject {
 
 struct AlarmSignalSettings: View {
     @ObservedObject var signals: AlarmSignals
-    @State private var recording = false
+    @State private var recording: Recording?
+    @State private var silent = false
+    private struct Recording: Identifiable { let id = UUID(); var title = "Tap your pattern"; var taps: [VibrationTap] = [] }
     private var ownName: String? { signals.sound.hasPrefix("/") ? URL(fileURLWithPath: signals.sound).deletingPathExtension().lastPathComponent : nil }
 
     var body: some View {
@@ -112,52 +115,43 @@ struct AlarmSignalSettings: View {
                         if !AlarmSignals.patterns.contains(where: { $0.taps == signals.pattern }) { Text("Your own").tag(signals.pattern) }
                     }
                     Button { signals.tryPattern() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Try the pattern")
-                    Button("Record…") { signals.stop(); recording = true }
+                    Button("Record…") { signals.stop(); recording = Recording() }
+                    Menu("From Sound") {
+                        Button("The Alarm Sound") { if let file = signals.file { make(from: file) } }.disabled(signals.sound.isEmpty)
+                        Button("Choose a File…") { if let file = askFile("Choose a sound to make a pattern from.") { make(from: file) } }
+                    }
+                    .fixedSize()
                 }
                 .disabled(!signals.vibrates)
             }
         }
-        .sheet(isPresented: $recording) { PatternRecorder { taps in recording = false; if let taps { signals.pattern = taps; signals.tryPattern() } } }
+        .sheet(item: $recording) { r in
+            PatternRecorder(title: r.title, taps: r.taps) { taps in
+                recording = nil
+                signals.stop()
+                if let taps { signals.pattern = taps }
+            }
+        }
+        .alert("No pattern found in that sound", isPresented: $silent) {} message: { Text("Try another one, or record your own.") }
     }
 
     private func pick(_ sound: String) { signals.sound = sound; signals.trySound() }
 
-    private func choose() {
+    private func choose() { if let file = askFile("Choose a sound for alarms.") { pick(file.path) } }
+
+    /// To look at, try and change before it's saved.
+    private func make(from file: URL) {
+        signals.stop()
+        Task {
+            let taps = await Task.detached { SoundRhythm.taps(of: file) }.value
+            if taps.isEmpty { silent = true } else { recording = Recording(title: "From \(file.deletingPathExtension().lastPathComponent)", taps: taps) }
+        }
+    }
+
+    private func askFile(_ message: String) -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        panel.message = "Choose a sound for alarms."
-        if panel.runModal() == .OK, let url = panel.url { pick(url.path) }
-    }
-}
-
-/// The person taps the rhythm.
-private struct PatternRecorder: View {
-    let done: ([Int]?) -> Void
-    @State private var taps: [Date] = []
-    static let most = 40
-
-    static func pattern(_ taps: [Date]) -> [Int] { taps.map { Int($0.timeIntervalSince(taps[0]) * 1000) } }
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text("Tap your pattern").font(.headline)
-            Text("Click below, or press the space bar, in the rhythm you want.").foregroundStyle(.secondary)
-            Button { if taps.count < Self.most { taps.append(Date()) } } label: {
-                Text(taps.isEmpty ? "Tap here" : "\(taps.count) \(taps.count == 1 ? "tap" : "taps")")
-                    .font(.title3).frame(width: 280, height: 110)
-                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.space, modifiers: [])
-            HStack {
-                Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Start Over") { taps = [] }.disabled(taps.isEmpty)
-                Button("Save") { done(Self.pattern(taps)) }.disabled(taps.isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 360)
+        panel.message = message
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
