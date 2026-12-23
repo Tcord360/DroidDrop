@@ -167,6 +167,20 @@ def notifications():
     else: fail("closing one here doesn't reach the phone")
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
+    # An alarm of that app that nobody answers.
+    tell("alarms on"); tell("stay 0")
+    w.send({"t": "alarm", "id": "missed", "title": "Wake up early", "pkg": PKG, "app": "Test Mail", "time": time.time() * 1000}); time.sleep(2)
+    if "Wake up early" not in words("3-alarm"): fail("no alarm on screen")
+    tell("alarm swipe"); time.sleep(0.5)
+    wait("the missed alarm to be posted", lambda: not waiting())
+    mouse(WIDTH / 2, 500, click=False); time.sleep(1.5)
+    w.send({"t": "note", "key": f"0|{PKG}|77|null|10123", "pkg": PKG, "app": "Test Mail", "title": "Missed alarm", "text": "7:00, Wake up early", "photo": False,
+            "time": time.time() * 1000}); time.sleep(0.5)
+    if waiting(): fail("the phone's own word about it came twice")
+    if "Missed alarm" not in words("3-missed"): fail("no missed alarm among macOS's notifications")
+    w.send({"t": "alarm-gone", "id": "missed"}); time.sleep(5); tell("alarms off")
+    print("ok  an alarm that nobody answered is in Notification Center, once")
+
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")
 
@@ -213,6 +227,14 @@ try:
     choose("ring2", "Swimming", "Dismiss", "alarm-dismiss")
     choose("ring3", "Groceries", "Snooze", "alarm-snooze")
     print("ok  one click on Dismiss or Snooze goes to the phone")
+    # Two at once, one with a long name.
+    long = "Take the bread out of the oven and call back about the appointment on Thursday afternoon"
+    ring("ring6", "Tea"); ring("ring7", long[:20])
+    w.send({"t": "alarm", "id": "ring8", "title": long, "pkg": CLOCK, "time": time.time() * 1000}); time.sleep(2)
+    subprocess.run(["screencapture", "-x", "-R", f"{WIDTH - 420:.0f},0,420,500", os.path.join(shots, "4-three.png")])
+    for id in ("ring6", "ring7", "ring8"): w.send({"t": "alarm-gone", "id": id})
+    gone("ring8", "Tea")
+    print("ok  several alarms at once")
     ring("ring4", "Laundry")
     drag(WIDTH - 250, places["Laundry"][1], 200); gone("ring4", "Laundry")
     tell("stay 5"); time.sleep(0.3)
