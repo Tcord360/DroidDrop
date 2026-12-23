@@ -51,7 +51,7 @@ enum UIRenderer {
             }
             for tab in SettingsTab.allCases {
                 render(SettingsPage(tab: tab).environmentObject(model)
-                        .frame(width: 500)
+                        .frame(width: 560)
                         .background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance,
                        to: outputDir.appendingPathComponent("settings-\(tab.rawValue)-\(name).png"))

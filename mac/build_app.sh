@@ -46,7 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSPhotoLibraryUsageDescription</key>
     <string>DroidDrop puts photos from your Android phone into an album in Photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DroidDrop connects to your Android phone over your local network, for photos, notifications and files.</string>
+    <string>DroidDrop connects to your Android phone over your local network, for photos, notifications, files and your clipboard.</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>DroidDrop saves the files you send from your phone in Downloads.</string>
     <key>NSDocumentsFolderUsageDescription</key>
@@ -60,7 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSCalendarsUsageDescription</key>
     <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
     <key>NSBonjourServices</key>
-    <array><string>_photosync._tcp</string></array>
+    <array><string>_photosync._tcp</string><string>_macclip._tcp</string></array>
 </dict>
 </plist>
 PLIST

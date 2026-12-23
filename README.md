@@ -61,7 +61,11 @@ Plug the phone into the Mac, and everything goes over the cable instead of Wi-Fi
 
 ## Clipboard sync
 
-Copy on your Mac and paste on your phone, and the other way around. The Mac side is the Clipboard Sync tool in [MacMod's](https://github.com/Tcord360/MacMods), from [MacClip](https://github.com/Tcord360/MacClip); its README has the setup steps and the encrypted protocol. The phone side is `android/app/src/main/java/com/photosync/android/clip`. `clip_e2e.py` tests it on an emulator.
+Copy on your Mac and paste on your phone, and the other way around: text and pictures, encrypted, straight from one device to the other. In DroidDrop's settings on the Mac, open **Clipboard** and click **Pair a Phone**; on the phone, tap **Set up clipboard sync** and compare the code. A phone that was away gets the last thing you copied if it's back within 10 minutes. What a password manager marks as private stays on the Mac.
+
+Android doesn't let apps see the clipboard in the background, so sending from the phone by itself needs DroidDrop turned on under Accessibility. Without that, use *Send to Mac* in the menu of selected text or the *Send clipboard* tile.
+
+It used to be a MacMod's tool of its own, [MacClip](https://github.com/Tcord360/MacClip), whose README describes the [protocol](https://github.com/Tcord360/MacClip#protocol). DroidDrop turns that tool off and goes on with its settings and paired phones (`ClipMove.swift`). The Mac side is `mac/Sources/DroidDropMac/Clip*.swift`, the phone side `android/app/src/main/java/com/photosync/android/clip`. `clip_test.py` tests the first with the real clipboard, `clip_e2e.py` the second on an emulator.
 
 ## Phone and Mac
 
