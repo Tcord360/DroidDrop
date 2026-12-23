@@ -160,7 +160,8 @@ for way in ("", " overlay"):
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
 
-    adb(f"am start --display {display} -n com.photosync.android/com.photosync.android.dex.DexTestPage")
+    adb(f"am start --display {display} -f 0x10008000 -n com.photosync.android/com.photosync.android.dex.DexTestPage")
+    # It starts anew each time (0x10008000), because Android 37 keeps the one of the round before.
     wait("the test page", lambda: find(display, "not clicked"), 40)
     mac.mouse(x=-5000, y=-5000); time.sleep(0.2)
     mac.move(300, 200)
