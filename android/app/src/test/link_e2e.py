@@ -1055,12 +1055,18 @@ def cable():
     print(f"    20 MB in {time.time() - start:.1f} s")
     if c.sent - before < len(data): fail("the file didn't go over the cable")
     if adb("sha256sum /sdcard/Download/DroidDrop/cable.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file differs")
-    adb("mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/overcable.png")
-    adb("content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/overcable.png")
-    time.sleep(2)
-    tap("Photos", exact=True); tap("Sync now", scroll=True, exact=True)
-    def photos(): return json.load(urllib.request.urlopen("http://127.0.0.1:8765/_test/stats", timeout=5))["files"]
-    wait("the photo", lambda: "overcable.png" in photos(), 60)
+    def sync_photo(name):
+        adb(f"mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/{name}")
+        adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/{name}")
+        wait("Android to know the photo", lambda: name in adb("content query --uri content://media/external/images/media --projection _display_name"))
+        tap("Photos", exact=True)
+        for _ in range(4):  # a sync that was already going may have looked before the photo was there
+            tap("Sync now", scroll=True, exact=True)
+            for _ in range(15):
+                time.sleep(1)
+                if name in json.load(urllib.request.urlopen("http://127.0.0.1:8765/_test/stats", timeout=5))["files"]: return
+        fail(f"{name} didn't reach the Mac")
+    sync_photo("overcable.png")
     print("ok  files and photos go over the cable, without any network")
 
     offline(False)
@@ -1074,13 +1080,10 @@ def cable():
     # Someone else's Mac: it gets no photos and can't pretend.
     other = plug_in(["another token"])
     time.sleep(4)
-    adb("screencap -p /sdcard/DCIM/Camera/second.png")
-    adb("content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/second.png")
     opened = []
     begin = other._begin
     other._begin = lambda sid, s: (opened.append(s.getpeername()[1]), begin(sid, s))
-    tap("Photos", exact=True); tap("Sync now", scroll=True, exact=True)
-    wait("the photo over Wi-Fi", lambda: "second.png" in photos(), 60)
+    sync_photo("second.png")
     if 8765 in opened: fail("photos went to a Mac that isn't this phone's")
     other.pull()
     print("ok  photos only go to the paired Mac")
