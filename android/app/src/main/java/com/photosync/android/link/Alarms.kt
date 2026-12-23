@@ -1,8 +1,10 @@
 package com.photosync.android.link
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -50,6 +52,11 @@ object AlarmButtons {
         "schließen", "ausschalten", "arrêter", "ignorer", "fermer", "descartar", "detener", "cerrar", "ignora", "interrompi",
         "chiudi", "dispensar", "parar", "encerrar")
 
+    /** True for a button that dismisses, false for one that snoozes, null for anything else. */
+    fun kind(name: String): Boolean? = name.lowercase().let { n ->
+        if (snooze.any { it in n }) false else if (stop.any { it in n }) true else null
+    }
+
     /** The button's place, or null when it can't be told. */
     fun find(names: List<String>, dismiss: Boolean): Int? {
         fun place(words: List<String>) = names.indexOfFirst { n -> words.any { it in n.lowercase() } }.takeIf { it >= 0 }
@@ -59,6 +66,20 @@ object AlarmButtons {
         // Two buttons and one is the other thing.
         val other = if (dismiss) snoozeAt else stopAt
         return if (names.size == 2 && other != null) 1 - other else null
+    }
+}
+
+/** Which thing on the clock's screen is the button. Kept free of Android calls so it can be tested. */
+object AlarmScreen {
+    class Thing(val id: String, val label: String, val clickable: Boolean)
+
+    fun isButtonWord(label: String) = label.length <= 24 && AlarmButtons.kind(label) != null
+
+    fun find(things: List<Thing>, title: String, dismiss: Boolean): Int? {
+        fun best(which: (Thing) -> Boolean) = things.indices.filter { which(things[it]) }.let { all -> all.firstOrNull { things[it].clickable } ?: all.firstOrNull() }
+        // An alarm can be named "Stop working", so never its title.
+        return best { it.label != title && it.label.length <= 24 && AlarmButtons.kind(it.label) == dismiss }
+            ?: best { it.label != title && AlarmButtons.kind(it.id.replace('_', ' ')) == dismiss }
     }
 }
 
@@ -81,6 +102,8 @@ object Alarms {
     private var backup: Backup? = null
     private class Backup(val pkg: String, val before: Set<String>, val alarm: SnoozeAlarm.Change)
     private val busy = HashSet<String>()
+    /** Alarms that were dismissed or snoozed on the Mac, by title, and when. */
+    private val answered = HashMap<String, Long>()
 
     /** True for an alarm that rings; that never goes to the Mac as an ordinary notification. */
     fun posted(context: Context, sbn: StatusBarNotification): Boolean {
@@ -103,7 +126,12 @@ object Alarms {
             !known to before?.id?.takeIf { old -> live.values.none { it.id == old } }
         }
         gone?.let { say("alarm-gone", it) }
-        if (isNew) { Log.i(TAG, "An alarm rings (${sbn.packageName})"); tell(context, alarm) }
+        if (isNew) {
+            Log.i(TAG, "An alarm rings (${sbn.packageName})")
+            synchronized(live) { answered.remove(title) }
+            if (sbn.packageName != context.packageName) LinkPrefs(context).clock = sbn.packageName
+            tell(context, alarm)
+        }
         return true
     }
 
@@ -128,6 +156,15 @@ object Alarms {
         SnoozeAlarm.undo(context, b.alarm)
     }
 
+    /** "Missed alarm", for one that was answered on the Mac: that's not worth telling there. */
+    fun isAnswered(context: Context, sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName != LinkPrefs(context).clock) return false
+        val e = sbn.notification.extras
+        val text = "${e.getCharSequence(Notification.EXTRA_TITLE)} ${e.getCharSequence(Notification.EXTRA_TEXT)} ${e.getCharSequence(Notification.EXTRA_BIG_TEXT)}"
+        val since = SystemClock.elapsedRealtime() - 60 * 60_000
+        return synchronized(live) { answered.any { (title, at) -> at > since && text.contains(title, ignoreCase = true) } }
+    }
+
     fun removed(key: String) {
         val gone = synchronized(live) { live.remove(key)?.takeIf { old -> live.values.none { it.id == old.id } } } ?: return
         say("alarm-gone", gone.id)
@@ -143,8 +180,10 @@ object Alarms {
     }
 
     private fun tell(context: Context, a: Ringing) {
-        if (LinkPrefs(context).sendAlarms)
-            LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time))
+        if (!LinkPrefs(context).sendAlarms) return
+        val pkg = if (a.pkg == context.packageName) LinkPrefs(context).clock ?: a.pkg else a.pkg
+        val app = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrNull()
+        LinkService.send(JSONObject().put("t", "alarm").put("id", a.id).put("title", a.title).put("time", a.time).put("pkg", pkg).putOpt("app", app))
     }
 
     private fun say(type: String, id: String) = LinkService.send(JSONObject().put("t", type).put("id", id))
@@ -158,7 +197,11 @@ object Alarms {
     fun act(context: Context, id: String, snooze: Boolean, minutes: Int) {
         val alarm = find(id) ?: return say("alarm-gone", id)
         if (!busy.add(id)) return
-        main.postDelayed({ busy.remove(id) }, 4_000)
+        synchronized(live) { answered[alarm.title] = SystemClock.elapsedRealtime() }
+        // Samsung's clock: its buttons on the screen, when the person allowed that.
+        val onScreen = alarm.pkg == AlarmNote.SAMSUNG && AlarmButtons.find(names(alarm), dismiss = true) == null && AlarmPresser.isReady
+        val wait = if (onScreen) AlarmPresser.MILLIS + 3_500 else 3_500
+        main.postDelayed({ busy.remove(id) }, wait + 500)
         if (alarm.pkg == context.packageName) {
             if (snooze) SnoozeAlarm.snooze(context, minutes.takeIf { it > 0 } ?: SNOOZE_MINUTES) else SnoozeAlarm.stop(context)
             return
@@ -168,11 +211,16 @@ object Alarms {
         val pressed = SystemClock.elapsedRealtime()
         val before = snoozed(alarm.pkg)
         press(context, alarm, dismiss = !snooze || own)
+        if (onScreen) main.postDelayed({
+            AlarmPresser.press(alarm.pkg, alarm.title, dismiss = !snooze || own, open = { show(alarm) }) { find(id) != null }
+        }, 500)
         main.postDelayed({
             if (find(id) != null) {
                 // Someone has to stop it on the phone. If a snooze was asked for, that stays set.
                 Log.w(TAG, "The clock app (${alarm.pkg}) didn't react")
-                say("alarm-stuck", id)
+                val access = alarm.pkg == AlarmNote.SAMSUNG && !AlarmPresser.isOn(context)
+                if (access) AlarmPresser.ask(context)
+                LinkService.send(JSONObject().put("t", "alarm-stuck").put("id", id).put("access", access).put("details", describe(context, alarm)))
             } else if (snooze && !own && AlarmNote.showsSnoozed(alarm.pkg) &&
                 synchronized(live) { (snoozedAt[alarm.pkg] ?: 0) < pressed } && (snoozed(alarm.pkg) - before).isEmpty()) {
                 // Stopped, but not snoozed: snoozing can be off for this alarm. Nobody should oversleep because of that.
@@ -182,7 +230,28 @@ object Alarms {
                 main.postDelayed({ dropBackup(context, alarm.pkg, snoozed(alarm.pkg)) }, 10_000)
                 main.postDelayed({ if (backup === mine) backup = null }, 60_000)
             }
-        }, 3_500)
+        }, wait)
+    }
+
+    private fun names(alarm: Ringing) = alarm.note.actions.orEmpty().map { it.title?.toString().orEmpty() }
+
+    /** Shows the alarm, as a tap on its notification does. Android allows that to an app with an accessibility service. */
+    private fun show(alarm: Ringing) {
+        val tap = alarm.note.contentIntent ?: alarm.note.fullScreenIntent ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) tap.send(ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle())
+            else tap.send()
+        }.onFailure { Log.w(TAG, "Couldn't show the alarm: $it") }
+    }
+
+    /** What there is to know about a clock that doesn't react. Never what an alarm is called. */
+    private fun describe(context: Context, alarm: Ringing): String {
+        val version = runCatching { context.packageManager.getPackageInfo(alarm.pkg, 0).versionName }.getOrNull()
+        val n = alarm.note
+        return ("${alarm.pkg} $version, ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n" +
+            "channel ${n.channelId}, category ${n.category}, flags ${n.flags}, full screen ${n.fullScreenIntent != null}, " +
+            "opens ${n.contentIntent != null}, buttons ${names(alarm)}\n${AlarmPresser.describe(alarm.pkg, alarm.title)}").take(6000)
     }
 
     private fun press(context: Context, alarm: Ringing, dismiss: Boolean) {
@@ -193,8 +262,11 @@ object Alarms {
                 button != null -> button.actionIntent.send()
                 // Samsung's clock only has buttons while the phone is on an external screen. Samsung's own Flow and
                 // watch apps stop its alarms with this message.
-                alarm.pkg == AlarmNote.SAMSUNG -> context.sendBroadcast(
-                    Intent("com.samsung.sec.android.clockpackage.alarm.ALARM_STOP").setPackage(alarm.pkg).putExtra("bDismiss", dismiss))
+                alarm.pkg == AlarmNote.SAMSUNG -> {
+                    context.sendBroadcast(Intent("com.samsung.sec.android.clockpackage.alarm.ALARM_STOP").setPackage(alarm.pkg).putExtra("bDismiss", dismiss))
+                    // The same for a timer.
+                    if (dismiss) context.sendBroadcast(Intent("com.samsung.sec.android.clockpackage.timer.ACTION_TIMER_ALERT_STOP").setPackage(alarm.pkg))
+                }
                 else -> Log.w(TAG, "No button for that in ${alarm.pkg}: ${buttons.map { it.title }}")
             }
         }.onFailure { Log.w(TAG, "Couldn't reach the clock app: $it") }

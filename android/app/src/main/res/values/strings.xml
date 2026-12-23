@@ -2,4 +2,5 @@
     <string name="app_name">DroidDrop</string>
     <string name="copy_watcher_description">Lets DroidDrop notice when you tap Copy, so it can send what you copied to your paired Mac. It only looks for copy buttons and \"copied\" messages, keeps nothing, and can\'t see passwords you type.</string>
     <string name="phone_control_description">Lets the trackpad and keyboard of your paired Mac control this phone while you choose Control Phone there. It shows a pointer, touches the screen where it points and types what you type. It doesn\'t read the screen.</string>
+    <string name="alarm_presser_description">Presses Dismiss or Snooze in Samsung\'s Clock when you choose it on your paired Mac, because that app has no other way to stop an alarm. It only looks at the Clock\'s own screen, only at that moment, and keeps nothing.</string>
 </resources>
