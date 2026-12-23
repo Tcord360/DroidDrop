@@ -34,19 +34,19 @@ final class TrackpadVibration: @unchecked Sendable {
     /// Whether this Mac has a trackpad that can do it.
     static var isPossible: Bool { !devices().isEmpty }
 
-    /// `taps`: milliseconds from the start. With `again`, until `stop`.
-    func play(_ taps: [Int], again: Bool) {
+    /// With `again`, until `stop`.
+    func play(_ taps: [VibrationTap], again: Bool) {
         queue.async { [self] in
             round += 1
             let mine = round
             guard let create = function("MTActuatorCreateFromDeviceID", Create.self), let open = function("MTActuatorOpen", Open.self),
-                  let actuate = function("MTActuatorActuate", Actuate.self), let last = taps.max() else { return }
+                  let actuate = function("MTActuatorActuate", Actuate.self), let last = taps.map(\.at).max() else { return }
             if motors.isEmpty { motors = Self.devices().compactMap { create($0)?.takeRetainedValue() }.filter { open($0) == 0 } }
             guard !motors.isEmpty else { return }
             func go(_ start: DispatchTime) {
                 for t in taps {
-                    queue.asyncAfter(deadline: start + .milliseconds(t)) { [self] in
-                        if round == mine { motors.forEach { _ = actuate($0, 6, 0, 0, 0) } }
+                    queue.asyncAfter(deadline: start + .milliseconds(t.at)) { [self] in
+                        if round == mine { motors.forEach { _ = actuate($0, t.strength.actuation, 0, 0, 0) } }
                     }
                 }
                 if again { queue.asyncAfter(deadline: start + .milliseconds(last + 900)) { [self] in if round == mine { go(.now()) } } }
