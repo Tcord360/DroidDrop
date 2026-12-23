@@ -1,4 +1,5 @@
 import AppKit
+import AudioToolbox
 import SwiftUI
 
 /// Alarms that ring on the phone, at the top right of the screen. Looks like a notification, but it's a window of our
@@ -17,13 +18,14 @@ final class AlarmPanel {
 
     /// Shows it, for as long as the person chose from now on.
     func show(_ alarm: RingingAlarm) {
-        if stack.shown.contains(where: { $0.key == alarm.key }) { change(alarm) } else {
+        let isNew = !stack.shown.contains { $0.key == alarm.key }
+        if !isNew { change(alarm) } else {
             open()
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { stack.shown.append(alarm) }
-            NSSound(named: "Glass")?.play()
         }
         stack.start(alarm.key, alarms.stay)
         fit()
+        if isNew { AlarmSound.play() }
     }
 
     /// Only when it's still on the screen.
@@ -88,6 +90,17 @@ final class AlarmPanel {
         panel.setFrame(NSRect(x: area.maxX - Self.width, y: area.maxY - height, width: Self.width, height: height), display: true)
         panel.orderFrontRegardless()
     }
+}
+
+/// macOS plays it for us. NSSound opens the sound device in here, which can wait, and even had macOS ask about the microphone.
+private enum AlarmSound {
+    private static let id: SystemSoundID = {
+        var id: SystemSoundID = 0
+        AudioServicesCreateSystemSoundID(URL(fileURLWithPath: "/System/Library/Sounds/Glass.aiff") as CFURL, &id)
+        return id
+    }()
+
+    static func play() { DispatchQueue.global(qos: .userInitiated).async { AudioServicesPlaySystemSound(id) } }
 }
 
 /// The first click counts, also when another app is in front.

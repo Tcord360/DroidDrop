@@ -35,7 +35,7 @@ def words(name):
     path = os.path.join(shots, name + ".jpg")
     subprocess.run(["screencapture", "-x", "-t", "jpg", "-R", f"{WIDTH - 420:.0f},0,420,260", path])
     ask = Vision.VNRecognizeTextRequest.alloc().init()
-    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), {}).performRequests_error_([ask], None)
+    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), None).performRequests_error_([ask], None)
     places.clear()
     for r in ask.results() or []:
         box = r.boundingBox()
