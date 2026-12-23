@@ -243,7 +243,7 @@ final class AppModel: ObservableObject {
             default: return nil
             }
         }
-        link.server.steadyPort = { [weak service] name in name == "photos" ? service?.port : nil }
+        link.server?.steadyPort = { [weak service] name in name == "photos" ? service?.port : nil }
         link.cable.token = { [store] hash in store.allDevices().first { Cable.hash(ofToken: $0.token) == hash }?.token }
         applySleepSettings()
         if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }

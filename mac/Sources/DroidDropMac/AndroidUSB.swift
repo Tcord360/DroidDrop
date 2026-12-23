@@ -90,6 +90,9 @@ final class AndroidUSB {
 
     // MARK: Looking
 
+    /// Serials of phones that were connected before. Main thread only.
+    nonisolated(unsafe) static var known: Set<String> = []
+
     static func phones() -> [USBPhone] {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return [] }
@@ -112,7 +115,9 @@ final class AndroidUSB {
         defer { parts.forEach { IOObjectRelease($0) } }
         let kinds = parts.map { USBKind(number($0, "bInterfaceClass"), number($0, "bInterfaceSubClass"), number($0, "bInterfaceProtocol"),
                                         text($0, "kUSBString") ?? text($0, "USB Interface Name")) }
-        guard let found = USBKind.phone(vendor: vendor, product: product, kinds) else { return nil }
+        // One that was connected before is a phone, also when it's set to only charge and shows nothing it can do.
+        guard let found = USBKind.phone(vendor: vendor, product: product, kinds)
+                ?? (known.contains(serial) ? (isAccessory: false, hasAdb: false, sharesInternet: false) : nil) else { return nil }
         let name = text(service, "USB Product Name") ?? text(service, "kUSBProductString") ?? "Android phone"
         return USBPhone(id: id, serial: serial, name: name.replacingOccurrences(of: "_", with: " "),
                         isAccessory: found.isAccessory, hasAdb: found.hasAdb, sharesInternet: found.sharesInternet)

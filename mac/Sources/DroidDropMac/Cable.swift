@@ -72,6 +72,7 @@ final class Cable: ObservableObject {
 
     private func look() {
         guard !isPreview else { return }
+        AndroidUSB.known = Set(known.keys)
         usb.start()
         // For tests: treats an emulator as a phone on a cable.
         if let serial = ProcessInfo.processInfo.environment["DROIDDROP_CABLE_SERIAL"] {
@@ -266,6 +267,7 @@ final class Cable: ObservableObject {
         if before == nil { onLog?("\(phone.name) is connected with a cable", "cable.connector", false) }
         serials[phone.id] = serial
         known[serial] = phone.id
+        AndroidUSB.known.insert(serial)
     }
 
     /// What only this phone and its Mac can make.
