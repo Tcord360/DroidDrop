@@ -112,6 +112,16 @@ class LinkTest {
         assertEquals("a reminder", AlarmNote.OTHER, of("org.example.todo", alarm, Notification.FLAG_AUTO_CANCEL, null, true))
     }
 
+    @Test fun findsTheButtonsOnTheClocksScreen() {
+        fun thing(id: String, label: String, clickable: Boolean = false) = AlarmScreen.Thing(id, label, clickable)
+        val screen = listOf(thing("root", ""), thing("title", "Stop working"), thing("time", "7:00"), thing("a", "Snooze"), thing("b", "Snooze", true), thing("c", "Dismiss", true))
+        assertEquals(5, AlarmScreen.find(screen, "Stop working", dismiss = true))
+        assertEquals(4, AlarmScreen.find(screen, "Stop working", dismiss = false))
+        assertEquals("by its id", 1, AlarmScreen.find(listOf(thing("time", "7:00"), thing("alarm_dismiss_button", "")), "Alarm", dismiss = true))
+        assertNull(AlarmScreen.find(listOf(thing("time", "7:00"), thing("snooze", "")), "Alarm", dismiss = true))
+        assertNull("the alarm's name", AlarmScreen.find(listOf(thing("title", "Stop")), "Stop", dismiss = true))
+    }
+
     @Test fun findsTheAlarmsButtons() {
         assertEquals(0, AlarmButtons.find(listOf("Snooze", "Stop"), dismiss = false))
         assertEquals(1, AlarmButtons.find(listOf("Snooze", "Stop"), dismiss = true))

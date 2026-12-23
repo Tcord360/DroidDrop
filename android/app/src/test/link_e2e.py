@@ -300,7 +300,7 @@ def media():
     post("/drop")
     wait("the phone to be back", lambda: mac()["online"] and len(said("media-ask")) > asked, 60)
     if widget() != "sees nothing": fail("media of a Mac that was gone")
-    adb("am force-stop test.droiddrop.player")
+    adb("pm uninstall test.droiddrop.player")  # Android would keep its player above the notifications
     print("ok  it goes with the switch and with the connection")
 
 
@@ -329,6 +329,11 @@ def alarms():
     if said("note", title="Dismissed"): fail("an alarm also came as a notification")
     tell(t="alarm-dismiss", id=id); stops(id)
     if said("alarm", title="Snoozed"): fail("snoozed, not dismissed")
+    if said("alarm", title="Dismissed")[-1]["pkg"] != clock: fail("whose icon is it?")
+    def missed(title): adb(f"am start-foreground-service -n {clock}/clock.AlarmService -a missed --es title {title}")
+    missed("Dismissed"); missed("Overslept")
+    wait("the missed alarm", lambda: [m for m in said("note", title="Missed") if "Overslept" in m["text"]])
+    if [m for m in said("note", title="Missed") if "Dismissed" in m["text"]]: fail("it wasn't missed, but dismissed on the Mac")
     for i in range(8):  # it once went wrong in one of two runs
         id = ring(f"Later{i}")
         tell(t="alarm-snooze", id=id, minutes=0); stops(id)
@@ -356,15 +361,47 @@ def alarms():
     wait("this app to snooze instead", pending)
     print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
     adb("cmd statusbar expand-notifications"); time.sleep(2)
-    for _ in range(3):  # a silent notification starts out folded, on Android 16 in a group that's folded too
+    for _ in range(6):  # a silent notification starts out folded, on Android 16 in a group that's folded too
         if find("Dismiss", exact=True) is not None: break
-        bottom = int(re.findall(r"\d+", find("Snoozed until").get("bounds"))[3])
+        note = find("Snoozed until")
+        if note is None:  # silent ones are at the bottom
+            print("In the shade:", [n.get("text") for n in nodes() if n.get("text")])
+            adb("cmd statusbar expand-notifications; sleep 1; input swipe 500 1500 500 1000 1000"); time.sleep(1.5)
+            continue
+        bottom = int(re.findall(r"\d+", note.get("bounds"))[3])
         arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its text or above it
         tap_node(max(arrows, key=top)); time.sleep(1.5)
     shot("20-snoozed")
     tap("Dismiss", exact=True)
     wait("that to be off again", lambda: not pending())
     adb("cmd statusbar collapse")
+
+    # An alarm that only listens to its own buttons, like Samsung's newer clock. uiautomator would stop the service that presses them.
+    def screen(title, extra=""): adb(f"am start -n {clock}/clock.AlarmActivity --es title {title} {extra}"); return rings(title)
+    id = screen("Alone")
+    tell(t="alarm-dismiss", id=id)
+    stuck = wait("word that it needs access", lambda: said("alarm-stuck", id=id))[-1]
+    if not stuck["access"] or "Alone" in stuck["details"]: fail(f"wrong: {stuck}")
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    adb(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.link.AlarmPresser; settings put secure accessibility_enabled 1"); time.sleep(3)
+    for extra in ("", "--ez swipe true"):
+        id = screen("Stop" + str(len(extra)), extra); time.sleep(1.5)  # named like a button
+        tell(t="alarm-snooze", id=id, minutes=0); stops(id)
+        wait("the clock to snooze", lambda: "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"))
+        id = screen("Off" + str(len(extra)), extra); adb("input keyevent SLEEP"); time.sleep(1.5)
+        tell(t="alarm-dismiss", id=id); stops(id)
+        time.sleep(10)
+        if pending(): fail("the clock snoozed, so this app shouldn't")
+        if "notification_channel_snoozed_alarm" in adb("dumpsys notification --noredact | grep pkg=" + clock + " -A8"): fail("snoozed, not dismissed")
+        adb("input keyevent WAKEUP"); adb("wm dismiss-keyguard")
+    id = ring("Hidden", "--ez deaf true")
+    tell(t="alarm-dismiss", id=id)
+    stuck = wait("word that there's no button", lambda: said("alarm-stuck", id=id))[-1]
+    if stuck["access"]: fail("it has access")
+    print(stuck["details"])
+    adb(f"am startservice -n {clock}/clock.AlarmService -a stop"); stops(id)
+    adb("settings delete secure enabled_accessibility_services")
+    print("ok  presses the clock's own buttons on the screen, also by swiping and with the screen off")
 
     # A time of its own: this app rings, also when it isn't running and the phone is locked.
     id = ring("Chosen")
@@ -996,6 +1033,7 @@ for part in (battery, notifications, apps, media, alarms, ringing, files, storag
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
+        adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
 open_app()
 time.sleep(2)
 shot("10-app")
