@@ -79,12 +79,20 @@ class Mac:
         print(f"PICTURE {name} {base64.b64encode(small).decode()}")
 
 
+display = None
+
+
 def fail(what):
     print("Said:", mac.said, mac.pictures, "over" if mac.over else "open")
     mac.shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print("Its log:", adb("cat /data/local/tmp/dex.log"))
     print(adb("dumpsys display | grep -E 'mDisplayId|DisplayInfo\\{' | cut -c1-300"))
-    print(subprocess.run(["adb", "logcat", "-d", "-t", "150", "*:W"], capture_output=True, text=True).stdout[-6000:])
+    print("Running:", adb("pgrep -fl dex.DexServer"))
+    print(adb("dumpsys input | grep -iE 'droiddrop|focused|associations' | cut -c1-300"))
+    print(adb("logcat -d -b crash | tail -n 60 | cut -c1-300"))
+    print(adb("logcat -d | grep -iE 'DexServer|AndroidRuntime|uhid|DroidDrop|lowmemorykiller' | tail -n 60 | cut -c1-300"))
+    for n in nodes(display or 0):
+        if n.get("text") or n.get("focused") == "true": print("    ", n.get("class"), n.get("text"), n.get("bounds"), "focused" if n.get("focused") == "true" else "")
     raise SystemExit("FAILED: " + what)
 
 

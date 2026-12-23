@@ -1,7 +1,5 @@
 package com.photosync.android.dex
 
-import android.app.KeyguardManager
-import android.content.Context
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -55,6 +53,8 @@ object DexServer {
     fun main(args: Array<String>) {
         // Whatever Android prints would end up between our messages.
         System.setOut(PrintStream(FileOutputStream(FileDescriptor.err)))
+        // Android would end this at once, and leave the display and the settings as they are.
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> failed(e) }
         try {
             val (size, dpi) = parse(args.firstOrNull() ?: "")
             @Suppress("DEPRECATION")
@@ -161,11 +161,10 @@ object DexServer {
 
     /** Keeps the phone awake, because DeX stands still when it sleeps, and says whether it's locked. */
     private fun look() {
-        val guard = shell.context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         var locked: Boolean? = null
         while (!ended) {
             shell.stayAwake()
-            val now = guard.isKeyguardLocked
+            val now = shell.isLocked()
             if (now != locked) runCatching { send(JSONObject().put("t", "locked").put("on", now)) }.onFailure { return end() }
             locked = now
             Thread.sleep(1_000)

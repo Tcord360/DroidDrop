@@ -128,6 +128,8 @@ class Shell {
         }
     }
 
+    fun isLocked(): Boolean = runCatching { windows.javaClass.getMethod("isKeyguardLocked").invoke(windows) as Boolean }.getOrDefault(false)
+
     // ---- Mouse and keyboard ----
 
     private val input by lazy { context.getSystemService(Context.INPUT_SERVICE) as InputManager }
