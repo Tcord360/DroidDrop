@@ -26,6 +26,13 @@ struct LinkSection: View {
                     if index > 0 { Divider().padding(.leading, 46) }
                     row(phone)
                     MediaRow(media: link.phoneMedia, phoneID: phone.id)
+                    if link.mayHaveDex(phone) {
+                        Divider().padding(.leading, 46)
+                        CardRow(symbol: "display", tint: .accentColor, title: "Samsung DeX", subtitle: "On this Mac's screen") {
+                            Button("Start") { link.dexScreen.start(phone) }.glassButton().controlSize(.small)
+                                .accessibilityLabel("Start DeX from \(phone.name)")
+                        }
+                    }
                     ForEach(link.activeTransfers(phone.id).prefix(3)) { transferRow($0) }
                 }
                 if let phone = cable.waitingFor {
@@ -221,7 +228,7 @@ struct LinkSettings: View {
         FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
         PointerKeysSettings()
-        if link.phones.contains(where: link.mayHaveDex) { DexSettings(dex: link.dexScreen) }
+        if link.phones.contains(where: link.mayHaveDex) { DexSettings(link: link, dex: link.dexScreen) }
         Section("Connected phones") {
             if link.phones.isEmpty {
                 Text("In DroidDrop on your phone, tap Connect under Phone and Mac.").foregroundStyle(.secondary)
@@ -330,15 +337,23 @@ private struct FilesSettings: View {
 }
 
 private struct DexSettings: View {
+    @ObservedObject var link: LinkModel
     @ObservedObject var dex: DexScreen
 
     var body: some View {
         Section {
+            ForEach(link.phones.filter(link.mayHaveDex)) { phone in
+                LabeledContent {
+                    Button("Start DeX") { dex.start(phone) }
+                } label: {
+                    Text("Samsung DeX on this Mac")
+                    Text("Shows \(phone.name)'s DeX in a window or on the whole screen, with this Mac's trackpad and keyboard. If something is needed first, the window says what.")
+                }
+            }
             Picker(selection: $dex.zoom) {
                 ForEach(DexScreen.Zoom.allCases) { Text($0.label).tag($0) }
             } label: {
-                Text("DeX on this Mac")
-                Text("Samsung DeX with this Mac's screen, trackpad and keyboard. Start it from the menu with the pointer, next to your phone.")
+                Text("Size of things in DeX")
             }
             Toggle(isOn: $dex.wireless) {
                 Text("DeX without the cable")
