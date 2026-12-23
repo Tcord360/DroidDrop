@@ -20,8 +20,15 @@ import java.nio.ByteBuffer
 
 /** The Mac's screen on this phone. The Mac's side is MacScreen.swift. */
 object MacScreen {
-    enum class Problem { NOT_ALLOWED, OFF, FAILED }
-    data class State(val problem: Problem? = null, val width: Int = 0, val height: Int = 0, val displays: Int = 1)
+    enum class Problem { NOT_ALLOWED, OFF, FAILED, OLD_MAC, NO_DISPLAY }
+    data class State(val problem: Problem? = null, val width: Int = 0, val height: Int = 0, val displays: Int = 1,
+        /** The Mac waits for someone to say what the new display is for. */
+        val asking: Boolean = false,
+        /** How wide the Mac thinks a display of the phone's own is, in points. */
+        val points: Int = 0)
+
+    /** A display of the phone's own: this many pixels, and [tall] points high on the Mac. More points make everything smaller. */
+    data class Extra(val width: Int, val height: Int, val tall: Int)
 
     val state = MutableStateFlow(State())
 
@@ -36,18 +43,31 @@ object MacScreen {
     var pointer: Pointer? = null
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var player: Player? = null
+    private var extra: Extra? = null
 
-    fun start(context: Context, surface: Surface) {
+    /** Shows one of the Mac's displays, or with [extra] one that the Mac gets for this phone. */
+    fun start(context: Context, surface: Surface, extra: Extra? = null) {
         stop()
+        this.extra = extra
         state.value = State()
         player = Player(context.applicationContext, surface)
-        LinkService.send(JSONObject().put("t", "mac-screen-start").put("seen", true).put("pointer", true))
+        val m = JSONObject().put("t", "mac-screen-start").put("seen", true).put("pointer", extra == null)
+        if (extra != null) m.put("extra", true).put("w", extra.width).put("h", extra.height).put("tall", extra.tall)
+        LinkService.send(m)
     }
 
     fun stop() {
         val p = player ?: return
         player = null
         p.stop()
+        // A display of the phone's own stays for a moment, so the windows on it don't move when the phone is only locked.
+        LinkService.send(JSONObject().put("t", "mac-screen-stop").apply { if (extra != null) put("keep", true) })
+    }
+
+    /** Done with the phone's own display. */
+    fun endExtra() {
+        stop()
+        extra = null
         LinkService.send(JSONObject().put("t", "mac-screen-stop"))
     }
 
@@ -60,7 +80,11 @@ object MacScreen {
         when {
             !h.optBoolean("on") -> state.value = State(Problem.OFF)
             !h.optBoolean("allowed") -> state.value = State(Problem.NOT_ALLOWED)
-            else -> { state.value = state.value.copy(problem = null, displays = h.optInt("displays", 1)); p.play(h.optString("id")); pointerAt(h) }
+            // An older Mac app would show a display it already has.
+            extra != null && !h.optBoolean("extra") -> { stop(); state.value = State(Problem.OLD_MAC) }
+            h.optBoolean("failed") -> state.value = State(Problem.NO_DISPLAY)
+            h.optBoolean("waiting") -> state.value = state.value.copy(problem = null, asking = true)
+            else -> { state.value = state.value.copy(problem = null, asking = false, displays = h.optInt("displays", 1), points = h.optInt("wide")); p.play(h.optString("id")); pointerAt(h) }
         }
     }
 

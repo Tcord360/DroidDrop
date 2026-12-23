@@ -75,9 +75,12 @@ def find_scrolling(text):
 
 
 def to_top():
-    """For what's near the top of a page that may still be further down."""
-    for _ in range(7): adb("input swipe 500 700 500 1600 200")
-    time.sleep(1)
+    """Back to the start of the Mac tab, which may still be further down. A slow emulator can miss some of the swipes."""
+    for _ in range(6):
+        for _ in range(4): adb("input swipe 500 700 500 1600 200")
+        time.sleep(1)
+        if find("Chip", exact=True) is not None: return  # the first thing about the Mac
+    fail("the Mac tab doesn't scroll to its start")
 
 
 def tap(text, scroll=False, exact=False):
@@ -114,7 +117,8 @@ for p in ("POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS
     adb(f"pm grant {PKG} android.permission.{p}")
 open_app()
 # The search ends without a Mac (Bonjour doesn't reach out of the emulator), and its message moves the rest down.
-wait("the search to end", lambda: find("No Mac found") is not None)
+# Right after starting up, Android may not list its own network yet. Then the app takes that for a hotspot and does find the Mac.
+wait("the search to end", lambda: find("No Mac found") is not None or find("10.0.2.2", exact=True) is not None)
 for _ in range(20):  # the offer to update moves things too
     if find("is ready") is not None: break
     time.sleep(1)
@@ -873,6 +877,75 @@ def mac_screen():
     print("ok  the Mac's screen shows on the phone, also full screen, with the glass as its trackpad")
 
 
+def second_display():
+    """This phone as a display of its own for the Mac. The stand-in shows the same picture for it."""
+    open_app()
+    tap("Mac", exact=True)
+    to_top()
+    begun, stops = len(said("mac-screen-start")), len(said("mac-screen-stop"))
+    starts = lambda: said("mac-screen-start")[begun:]
+    ended = lambda **m: [x for x in said("mac-screen-stop")[stops:] if x.get("keep", False) == m["keep"]]
+    tap("Second display for your Mac", scroll=True, exact=True)
+    wait("the phone to ask for a display", starts)
+    w, h = sorted(map(int, re.findall(r"\d+", adb("wm size"))[-2:]))[::-1]
+    ask = starts()[0]
+    if (ask.get("extra"), ask["w"], ask["h"], ask["tall"], ask["pointer"]) != (True, w, h, 720, False): fail(f"the phone asked for {ask}")
+    tell(t="control", on=True, allowed=True)
+    tell(t="mac-screen", on=True, allowed=True, extra=True, waiting=True)
+    wait("the hint about the Mac's question", lambda: find("choose Extend there") is not None)
+    points = 1600
+    def answer(): tell(t="mac-screen", on=True, allowed=True, extra=True, id="mac-screen", displays=1, wide=points)
+    answer()
+    # Full screen from the start. The picture is 640x400, so it has room on both sides.
+    side = h * 640 / 400
+    left = (w - side) / 2
+    def shows(): return color(0.5 - side / w / 4, 0.5)[0] > 180 and color(0.5 + side / w / 4, 0.5)[2] > 180
+    wait("the picture, filling the height", shows)
+    shot("19-second-display")
+    before = len(said("input"))
+    def new(k, **match): return [m for m in said("input")[before:] if m["k"] == k and all(m.get(a) == b for a, b in match.items())]
+    x, y = int(left + side / 4), int(h * 0.6)
+    adb(f"input tap {x} {y}")
+    wait("a click", lambda: new("button", b="left", on=False))
+    to = new("to")[-1]
+    if abs(to["x"] - 0.25) > 0.01 or abs(to["y"] - 0.6) > 0.01: fail(f"the tap was at 0.25, 0.6 but went to {to}")
+    time.sleep(1)
+    adb(f"input swipe {x} {y} {x} {y - h // 4} 400")
+    wait("the slide to scroll", lambda: new("scroll", p="end"))
+    far = sum(m["y"] for m in new("scroll", p="move")) * 1.8  # what the Mac makes of it, in its points
+    if not -1.1 < far / (h / 4 * points / side) < -0.7: fail(f"a slide over a quarter of the screen scrolled {far} points")
+    if len(new("button")) != 2: fail("a slide pressed the button")
+    x2 = int(left + side * 0.75)
+    adb(f"input motionevent DOWN {x} {y}"); time.sleep(0.8)
+    for i in range(1, 5): adb(f"input motionevent MOVE {x + (x2 - x) * i // 4} {y}")
+    adb(f"input motionevent UP {x2} {y}")
+    wait("the drag to end", lambda: new("button", drag=True, on=False))
+    to = new("to")[-1]
+    if abs(to["x"] - 0.75) > 0.01: fail(f"the drag ended at 0.75 but went to {to}")
+    # Locked, the Mac keeps the display for a while.
+    n = len(starts())
+    adb("input keyevent KEYCODE_SLEEP")
+    wait("the picture to stop while the phone sleeps", lambda: ended(keep=True))
+    adb("input keyevent KEYCODE_WAKEUP"); time.sleep(1); adb("wm dismiss-keyguard")
+    wait("the phone to ask again", lambda: len(starts()) > n)
+    if ended(keep=False): fail("a locked phone gave up its display")
+    answer()
+    wait("the picture to come back", shows)
+    adb("input keyevent KEYCODE_BACK")
+    wait("the controls", lambda: find("Size", exact=True) is not None)
+    n = len(starts())
+    tap("Size", exact=True); time.sleep(1)
+    shot("19-second-display-size")
+    tap("More space", exact=True)
+    wait("the phone to ask for another size", lambda: len(starts()) > n)
+    if starts()[-1]["tall"] != 900: fail(f"more space gave {starts()[-1]}")
+    tell(t="mac-screen", on=True, allowed=True, id="mac-screen", displays=2)  # as an older Mac answers
+    wait("the hint to update the Mac", lambda: find("needs the newest DroidDrop") is not None)
+    adb("input keyevent KEYCODE_BACK")
+    wait("the display to go", lambda: ended(keep=False))
+    print("ok  the phone is a second display with a touchscreen, and gives it back when it's closed")
+
+
 def phone_screen():
     """This screen on the Mac. Android's own question is answered like a person would."""
     adb("input keyevent KEYCODE_HOME")
@@ -955,7 +1028,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, calendars, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, calendars, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

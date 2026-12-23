@@ -5,6 +5,7 @@
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
+// "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -58,6 +59,7 @@ app.setActivationPolicy(.accessory)
 
 MainActor.assumeIsolated {
     let busy = Busy()
+    var painted: NSWindow?
     let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     AppDefaults.store = UserDefaults(suiteName: "dropdroid.linktest")!
     AppDefaults.store.removePersistentDomain(forName: "dropdroid.linktest")
@@ -189,6 +191,21 @@ MainActor.assumeIsolated {
             default: break
             }
         case "busy": busy.show(parts[1] == "on")
+        case "displays": // where they are, and what their pixels are
+            print("DISPLAYS", ExtraDisplay.active().map { id in
+                let b = CGDisplayBounds(id), m = CGDisplayCopyDisplayMode(id)
+                return "\(Int(b.minX)),\(Int(b.minY)),\(Int(b.width))x\(Int(b.height))@\(m?.pixelWidth ?? 0)x\(m?.pixelHeight ?? 0)"
+            }.joined(separator: " "))
+        case "paint": // a window that fills the display with this width in points
+            guard let screen = NSScreen.screens.first(where: { Int($0.frame.width) == Int(parts[1]) }) else { return print("PAINTED no") }
+            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = .screenSaver
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = .red
+            w.orderFrontRegardless()
+            painted?.orderOut(nil)
+            painted = w
+            print("PAINTED yes")
         case "may-capture": print("MAYCAPTURE", CGPreflightScreenCaptureAccess())
         case "files": print("FILES", link.macFiles.state); if parts.count > 1 { link.macFiles.decide(parts[1] == "on") }
         case "versions": print("VERSIONS", (NSFileVersion.otherVersionsOfItem(at: URL(fileURLWithPath: parts[1])) ?? []).map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "-" })

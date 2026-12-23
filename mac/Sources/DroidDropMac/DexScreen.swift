@@ -104,6 +104,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         state = .starting
         problem = nil
         isLocked = false
+        pictures = 0
+        way = ""
         let mine = run
         search = Task { [weak self] in
             var tried = false
