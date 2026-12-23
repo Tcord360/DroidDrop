@@ -220,6 +220,7 @@ struct LinkSettings: View {
         MediaSettings(mac: link.macMedia, phone: link.phoneMedia, activity: link.phoneMedia.activity)
         FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
+        PointerKeysSettings()
         if link.phones.contains(where: link.mayHaveDex) { DexSettings(dex: link.dexScreen) }
         Section("Connected phones") {
             if link.phones.isEmpty {
@@ -344,7 +345,7 @@ private struct DexSettings: View {
                 Text("After you started DeX once with the cable, it also works over Wi-Fi, until the phone restarts.")
             }
         } footer: {
-            FooterText("It needs USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX. Press ⌃⌥ to get your pointer back.")
+            FooterText("It needs USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX.")
         }
     }
 }

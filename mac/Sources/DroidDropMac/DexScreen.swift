@@ -368,7 +368,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
 
     // MARK: The pointer
 
-    /// From here on the trackpad and keyboard are DeX's, until ⌃⌥. Only while the window really gets the keys.
+    /// From here on the trackpad and keyboard are DeX's, until PointerKeys. Only while the window really gets the keys.
     func catchPointer() {
         guard state == .showing, !isControlling, let window, window.isKeyWindow, NSApp.isActive, let view else { return }
         isControlling = true
@@ -400,7 +400,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     /// Returns whether the event was for DeX.
     func handle(_ e: NSEvent) -> Bool {
         guard isControlling else { return false }
-        if e.type == .flagsChanged, e.modifierFlags.intersection([.control, .option, .command, .shift]) == [.control, .option] {
+        if PointerKeys.match(e) {
             letGo()
             return true
         }
@@ -555,7 +555,7 @@ struct DexNote: View {
             if dex.state == .showing {
                 if dex.isLocked { bubble("Unlock your phone to use DeX.") }
                 else if !dex.isControlling { bubble("Click to use your trackpad and keyboard in DeX.") }
-                else if showsHint { bubble("Press ⌃⌥ (Control and Option) to get your pointer back.") }
+                else if showsHint { bubble("Press \(PointerKeys.current.label) to get your pointer back.") }
             } else {
                 VStack(spacing: 12) {
                     Text(title).font(.title3.weight(.semibold))
