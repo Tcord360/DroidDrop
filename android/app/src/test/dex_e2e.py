@@ -153,9 +153,10 @@ for way in ("", " overlay"):
     dex = wait("it to start", lambda: mac.get("dex") or (mac.get("error") and fail("it gave up")))
     print("    ", dex)
     if way and dex["way"] != "overlay": fail("the other way wasn't used")
-    wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
     display = dex["display"]
     adb(f"am start --display {display} -a android.settings.SETTINGS")
+    # Only now, because there's nothing to film while a display is empty. An emulator's home screen doesn't always come up there.
+    wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
     wait("Settings on it", lambda: find(display, "Connected devices"), 60)
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
