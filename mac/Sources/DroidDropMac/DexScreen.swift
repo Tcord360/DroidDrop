@@ -52,6 +52,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     }
     /// Phones where the helper runs.
     @Published private(set) var ready: Set<String> = []
+    /// The same, but with phones that are away for a moment.
+    private var helped: Set<String> = []
     /// Set once there is one; without it DeX only works with the cable.
     weak var server: LinkServer?
     /// For the tests: how many pictures came in, and what DeX runs on.
@@ -199,7 +201,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The phone said whether the helper runs there. With an id: it couldn't do what the Mac asked with that.
     func phoneSaid(_ m: LinkMessage, from phone: LinkedPhone) {
-        if m.header["ready"] as? Bool == true { ready.insert(phone.id) } else { ready.remove(phone.id) }
+        if m.header["ready"] as? Bool == true { ready.insert(phone.id); helped.insert(phone.id) } else { ready.remove(phone.id); helped.remove(phone.id) }
         guard let failed = m.header["id"] as? String, failed == id, !id.isEmpty, !answered else { return }
         // Without a helper, the window explains what to do.
         if ready.contains(phone.id) { hangUp(); state = .failed("The phone couldn't start it. Try again, or connect it with the cable.") } else { start() }
@@ -327,8 +329,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         let hadCable = id.isEmpty
         hangUp()
         view?.clear()
-        // The cable came out, but the phone is still there.
-        if started, hadCable, wireless, server != nil, let phone, ready.contains(phone.id) { return start() }
+        // The cable came out, but the phone is still there, or back in a moment.
+        if started, hadCable, wireless, server != nil, let phone, helped.contains(phone.id) { return start() }
         state = started ? .ended : .failed("Make sure DroidDrop on the phone is up to date, then try again.")
     }
 
