@@ -118,24 +118,23 @@ for way in ("", " overlay"):
     wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
     display = dex["display"]
     adb(f"am start --display {display} -a android.settings.SETTINGS")
-    row = wait("Settings on it", lambda: next((n for n in nodes(display) if n.get("text") in ("Connected devices", "Apps")), None), 60)
+    row = wait("Settings on it", lambda: next((n for n in nodes(display) if n.get("text") == "Connected devices"), None), 60)
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
 
-    adb(f"am start --display {display} -a android.settings.APP_SEARCH_SETTINGS")
+    mac.click(*middle(row))
+    wait("the click to open something", lambda: any(n.get("text") == "Pair new device" for n in nodes(display)), 20)
+    mac.shot(f"dex-2{way.strip()}")
+    print("ok  the mouse clicks there")
+
+    adb(f"am start --display {display} -a android.settings.SETTINGS -f 0x10008000")
+    mac.click(*middle(wait("Settings again", lambda: next((n for n in nodes(display) if n.get("text") == "Search Settings"), None), 40)))
     wait("the search field", lambda: any("EditText" in n.get("class", "") for n in nodes(display)), 40)
     time.sleep(2)
     mac.type("hello")
     wait("what was typed", lambda: any("hello" in (n.get("text") or "") for n in nodes(display)), 20)
-    mac.shot(f"dex-2{way.strip()}")
-    print("ok  the keyboard types there")
-
-    adb(f"am start --display {display} -a android.settings.SETTINGS -f 0x10008000")
-    row = wait("Settings again", lambda: next((n for n in nodes(display) if n.get("text") == "Connected devices"), None), 40)
-    mac.click(*middle(row))
-    wait("the click to open something", lambda: any(n.get("text") == "Pair new device" for n in nodes(display)), 20)
     mac.shot(f"dex-3{way.strip()}")
-    print("ok  the mouse clicks there")
+    print("ok  the keyboard types there")
 
     mac.s.close()
     wait("it to end", lambda: not adb("pgrep -f dex.DexServer"))
