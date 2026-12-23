@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         ClipSyncService.startIfOn(this)
         LinkService.startIfOn(this)
         enableEdgeToEdge()
+        Updater.seen(this)
         setContent { DroidDropTheme { App() } }
     }
 }
@@ -266,6 +267,9 @@ private class UpdateState(private val context: Context, private val scope: Corou
         private set
     var progress by mutableFloatStateOf(0f)
         private set
+    /** Downloaded, and Android is putting it in place. */
+    var installing by mutableStateOf(false)
+        private set
     private var checkedAt = 0L
     private var checking = false
 
@@ -295,7 +299,7 @@ private class UpdateState(private val context: Context, private val scope: Corou
                 if (latest == null) { status = "You have the latest version."; return@launch }
                 status = "Downloading version 1.0.${release.build}…"
                 val apk = withContext(Dispatchers.IO) { Updater.download(context) { p -> progress = p } }
-                install(apk)
+                install(apk, release.build)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -304,15 +308,16 @@ private class UpdateState(private val context: Context, private val scope: Corou
         }
     }
 
-    private fun install(apk: File) {
+    private suspend fun install(apk: File, build: Int) {
         when {
             Updater.sameSigner(context, apk) && !Updater.canInstall(context) -> {
                 status = "Allow DroidDrop to install updates, then come back and tap Update again."
                 Updater.openInstallPermissionSettings(context)
             }
             Updater.sameSigner(context, apk) -> {
-                status = "Confirm the update in the window that opens."
-                Updater.install(context, apk)
+                status = "Installing… DroidDrop closes when it's done."
+                installing = true
+                try { status = Updater.install(context, apk, build) } finally { installing = false }
             }
             Updater.saveToDownloads(context, apk) -> {
                 status = "This version can't install over the one you have, so it's saved in Downloads.\n" +
@@ -345,8 +350,10 @@ private fun UpdateBanner(state: UpdateState) {
                     disabledContentColor = MaterialTheme.colorScheme.onPrimary)) { Text("Update") }
             }
             state.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (state.busy && state.progress > 0f) LinearProgressIndicator(progress = { state.progress }, Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onPrimary, trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f))
+            val bar = MaterialTheme.colorScheme.onPrimary
+            if (state.installing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = bar, trackColor = bar.copy(alpha = 0.3f))
+            else if (state.busy && state.progress > 0f) LinearProgressIndicator(progress = { state.progress }, Modifier.fillMaxWidth(),
+                color = bar, trackColor = bar.copy(alpha = 0.3f))
         }
     }
 }
