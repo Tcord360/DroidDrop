@@ -209,7 +209,7 @@ for way in ("", " overlay", " wifi"):
     # Only now, because there's nothing to film while a display is empty. An emulator's home screen doesn't always come up there.
     wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
     # Android's desktop can come up after it and close it.
-    wait("Settings on it", lambda: find(display, "Connected devices") or settings_app(), 90)
+    wait("Settings on it", lambda: find(display, "Connected devices") is not None or settings_app(), 90)
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
 
