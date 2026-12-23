@@ -1093,7 +1093,12 @@ def cable():
         def known():
             adb(f"touch {path}; content call --uri content://media/ --method scan_file --arg {path}")
             return f"_display_name={name}, _size={size}" in adb("content query --uri content://media/external/images/media --projection _display_name:_size")
-        wait("Android to know the whole photo", known)
+        try: wait("Android to know the whole photo", known)
+        except SystemExit:
+            print(f"The file: {size!r} at first, now", adb(f"ls -ln {path}"))
+            print("Scanning says:", adb(f"content call --uri content://media/ --method scan_file --arg {path} 2>&1"))
+            print("Android knows:", adb("content query --uri content://media/external/images/media --projection _display_name:_size:is_pending:date_modified 2>&1"))
+            raise
         tap("Photos", exact=True)
         for _ in range(4):  # a sync that was already going may have looked before the photo was there
             tap("Sync now", scroll=True, exact=True)
@@ -1146,6 +1151,7 @@ for part in (battery, notifications, apps, media, alarms, ringing, files, storag
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
+        adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
         adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
 open_app()
 time.sleep(2)
