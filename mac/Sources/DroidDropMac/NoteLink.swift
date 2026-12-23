@@ -17,17 +17,23 @@ enum NoteOpening: String, CaseIterable, Identifiable {
         switch self {
         case .webApp: return "If you added the site to the Dock with Safari, that web app opens (macOS 15 or newer). Otherwise your default browser does. Apps without a website open on the phone's screen."
         case .browser: return "Always your default browser, also when you have a web app for the site. Apps without a website open on the phone's screen."
-        case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown."
+        case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown, until you turn that off below."
         }
     }
 }
 
 /// Where a click on a Gmail notification leads. Gmail doesn't say which mail it is.
 enum GmailOpening: String, CaseIterable, Identifiable {
-    case search, phone
+    case search, mail, phone
     var id: String { rawValue }
 
-    var label: String { self == .search ? "A search for that email" : "The email on the phone's screen" }
+    var label: String {
+        switch self {
+        case .search: return "A search for that email"
+        case .mail: return "The email itself, with your Gmail connected"
+        case .phone: return "The email on the phone's screen"
+        }
+    }
 }
 
 /// Where a phone notification leads. It travels inside the Mac's notification, so a click still works after a restart.
@@ -51,7 +57,7 @@ struct NoteLink: Codable, Equatable {
 
     /// The closest page to this notification, or nil when the app has none.
     var url: URL? {
-        if package == "com.google.android.gm" { return gmail }
+        if isGmail { return gmail }
         if Self.phoneOnly.contains(package) { return nil }
         if let page = conversation ?? (isMessage == true ? Self.inboxes[package] : nil) ?? Self.pages[package] { return URL(string: page) }
         // A website's own notification; the browser puts the site in the notification's name.
@@ -63,25 +69,50 @@ struct NoteLink: Codable, Equatable {
         return URL(string: "https://\(site)/")
     }
 
-    /// Gmail doesn't say which mail it is, so this searches for its subject around that day.
+    var isGmail: Bool { package == "com.google.android.gm" }
+
+    /// The address the mail came in on, when Gmail says it.
+    var mailbox: String? { account.flatMap { $0.contains("@") && !$0.contains(" ") ? $0 : nil } }
+
+    private static func gmailPage(_ mailbox: String?) -> String {
+        "https://mail.google.com/mail/" + (mailbox.map { "?authuser=\(escape($0))" } ?? "")
+    }
+
+    /// An email itself, by Gmail's number for its conversation.
+    static func gmail(_ mailbox: String, conversation: String) -> URL? { URL(string: gmailPage(mailbox) + "#inbox/" + conversation) }
+
+    /// Searches that find this mail, the most exact one first.
+    var gmailSearches: [String] {
+        let time = mailTime.map { "-in:sent after:\(Int($0.timeIntervalSince1970)) before:\(Int($1.timeIntervalSince1970))" }
+        return [time.flatMap { t in wordSearch.map { t + " " + $0 } }, time, wordSearch.map { $0 + " " + sinceYesterday }].compactMap { $0 }
+    }
+
+    /// Gmail doesn't say which mail it is, so this searches for it.
     private var gmail: URL? {
-        var page = "https://mail.google.com/mail/"
-        if let account, account.contains("@"), !account.contains(" ") { page += "?authuser=\(Self.escape(account))" }
+        let page = Self.gmailPage(mailbox)
         // By time when that's possible: Gmail marks every word of a search in the mail.
         if let (from, to) = mailTime {
             return URL(string: page + "#search/" + Self.escape("-in:sent after:\(Int(from.timeIntervalSince1970)) before:\(Int(to.timeIntervalSince1970))"))
         }
+        guard let wordSearch else { return URL(string: page + "#inbox") }
+        return URL(string: page + "#search/" + Self.escape(wordSearch + " " + sinceYesterday))
+    }
+
+    /// The words in the notification, as a search. Nil when there are none to use.
+    private var wordSearch: String? {
         let subject = Self.searchWords(text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
         // A few words of the subject are enough. Every condition more is another chance to find nothing.
         let sender = subject.count >= 3 ? [] : Self.searchWords(title)
-        var search = [("from", sender), ("subject", subject)].filter { !$1.isEmpty }.map { "\($0):(\($1.joined(separator: " ")))" }
-        guard !search.isEmpty else { return URL(string: page + "#inbox") }
-        // A day of room, because phones can be late with mail.
+        let search = [("from", sender), ("subject", subject)].filter { !$1.isEmpty }.map { "\($0):(\($1.joined(separator: " ")))" }
+        return search.isEmpty ? nil : search.joined(separator: " ")
+    }
+
+    /// A day of room, because phones can be late with mail.
+    private var sinceYesterday: String {
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")
         day.dateFormat = "yyyy/MM/dd"
-        search.append("after:\(day.string(from: posted.addingTimeInterval(-86400)))")
-        return URL(string: page + "#search/" + Self.escape(search.joined(separator: " ")))
+        return "after:\(day.string(from: posted.addingTimeInterval(-86400)))"
     }
 
     /// When the mail came in, with some room. Nil if the phone doesn't say (an older DroidDrop there) or it makes no sense.

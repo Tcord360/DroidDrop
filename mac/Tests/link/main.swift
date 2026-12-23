@@ -110,6 +110,11 @@ MainActor.assumeIsolated {
         case "menu-off": menu.set(parts[1], on: false)
         case "menu-up": menu.move(parts[1], by: -1)
         case "gmail": link.gmailOpening = GmailOpening(rawValue: parts[1])!
+        case "gmail-server": GmailLookup.server = ("127.0.0.1", UInt16(parts[1])!, false)
+        case "gmail-connect":
+            let p = parts[1].split(separator: " ", maxSplits: 1).map(String.init)
+            Task { print("GMAIL", await link.connectGmail(p[0], password: p[1]) ?? "connected") }
+        case "gmail-disconnect": link.disconnectGmail(parts[1])
         case "icons": link.ownIcons = parts[1] == "on"
         case "opens": link.noteOpening = NoteOpening(rawValue: parts[1])!
         case "click":
@@ -232,6 +237,8 @@ MainActor.assumeIsolated {
             let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(parts[1])!, using: .tcp)
             c.start(queue: .global())
             link.cable.use(test: StreamCarrier(c))
+        case "screen-look": Task { print("SCREEN", await ScreenPermission.look(for: nil)) }
+        case "screen-asks": Task { print("SCREEN", await ScreenPermission.set(asks: parts[1] == "yes", on: "R5CX")) }
         case "cable-state": print("CABLE", link.cable.serials)
         case "cable-usb": print("USB", AndroidUSB.phones())
         case "calendar":

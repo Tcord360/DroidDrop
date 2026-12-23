@@ -15,4 +15,16 @@ final class AdbTests: XCTestCase {
         XCTAssertEqual(list.map(\.isReady), [true, true, true, false])
         XCTAssertEqual(list[0].model, "SM S721B")
     }
+
+    func testPicksThePhoneThatShouldStopAsking() {
+        func phone(_ serial: String, _ state: String = "device", usb: Bool = true) -> Adb.Device { .init(serial: serial, state: state, usb: usb, model: nil) }
+        XCTAssertEqual(ScreenPermission.pick([], nil), .failure(.noPhone))
+        XCTAssertEqual(ScreenPermission.pick([phone("a", "unauthorized")], nil), .failure(.notAllowed))
+        XCTAssertEqual(ScreenPermission.pick([phone("a")], "other"), .success(phone("a")))
+        XCTAssertEqual(ScreenPermission.pick([phone("a"), phone("b")], nil), .failure(.several))
+        XCTAssertEqual(ScreenPermission.pick([phone("a"), phone("b")], "b"), .success(phone("b")))
+        XCTAssertTrue(ScreenPermission.allows("PROJECT_MEDIA: allow; time=+3m2s ago"))
+        XCTAssertFalse(ScreenPermission.allows("No operations.\nDefault mode: ignore"))
+        XCTAssertFalse(ScreenPermission.allows("PROJECT_MEDIA: ignore; rejectTime=+3m2s ago"))
+    }
 }

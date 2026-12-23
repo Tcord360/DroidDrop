@@ -190,7 +190,8 @@ enum Adb {
         try await withCheckedThrowingContinuation { done in
             c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                 if let data, !data.isEmpty { done.resume(returning: data) }
-                else if isComplete { done.resume(returning: nil) }
+                // The end can come along with the last data; asking again after that is an error, "no message available".
+                else if isComplete || error == .posix(.ENODATA) { done.resume(returning: nil) }
                 else { done.resume(throwing: error ?? Problem.lost) }
             }
         }

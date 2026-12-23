@@ -48,6 +48,18 @@ final class NoteLinkTests: XCTestCase {
         XCTAssertNil(PhoneNote(LinkMessage(["t": "note", "key": "k", "pkg": "p", "title": "a", "when": 0.0]))?.link.time)
     }
 
+    func testGmailItself() {
+        var note = NoteLink(key: "k", package: "com.google.android.gm", title: "Anna", text: "Dinner", posted: Date(timeIntervalSince1970: 1_800_000_300))
+        XCTAssertEqual(note.gmailSearches.count, 1)
+        note.time = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(Array(note.gmailSearches.prefix(2)), ["-in:sent after:1799999940 before:1800000060 from:(anna) subject:(dinner)", "-in:sent after:1799999940 before:1800000060"])
+        XCTAssertEqual(NoteLink.gmail("me@gmail.com", conversation: "18c2")?.absoluteString, "https://mail.google.com/mail/?authuser=me%40gmail.com#inbox/18c2")
+        XCTAssertEqual(GmailLookup.mailbox(#"* LIST (\All \HasNoChildren) "/" "[Gmail]/Alle berichten""#), "\"[Gmail]/Alle berichten\"")
+        XCTAssertEqual(GmailLookup.nearest([#"* 1 FETCH (X-GM-THRID 255 UID 7 INTERNALDATE " 5-Jan-2027 10:00:00 +0000")"#,
+                                            #"* 2 FETCH (X-GM-THRID 4096 UID 8 INTERNALDATE "05-Jan-2027 11:05:00 +0100")"#],
+                                           to: Date(timeIntervalSince1970: 1_799_143_510)), "1000")
+    }
+
     @MainActor func testMacIconFromThePhones() throws {
         let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
                                                  hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))

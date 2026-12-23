@@ -978,6 +978,36 @@ def phone_screen():
     print(f"ok  the phone's screen goes to the Mac, {mac()['screen']['pictures']} pictures, and turns along")
 
 
+def phone_screen_allowed():
+    """Once the person has allowed it with adb, Android doesn't ask about the screen anymore."""
+    adb(f"appops set {PKG} PROJECT_MEDIA allow")
+    def shows(name):
+        wait("video", lambda: (mac()["screen"] or {}).get("open") and mac()["screen"]["pictures"] > 3)
+        wait("the clicked notification to open", lambda: "messaging" in in_front())
+        shot(f"19-{name}")
+        tell(t="screen-stop")
+        wait("the video to stop", lambda: not mac()["screen"]["open"])
+        time.sleep(2)
+        adb("input keyevent KEYCODE_HOME")
+    adb(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.control.PhoneControlService; settings put secure accessibility_enabled 1")
+    for n in (1, 2):
+        key = message_from(f"555000{n + 2}")
+        time.sleep(3)  # looking at the screen stopped the accessibility service for a moment
+        tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.settings")
+        shows(f"control-{n}")
+    print("ok  with the permission from adb, a notification opens on the Mac without a tap on the phone, every time")
+    adb("settings delete secure enabled_accessibility_services")
+    key = message_from("5550005")
+    tell(t="screen-ask", id="phone-screen", note=key, pkg="com.android.settings")
+    time.sleep(2)
+    adb("cmd statusbar expand-notifications")
+    wait("the question", lambda: find("Show this screen on Test Mac?") is not None)
+    tap("Show this screen on Test Mac?")
+    shows("tap")
+    adb(f"appops set {PKG} PROJECT_MEDIA default")
+    print("ok  without Control from your Mac, only DroidDrop's own question is left")
+
+
 def calendars():
     """Turned on by the person, then read and written by the Mac. In a calendar of its own, that only exists on this phone."""
     def ask(t, **m):
@@ -1106,11 +1136,12 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, calendars, cable, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
+        adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
         adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
 open_app()
 time.sleep(2)

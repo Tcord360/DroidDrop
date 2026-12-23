@@ -132,6 +132,8 @@ struct LinkSettings: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
     @State private var choosing: LinkedPhone?
+    @State private var connectingGmail = false
+    @State private var allowingScreen: LinkedPhone?
 
     var body: some View {
         Section {
@@ -154,21 +156,48 @@ struct LinkSettings: View {
                 ForEach(GmailOpening.allCases) { Text($0.label).tag($0) }
             }
             .disabled(!link.showNotifications || link.noteOpening == .phone)
+            .onChange(of: link.gmailOpening) { if $0 == .mail && link.gmailAccounts.isEmpty { connectingGmail = true } }
+            .sheet(isPresented: $connectingGmail) { ConnectGmailView(link: link) }
+            if link.gmailOpening == .mail && link.noteOpening != .phone {
+                ForEach(link.gmailAccounts, id: \.self) { email in
+                    LabeledContent {
+                        Button("Disconnect") { link.disconnectGmail(email) }
+                    } label: {
+                        Text(email)
+                        Text(link.refusedGmail.contains(email) ? "Gmail doesn't accept the app password anymore. Connect it again." : "Connected")
+                    }
+                }
+                LabeledContent(link.gmailAccounts.isEmpty ? "Until you connect Gmail, a click searches" : "Another address, or a new password") {
+                    Button("Connect Gmail…") { connectingGmail = true }
+                }
+            }
             Toggle(isOn: $link.ownIcons) {
                 Text("Show the phone app's own icon")
                 Text("macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's icon.")
             }
             .disabled(!link.showNotifications)
-            ForEach(link.phones.filter { link.apps[$0.id] != nil }) { phone in
+            // One list: SwiftUI mixes up two in one section that have the same phones.
+            ForEach(link.phones) { phone in
+                if link.apps[phone.id] != nil {
+                    LabeledContent {
+                        Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
+                            .disabled(!link.online.contains(phone.id))
+                            .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
+                                NoteAppsView(link: link, phone: $0)
+                            }
+                    } label: {
+                        Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
+                        Text(PhoneApp.summary(link.apps[phone.id] ?? []))
+                    }
+                }
                 LabeledContent {
-                    Button("Choose Apps…") { link.refreshApps(of: phone); choosing = phone }
-                        .disabled(!link.online.contains(phone.id))
-                        .sheet(item: Binding(get: { choosing?.id == phone.id ? choosing : nil }, set: { choosing = $0 })) {
-                            NoteAppsView(link: link, phone: $0)
+                    Button("Stop Asking…") { allowingScreen = phone }
+                        .sheet(item: Binding(get: { allowingScreen?.id == phone.id ? allowingScreen : nil }, set: { allowingScreen = $0 })) {
+                            ScreenPermissionView(phone: $0, serial: link.cable.serial(of: $0.id))
                         }
                 } label: {
-                    Text(link.phones.count > 1 ? "Notifications from \(phone.name)" : "Notifications from")
-                    Text(PhoneApp.summary(link.apps[phone.id] ?? []))
+                    Text(link.phones.count > 1 ? "The screen of \(phone.name)" : "The phone's screen")
+                    Text("Android asks on the phone each time it's shown here, until you turn that off. That takes a cable and USB debugging, once.")
                 }
             }
             ForEach(link.mutedApps) { app in
@@ -219,6 +248,51 @@ struct LinkSettings: View {
             }
             .font(.callout)
         }
+    }
+}
+
+/// Asks for an app password, so that a click can open the email itself.
+struct ConnectGmailView: View {
+    @ObservedObject var link: LinkModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var email = ""
+    @State private var password = ""
+    @State private var problem: String?
+    @State private var checking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Connect Gmail").font(.headline)
+            Text("Gmail doesn't tell other apps which email a notification is about. With an app password, this Mac can look it up in your Gmail and open that email.")
+            Text("An app password gives access to all your mail. It's kept in this Mac's keychain, goes only to Google, and is only used to find the email you click. You can take it back at Google at any time.")
+                .foregroundStyle(.secondary)
+            Link("Make an app password at Google…", destination: URL(string: "https://myaccount.google.com/apppasswords")!)
+            Text("Google only offers this with 2-Step Verification on, and usually not for work or school accounts.")
+                .font(.callout).foregroundStyle(.secondary)
+            TextField("Gmail address", text: $email).textContentType(.username)
+            SecureField("App password (16 letters)", text: $password)
+            if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            HStack {
+                if checking { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Connect") {
+                    checking = true
+                    problem = nil
+                    Task {
+                        problem = await link.connectGmail(email, password: password)
+                        checking = false
+                        if problem == nil { dismiss() }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(checking || email.isEmpty || password.isEmpty)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .textFieldStyle(.roundedBorder)
+        .padding(22)
+        .frame(width: 400)
     }
 }
 
