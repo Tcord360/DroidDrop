@@ -8,6 +8,7 @@ SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}" xcrun swiftc -swift-
   $(ls Sources/DroidDropMac/*.swift | grep -v /DroidDropApp.swift) Tests/DroidDropMacTests/MadeUpCalendars.swift Tests/link/main.swift -o .build/linktest/linktest
 
 MediaRemoteAdapter/build.sh .build/linktest
+PhoneDisplay/build.sh .build/linktest "$(uname -m)"
 # Something that plays, like a music app.
 mkdir -p .build/linktest/Player.app/Contents/MacOS
 SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}" xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0" Tests/link/player.swift -o .build/linktest/Player.app/Contents/MacOS/Player

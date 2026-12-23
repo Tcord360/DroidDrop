@@ -20,6 +20,9 @@ final class MacScreen: ObservableObject {
     private var toldPlace: CGPoint?
     private var toldShape: Data?
     private var looks = 0
+    /// A display of the phone's own, and which phone has it.
+    private let extra = ExtraDisplay()
+    private var extraPhone: String?
 
     init(server: LinkServer?, control: MacControl) {
         self.server = server
@@ -28,11 +31,15 @@ final class MacScreen: ObservableObject {
 
     func handle(_ m: LinkMessage, from phone: LinkedPhone) {
         switch m.type {
-        case "mac-screen-start": start(phone.id, m.header)
-        case "mac-screen-stop": if phoneID == phone.id { stop() }
+        case "mac-screen-start": start(phone, m.header)
+        case "mac-screen-stop":
+            if phoneID == phone.id { stop() }
+            guard extraPhone == phone.id else { return }
+            // Only out of sight, or really done with it.
+            if m.header["keep"] as? Bool ?? false { extra.endSoon() } else { endExtra() }
         case "mac-screen-next":
-            guard phoneID == phone.id, let sender else { return }
-            let all = Self.displays()
+            guard phoneID == phone.id, extraPhone == nil, let sender else { return }
+            let all = ExtraDisplay.active()
             guard all.count > 1 else { return }
             let i = all.firstIndex(of: display) ?? 0
             display = all[(i + 1) % all.count]
@@ -46,9 +53,11 @@ final class MacScreen: ObservableObject {
 
     func onlineChanged(_ ids: Set<String>) {
         if let phoneID, !ids.contains(phoneID) { stop() }
+        if let extraPhone, !ids.contains(extraPhone) { extra.endSoon() }
     }
 
-    private func start(_ phone: String, _ wishes: [String: Any]) {
+    private func start(_ linked: LinkedPhone, _ wishes: [String: Any]) {
+        let phone = linked.id
         stop()
         guard control.isOn else { return answer(phone, ["on": false]) }
         guard CGPreflightScreenCaptureAccess() else {
@@ -60,7 +69,49 @@ final class MacScreen: ObservableObject {
         panel = nil
         phoneID = phone
         id = UUID().uuidString
-        let all = Self.displays()
+        guard wishes["extra"] as? Bool ?? false else {
+            endExtra()
+            return show(phone, wishes)
+        }
+        func number(_ key: String) -> Double { (wishes[key] as? NSNumber)?.doubleValue ?? 0 }
+        guard let size = ExtraDisplay.Size(width: number("w"), height: number("h"), tall: number("tall")) else {
+            phoneID = nil
+            return answer(phone, ["on": true, "allowed": true, "extra": true, "failed": true])
+        }
+        extraPhone = phone
+        let mine = id
+        extra.show(size, name: linked.name, asks: { [weak self] in
+            guard let self, self.id == mine, self.phoneID == phone else { return }
+            self.answer(phone, ["on": true, "allowed": true, "extra": true, "waiting": true])
+        }, then: { [weak self] made in
+            guard let self, self.id == mine, self.phoneID == phone else { return }
+            switch made {
+            case .ready(let display): self.showExtra(display, size, phone, wishes)
+            case .failed:
+                self.phoneID = nil
+                self.extraPhone = nil
+                self.answer(phone, ["on": true, "allowed": true, "extra": true, "failed": true])
+            }
+        })
+    }
+
+    /// The Mac's own pointer goes there too, so it's part of this picture.
+    private func showExtra(_ id: CGDirectDisplayID, _ size: ExtraDisplay.Size, _ phone: String, _ wishes: [String: Any]) {
+        display = id
+        control.shownDisplay = id
+        let sender = ScreenSender(display: id, confirms: wishes["seen"] as? Bool ?? false, showsPointer: true, size: size.pixels)
+        self.sender = sender
+        server?.expect(sender, id: self.id, from: phone)
+        answer(phone, ["on": true, "allowed": true, "id": self.id, "displays": 1, "extra": true, "wide": Int(size.points.width)])
+    }
+
+    private func endExtra() {
+        extraPhone = nil
+        extra.end()
+    }
+
+    private func show(_ phone: String, _ wishes: [String: Any]) {
+        let all = ExtraDisplay.active()
         // The one with the pointer: that's where the person was.
         let mouse = CGEvent(source: nil)?.location ?? .zero
         display = all.first { CGDisplayBounds($0).contains(mouse) } ?? CGMainDisplayID()
@@ -142,13 +193,6 @@ final class MacScreen: ObservableObject {
         sender?.stop()
         sender = nil
         control.shownDisplay = nil
-    }
-
-    private static func displays() -> [CGDirectDisplayID] {
-        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
-        var count: UInt32 = 0
-        CGGetActiveDisplayList(16, &ids, &count)
-        return Array(ids.prefix(Int(count)))
     }
 
     private func showSteps() {
@@ -256,6 +300,8 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
     /// The phone says when it has a picture. Otherwise the best sign is that the network took it.
     private let confirms: Bool
     private let showsPointer: Bool
+    /// For a display made for the phone: as many pixels as the phone has.
+    private let fixed: CGSize?
     private var pace = ScreenPace()
     private var rate = 0
     /// Called on the sender's queue once the phone is connected.
@@ -271,10 +317,11 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
     /// Counts displays shown, so an answer about an earlier one is ignored.
     private var round = 0
 
-    init(display: CGDirectDisplayID, confirms: Bool, showsPointer: Bool) {
+    init(display: CGDirectDisplayID, confirms: Bool, showsPointer: Bool, size: CGSize? = nil) {
         self.display = display
         self.confirms = confirms
         self.showsPointer = showsPointer
+        fixed = size
     }
 
     func opened(send: @escaping (LinkMessage, (() -> Void)?) -> Void, close: @escaping () -> Void) {
@@ -341,13 +388,23 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
 
     private func capture() {
         halt()
+        look(tries: 20)
+    }
+
+    private func look(tries: Int) {
         let mine = round
         let wanted = display
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
             guard let self else { return }
             self.queue.async {
                 guard mine == self.round, !self.stopped else { return }
-                guard let d = content?.displays.first(where: { $0.displayID == wanted }) ?? content?.displays.first else { return self.end() }
+                if let d = content?.displays.first(where: { $0.displayID == wanted }) { return self.begin(d) }
+                // ScreenCaptureKit may not know a new display yet. Another one would be the wrong picture.
+                if self.fixed != nil {
+                    guard tries > 1 else { return self.end() }
+                    return self.queue.asyncAfter(deadline: .now() + 0.25) { if mine == self.round, !self.stopped { self.look(tries: tries - 1) } }
+                }
+                guard let d = content?.displays.first else { return self.end() }
                 self.begin(d)
             }
         }
@@ -358,7 +415,7 @@ final class ScreenSender: NSObject, LinkStream, SCStreamOutput, SCStreamDelegate
         let w = CGFloat(mode?.pixelWidth ?? d.width), h = CGFloat(mode?.pixelHeight ?? d.height)
         // Enough to read small text when zoomed in, and what every phone can decode.
         let scale = min(1, 2560 / max(w, h))
-        let width = Int(w * scale / 2) * 2, height = Int(h * scale / 2) * 2
+        let width = Int(fixed?.width ?? (w * scale / 2).rounded(.down) * 2), height = Int(fixed?.height ?? (h * scale / 2).rounded(.down) * 2)
         size = CGSize(width: width, height: height)
 
         let c = SCStreamConfiguration()
