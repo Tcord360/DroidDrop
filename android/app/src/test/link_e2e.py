@@ -296,7 +296,7 @@ def media():
     post("/drop")
     wait("the phone to be back", lambda: mac()["online"] and len(said("media-ask")) > asked, 60)
     if widget() != "sees nothing": fail("media of a Mac that was gone")
-    adb("am force-stop test.droiddrop.player")
+    adb("pm uninstall test.droiddrop.player")  # Android would keep its player above the notifications
     print("ok  it goes with the switch and with the connection")
 
 
@@ -357,9 +357,14 @@ def alarms():
     wait("this app to snooze instead", pending)
     print("ok  says when the clock doesn't react, and snoozes itself when the clock only stopped")
     adb("cmd statusbar expand-notifications"); time.sleep(2)
-    for _ in range(3):  # a silent notification starts out folded, on Android 16 in a group that's folded too
+    for _ in range(6):  # a silent notification starts out folded, on Android 16 in a group that's folded too
         if find("Dismiss", exact=True) is not None: break
-        bottom = int(re.findall(r"\d+", find("Snoozed until").get("bounds"))[3])
+        note = find("Snoozed until")
+        if note is None:  # silent ones are at the bottom
+            print("In the shade:", [n.get("text") for n in nodes() if n.get("text")])
+            adb("cmd statusbar expand-notifications; sleep 1; input swipe 500 1500 500 1000 1000"); time.sleep(1.5)
+            continue
+        bottom = int(re.findall(r"\d+", note.get("bounds"))[3])
         arrows = [n for n in nodes() if n.get("content-desc") == "Expand" and top(n) < bottom]  # next to its text or above it
         tap_node(max(arrows, key=top)); time.sleep(1.5)
     shot("20-snoozed")
@@ -921,6 +926,7 @@ for part in (battery, notifications, apps, media, alarms, ringing, files, storag
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
+        adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
 open_app()
 time.sleep(2)
 shot("10-app")
