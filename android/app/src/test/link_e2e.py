@@ -23,7 +23,7 @@ def shot(name):
 def fail(what):
     shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
-    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Control:V", "Screen:V", "AndroidRuntime:E"], capture_output=True, text=True).stdout[-6000:])
+    print(subprocess.run(["adb", "logcat", "-d", "-s", "Link:V", "Cable:V", "Control:V", "Screen:V", "AndroidRuntime:E"], capture_output=True, text=True).stdout[-6000:])
     print(subprocess.run(["adb", "logcat", "-d", "-s", "ActivityManager:W", "ActivityTaskManager:I", "MediaCodec:W", "MediaProjectionManagerService:V"], capture_output=True, text=True).stdout[-4000:])
     print("Screen:", mac().get("screen"))
     print("Mac heard:", json.dumps(mac()["messages"][-15:], indent=1))
@@ -868,6 +868,73 @@ def phone_screen():
     print(f"ok  the phone's screen goes to the Mac, {mac()['screen']['pictures']} pictures, and turns along")
 
 
+def cable():
+    """adb is the cable here, as it is for a phone that allows USB debugging. The other way needs a real USB port."""
+    import cable_peer
+    token = re.search(r'name="token">([^<]+)', adb(f"run-as {PKG} cat shared_prefs/photosync.xml")).group(1)
+    ports = {"photos": 8765, "link": 8768}
+    def plug_in(tokens):
+        c = cable_peer.Cable(cable_peer.through_adb(), ports, tokens, name="Test Mac")
+        if not c.up.wait(10): fail("the phone didn't answer over the cable")
+        return c
+    def offline(on): adb(f"cmd connectivity airplane-mode {'enable' if on else 'disable'}")
+    def works(what):
+        n = len(said("status"))
+        level = 30 + n % 50
+        adb(f"dumpsys battery unplug; dumpsys battery set level {level}")
+        wait(what, lambda: mac()["online"] and said("status", battery=level), 60)
+
+    open_app(); tap("Mac", exact=True)
+    wait("the connection over Wi-Fi", lambda: mac()["online"])
+    to_top()
+    c = plug_in([token])
+    wait("the app to say it uses the cable", lambda: find("Connected with a cable") is not None)
+    shot("24-cable")
+    works("the battery level over the cable")
+    print("ok  moves to the cable when it's plugged in")
+
+    offline(True)
+    time.sleep(5)
+    works("the phone without Wi-Fi")
+    data = os.urandom(20_000_000)
+    n, before, start = len(said("file-ok")), c.sent, time.time()
+    post("/file?cable.bin", data)
+    wait("the phone to confirm the file", lambda: len(said("file-ok")) > n, 60)
+    print(f"    20 MB in {time.time() - start:.1f} s")
+    if c.sent - before < len(data): fail("the file didn't go over the cable")
+    if adb("sha256sum /sdcard/Download/DroidDrop/cable.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file differs")
+    adb("mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/overcable.png")
+    adb("content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/overcable.png")
+    time.sleep(2)
+    tap("Photos", exact=True); tap("Sync now", scroll=True, exact=True)
+    def photos(): return json.load(urllib.request.urlopen("http://127.0.0.1:8765/_test/stats", timeout=5))["files"]
+    wait("the photo", lambda: "overcable.png" in photos(), 60)
+    print("ok  files and photos go over the cable, without any network")
+
+    offline(False)
+    time.sleep(8)
+    c.pull()
+    tap("Mac", exact=True); to_top()
+    wait("the app to notice", lambda: find("Connected with a cable") is None)
+    works("the phone over Wi-Fi again")
+    print("ok  goes on over Wi-Fi when it's pulled")
+
+    # Someone else's Mac: it gets no photos and can't pretend.
+    other = plug_in(["another token"])
+    time.sleep(4)
+    adb("screencap -p /sdcard/DCIM/Camera/second.png")
+    adb("content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/second.png")
+    opened = []
+    begin = other._begin
+    other._begin = lambda sid, s: (opened.append(s.getpeername()[1]), begin(sid, s))
+    tap("Photos", exact=True); tap("Sync now", scroll=True, exact=True)
+    wait("the photo over Wi-Fi", lambda: "second.png" in photos(), 60)
+    if 8765 in opened: fail("photos went to a Mac that isn't this phone's")
+    other.pull()
+    print("ok  photos only go to the paired Mac")
+    adb("dumpsys battery reset")
+
+
 def update():
     """Installing over the app, as the Update button does, keeps the pairing."""
     before = len(said("status"))
@@ -884,7 +951,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, phone_screen, cable, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
