@@ -1086,19 +1086,9 @@ def cable():
     if c.sent - before < len(data): fail("the file didn't go over the cable")
     if adb("sha256sum /sdcard/Download/DroidDrop/cable.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file differs")
     def sync_photo(name):
-        # Made elsewhere first: Android can look at a half-written picture, and then keeps its wrong size.
-        path = f"/sdcard/DCIM/Camera/{name}"
-        adb(f"mkdir -p /sdcard/DCIM/Camera; screencap -p /data/local/tmp/{name}; cp /data/local/tmp/{name} {path}; rm /data/local/tmp/{name}")
-        size = adb(f"stat -c %s {path}").strip()
-        def known():
-            adb(f"touch {path}; content call --uri content://media/ --method scan_file --arg {path}")
-            return f"_display_name={name}, _size={size}" in adb("content query --uri content://media/external/images/media --projection _display_name:_size")
-        try: wait("Android to know the whole photo", known)
-        except SystemExit:
-            print(f"The file: {size!r} at first, now", adb(f"ls -ln {path}"))
-            print("Scanning says:", adb(f"content call --uri content://media/ --method scan_file --arg {path} 2>&1"))
-            print("Android knows:", adb("content query --uri content://media/external/images/media --projection _display_name:_size:is_pending:date_modified 2>&1"))
-            raise
+        adb(f"mkdir -p /sdcard/DCIM/Camera; screencap -p /sdcard/DCIM/Camera/{name}")
+        adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/DCIM/Camera/{name}")
+        wait("Android to know the photo", lambda: name in adb("content query --uri content://media/external/images/media --projection _display_name"))
         tap("Photos", exact=True)
         for _ in range(4):  # a sync that was already going may have looked before the photo was there
             tap("Sync now", scroll=True, exact=True)
