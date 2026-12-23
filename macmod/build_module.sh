@@ -44,6 +44,11 @@ done
 lipo -create "$OUT/obj/NoteApp-arm64" "$OUT/obj/NoteApp-x86_64" -output "$BUNDLE/Contents/Resources/NoteApp"
 codesign --force --sign - "$BUNDLE/Contents/Resources/NoteApp"
 
+# What reads what's playing on this Mac (MacMedia.swift), and shows a Live Activity (MediaActivity.swift).
+mac/MediaRemoteAdapter/build.sh "$BUNDLE/Contents/Resources" arm64 x86_64
+LIVE="mac/LiveActivity/build/DroidDrop Now Playing.app"
+if [ -d "$LIVE" ]; then cp -R "$LIVE" "$BUNDLE/Contents/Resources/"; else echo "::warning::Built without the Live Activity (mac/LiveActivity/build.sh)"; fi
+
 for r in ${RESOURCES[@]+"${RESOURCES[@]}"}; do cp "$r" "$BUNDLE/Contents/Resources/"; done
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST

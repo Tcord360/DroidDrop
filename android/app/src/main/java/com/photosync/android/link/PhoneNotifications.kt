@@ -16,6 +16,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.photosync.android.media.MediaLink
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -83,6 +84,7 @@ class PhoneNotifications : NotificationListenerService() {
     override fun onListenerConnected() {
         running = this
         runCatching { activeNotifications.forEach { Alarms.posted(this, it) } } // one may be ringing already
+        MediaLink.changed(this)
     }
     override fun onListenerDisconnected() { if (running === this) { running = null; Alarms.lost() } }
     override fun onDestroy() { if (running === this) { running = null; Alarms.lost() }; super.onDestroy() }

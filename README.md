@@ -68,6 +68,9 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **The phone's screen on the Mac.** Click the pointer next to your phone in the Mac menu and choose **Show Phone Screen**. Android asks on the phone each time whether the screen may be shown. Click to tap, drag to swipe, and type with the window in front.
 - **The Mac's screen on the phone.** In the phone's Mac tab, tap **Your Mac's screen**. The glass works as a trackpad for the pointer in the picture: slide to move, tap to click, two fingers to right-click or scroll. To drag, hold still until it buzzes (or tap first), then slide. Pinch to zoom in; the picture follows the pointer. **Full screen** hides everything else, and the back gesture brings it back. Switch displays if the Mac has more than one. macOS has to allow screen recording for DroidDrop (or MacMod's); it shows the steps the first time.
 - **The Mac's files on the phone.** In the phone's Mac tab, tap **Your Mac's files** to look around, open, share, rename and download files, or add some from the phone. The Mac is also a place in Android's Files app, so any app can open and save files there. The first time, the Mac asks whether that's allowed, and macOS may ask about folders like Documents; turn it off in Settings › Phone. The phone sees your home folder, iCloud Drive and other disks, but no hidden files, not the Library folder and not the inside of apps. An app on the phone changes a copy; the Mac puts it in the place of the original in one step, once all of it has arrived. The version before stays under *File › Revert To* in Mac apps that have it. If the file also changed on the Mac, both are kept. What you delete goes to the Mac's Trash.
+- **What plays on your Mac, on the phone.** A video in the browser, Spotify, Music: whatever the Mac shows as Now Playing also shows on the phone as something that plays, with its picture. Android's own player, widget apps and headset buttons control it. The sound stays on the Mac, and music on the phone just keeps playing. Turn it off with **What plays on your Mac** in the phone's Mac tab.
+- **What plays on the phone, on the Mac.** See and control it in the Mac menu, and in macOS's own Now Playing with the media keys while nothing plays on the Mac itself. The phone needs access to notifications for this, because that's how Android lets one app control another's media.
+- **What plays in the menu bar** (turn it off in Settings › Phone). While the phone plays something, it shows there too. From macOS 27.3 on it's a real Live Activity; where macOS doesn't have or allow those, it's an ordinary menu bar item with the same buttons.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 
 ## Receiving while the Mac sleeps
@@ -149,6 +152,9 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `screen-off` | phone | `id`; the person said no |
 | `mac-screen-start`, `mac-screen-stop`, `mac-screen-next` | phone | starts and ends the Mac's screen, or goes to its next display; `seen` and `pointer` say that the phone confirms pictures and draws the pointer itself |
 | `mac-screen` | Mac | `on` (the person's choice), `allowed` (by macOS), `id` of the connection for the video, `displays`, and the pointer's place as `x`, `y` |
+| `media-ask` | both | `on`: whether this side wants to hear what plays on the other. Nothing about media is sent before this |
+| `media` | both | `on`, and unless that's false `title`, `artist`, `album`, `app`, `pkg`, `playing`, `pos` and `dur` in ms (no `dur` when it's unknown), `rate`, `can` (a list of what `media-do` can do) and `art`, a name for the picture. The first time a picture is named, its JPEG follows |
+| `media-do` | both | `do`: `play`, `pause`, `next`, `previous` or `seek` with `pos` |
 | `ping`, `pong` | both | every 25 seconds while the phone is awake; the Mac asks when its storage is open and it went quiet |
 
 **Storage.** The phone runs a small WebDAV server (`DavServer.kt`) that isn't on the network. The Mac opens a port only it can reach, and macOS mounts `http://127.0.0.1:<port><base>/`; `base` has a random part that the phone checks. For each connection macOS makes, the Mac sends `storage-open`, and the phone connects once more with `"tunnel": id` in its first encrypted message. After that, `data` messages carry the bytes both ways. `mac/Tests/link/storage_test.py` mounts it for real.
@@ -168,6 +174,11 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 
 The Mac advertises itself over Bonjour as `_photosync._tcp` (port 8765, or a free port if that's taken).
 `android/app/src/test/mock_mac.py` is a stand-in Mac server; `./gradlew testReleaseUnitTest` runs the round-trip test against it.
+
+## What plays on the Mac
+
+Since macOS 15.4 only Apple's own programs may ask macOS what plays. `mac/MediaRemoteAdapter` is [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause), which has macOS's own `perl` ask. If a new macOS closes that way too, the phone just shows nothing from the Mac.
+`mac/LiveActivity` is the small app that shows the Live Activity, because macOS only takes those from an app with a widget extension. It needs Xcode 27.3 to build, and the rest works without it.
 
 ## MacMod's plug-in
 
