@@ -204,7 +204,7 @@ class LinkMac(Mac):
                 open(os.path.join(self.folder, os.path.basename(begin["name"])), "wb").write(data)
                 self.files.append(begin["name"])
                 w.send({"t": "file-ok", "id": h["id"]})
-            self.messages.append(dict(h, payload=len(p)))
+            self.messages.append(dict(h, payload=p.decode() if t == "cal-answer" else len(p)))
             print(h, len(p), flush=True)
 
 
