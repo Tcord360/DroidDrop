@@ -715,7 +715,7 @@ try:
     w, f = going.connect(), going.connect(tunnel="files")
     fine("roots")
     wait("online", lambda: state("online=1"))
-    up, up_name, moving = os.urandom(60_000_000), "Up " + name, [True]
+    up, up_name, moving = os.urandom(60_000_000), f"Up {uuid.uuid4().hex[:8]}.bin", [True]
     def switch():
         n = 0
         while moving or n < 6:
