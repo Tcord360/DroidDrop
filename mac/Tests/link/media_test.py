@@ -137,6 +137,12 @@ try:
     tell("media-bar on")
     w.send({"t": "media", "on": False})
     wait("it to go with the song", lambda: "phone=-" in media() and int(re.search(r"bar=item,(\d+)", media()).group(1)) == items - 1)
+    tell("media-bar on"); w.send(song)
+    wait("it to come back", lambda: int(re.search(r"bar=item,(\d+)", media()).group(1)) == items)
+    tell("media-flicker"); time.sleep(2)
+    print("     after flickering:", media())
+    if int(re.search(r"bar=item,(\d+)", media()).group(1)) != items - 1: fail("a menu bar item stays behind")
+    w.send({"t": "media", "on": False}); tell("media-bar on")
     print("ok  the menu bar item comes and goes with the song, and the switch")
 
     player.terminate(); player.wait()
