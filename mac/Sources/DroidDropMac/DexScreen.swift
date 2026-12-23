@@ -56,6 +56,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     private var helped: Set<String> = []
     /// Set once there is one; without it DeX only works with the cable.
     weak var server: LinkServer?
+    /// The USB serial of a phone, by LinkedPhone.id, if it's known.
+    var serial: (String) -> String? = { _ in nil }
     /// For the tests: how many pictures came in, and what DeX runs on.
     private(set) var pictures = 0
     private(set) var size = CGSize(width: 1920, height: 1200)
@@ -113,7 +115,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
                 let hasTool = await Adb.startServer()
                 let all = hasTool ? await Adb.devices() : []
                 guard let self, self.run == mine, !Task.isCancelled else { return }
-                let device = Self.pick(phone.name, from: all)
+                let device = Self.pick(phone.name, serial: self.serial(phone.id), from: all)
                 let canCall = self.wireless && self.server != nil && self.ready.contains(phone.id)
                 if let device, device.usb || !canCall {
                     self.state = .starting
@@ -132,7 +134,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// The phone called `name`, for example "samsung SM-S721B": the one on a cable if it's there twice.
-    nonisolated static func pick(_ name: String, from all: [Adb.Device]) -> Adb.Device? {
+    nonisolated static func pick(_ name: String, serial: String? = nil, from all: [Adb.Device]) -> Adb.Device? {
+        if let serial, let same = all.first(where: { $0.serial == serial && $0.isReady }) { return same }
         func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
         let same = all.filter(\.isReady).sorted { $0.usb && !$1.usb }.filter { d in d.model.map { !$0.isEmpty && plain(name).contains(plain($0)) } ?? false }
         return same.first

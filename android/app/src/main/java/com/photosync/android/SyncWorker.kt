@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.*
+import com.photosync.android.cable.Cable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -34,6 +35,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val KEY_TOTAL = "total"
         const val KEY_STAGE = "stage"
         const val KEY_WAKE_WINDOW = "wakeWindow"
+        const val KEY_CABLE = "cable"
         private const val CHANNEL = "sync"
         /** Only one sync at a time, whether manual, automatic or for a Mac wake-up. */
         private val running = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -43,11 +45,12 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
 
-        fun syncNow(context: Context, expedited: Boolean = false, wakeWindow: Boolean = false) {
+        /** [cable]: the cable was just plugged in, so there's no need to wait for Wi-Fi. */
+        fun syncNow(context: Context, expedited: Boolean = false, wakeWindow: Boolean = false, cable: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>()
-                .setInputData(workDataOf(KEY_WAKE_WINDOW to wakeWindow))
-                .apply { if (!wakeWindow) addTag(TAG_MANUAL) }
-                .setConstraints(constraints(Prefs(context)))
+                .setInputData(workDataOf(KEY_WAKE_WINDOW to wakeWindow, KEY_CABLE to cable))
+                .apply { if (!wakeWindow && !cable) addTag(TAG_MANUAL) }
+                .setConstraints(if (Cable.isUp) Constraints.NONE else constraints(Prefs(context)))
                 .apply { if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
@@ -133,9 +136,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             return@withContext if (instant) Result.retry() else Result.success()
         }
         try {
+            // The cable came and went before this could start.
+            if (!Cable.await(applicationContext) && inputData.getBoolean(KEY_CABLE, false)) return@withContext Result.success()
             // "Only on Wi-Fi": a new-photo run may still go over this phone's hotspot (local, no
             // mobile data), but not over mobile data itself.
-            if (instant && prefs.wifiOnly && !LocalScan.onUnmeteredNetwork(applicationContext) &&
+            if (instant && prefs.wifiOnly && !Cable.isUp && !LocalScan.onUnmeteredNetwork(applicationContext) &&
                 LocalScan.hotspotPrefixes(applicationContext).isEmpty()) {
                 prefs.lastResult = "New photos wait for Wi-Fi · ${timeNow()}"
                 return@withContext Result.success()
@@ -315,6 +320,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     /** Uses the saved address; if the Mac's IP changed, finds it again by name. */
     private suspend fun connect(): MacClient {
         val token = prefs.token ?: throw UnauthorizedException()
+        if (Cable.await(applicationContext)) prefs.macClient(token)?.let { c ->
+            runCatching { c.pingInfo() }.getOrNull()?.let { remember(it); return c }
+        }
+        if (inputData.getBoolean(KEY_CABLE, false)) throw IOException("The cable was unplugged")
         val saved = MacClient(prefs.host!!, prefs.port, token)
         runCatching { saved.pingInfo() }.getOrNull()?.let {
             remember(it)

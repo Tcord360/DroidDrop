@@ -59,6 +59,7 @@ object SharedUploads {
             .setInputData(workDataOf(SyncWorker.KEY_SHARED to manifest.path))
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(when {
+                    com.photosync.android.cable.Cable.isUp -> NetworkType.NOT_REQUIRED
                     prefs.hotspotFallback -> NetworkType.NOT_REQUIRED
                     prefs.wifiOnly -> NetworkType.UNMETERED
                     else -> NetworkType.CONNECTED

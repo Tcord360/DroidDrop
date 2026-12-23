@@ -154,7 +154,7 @@ enum Adb {
         tcp.connectionTimeout = 3
         let c = NWConnection(host: "127.0.0.1", port: port, using: NWParameters(tls: nil, tcp: tcp))
         return try await withCheckedThrowingContinuation { done in
-            var answered = false // only touched on the queue
+            nonisolated(unsafe) var answered = false // only touched on the queue
             c.stateUpdateHandler = { state in
                 guard !answered else { return }
                 switch state {

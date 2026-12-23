@@ -11,6 +11,7 @@
 // It accepts every pairing request.
 
 import AppKit
+import Network
 
 setvbuf(stdout, nil, _IOLBF, 0)
 setenv("DROIDDROP_LINK_ACCEPT", "1", 1)
@@ -87,6 +88,9 @@ MainActor.assumeIsolated {
     link.macControl.probe = { $0(allowed) }
     let real = MacControl(preview: false) { m, _ in print("REAL", m["allowed"] ?? "-") }
     link.onLog = { text, _, isError in print(isError ? "ERROR" : "LOG", text) }
+
+    link.cable.port = { [server = link.server!] in $0 == "link" ? server.port : $0 == "echo" ? UInt16(ProcessInfo.processInfo.environment["ECHO_PORT"] ?? "") : nil }
+    link.cable.token = { $0 == Cable.hash(ofToken: "secret") ? "secret" : nil }
 
     link.openPage = { print("OPEN", $1 ? "browser" : "any", $0.absoluteString) }
 
@@ -222,6 +226,12 @@ MainActor.assumeIsolated {
         case "media-mac": link.macMedia.isOn = parts[1] == "on"
         case "media-phone": link.phoneMedia.isOn = parts[1] == "on"
         case "media-bar": link.phoneMedia.inMenuBar = parts[1] == "on"
+        case "cable": // the stand-in phone listens on this port, as if that were the cable
+            let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(parts[1])!, using: .tcp)
+            c.start(queue: .global())
+            link.cable.use(test: StreamCarrier(c))
+        case "cable-state": print("CABLE", link.cable.serials)
+        case "cable-usb": print("USB", AndroidUSB.phones())
         case "calendar":
             let words = parts[1].split(separator: " ", maxSplits: 2).map(String.init)
             switch words[0] {

@@ -7,6 +7,7 @@ struct LinkSection: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
     @ObservedObject var alarms: PhoneAlarms
+    @ObservedObject var cable: Cable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -26,6 +27,17 @@ struct LinkSection: View {
                     row(phone)
                     MediaRow(media: link.phoneMedia, phoneID: phone.id)
                     ForEach(link.activeTransfers(phone.id).prefix(3)) { transferRow($0) }
+                }
+                if let phone = cable.waitingFor {
+                    Divider().padding(.leading, 46)
+                    CardRow(symbol: "cable.connector", tint: .orange, title: "Look at your phone",
+                            subtitle: "Unlock \(phone.name) and let DroidDrop use the cable")
+                } else if let phone = cable.offered {
+                    Divider().padding(.leading, 46)
+                    CardRow(symbol: "cable.connector", tint: .secondary, title: "\(phone.name) is plugged in",
+                            subtitle: "Use the cable instead of Wi-Fi") {
+                        Button("Connect") { cable.connect() }.glassButton().controlSize(.small)
+                    }
                 }
                 if link.notificationsDenied && link.showNotifications && !link.phones.isEmpty {
                     Divider().padding(.leading, 46)
@@ -81,9 +93,10 @@ struct LinkSection: View {
     private func subtitle(_ phone: LinkedPhone) -> String {
         guard link.online.contains(phone.id) else { return "Not connected right now" }
         if link.ringing.contains(phone.id) { return "Ringing…" }
-        guard let b = link.battery[phone.id] else { return "Connected" }
+        let wired = cable.serials[phone.id] != nil
+        guard let b = link.battery[phone.id] else { return wired ? "Connected by cable" : "Connected" }
         if storage.states[phone.id] == .opening { return "Opening its storage…" }
-        return "\(b.percent)%\(b.charging ? " · charging" : "")"
+        return "\(b.percent)%\(b.charging ? " · charging" : "")\(wired ? " · by cable" : "")"
     }
 
     private func batterySymbol(_ phone: LinkedPhone) -> String {
@@ -165,13 +178,14 @@ struct LinkSettings: View {
             FooterText(link.noteOpening.explanation)
         }
         AlarmSettings(alarms: link.alarms)
+        CableSettings(cable: link.cable)
         Section {
             Toggle(isOn: $storage.automatic) {
                 Text("Open the phone's storage automatically")
                 Text("It appears in Finder whenever the phone is connected, and goes away when the phone does.")
             }
         } footer: {
-            FooterText("Files go over your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
+            FooterText("Files go over the cable or your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
         }
         MediaSettings(mac: link.macMedia, phone: link.phoneMedia, activity: link.phoneMedia.activity)
         FilesSettings(files: link.macFiles)
@@ -203,6 +217,22 @@ struct LinkSettings: View {
                 Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
             }
             .font(.callout)
+        }
+    }
+}
+
+/// The cable instead of Wi-Fi.
+private struct CableSettings: View {
+    @ObservedObject var cable: Cable
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $cable.isOn) {
+                Text("Use the cable when the phone is plugged in")
+                Text("For photos, files, screens and everything else, instead of Wi-Fi.")
+            }
+        } footer: {
+            FooterText("The first time, the phone asks whether DroidDrop may use the cable. How fast it is depends on the phone's USB port and the cable. Turn this off if another app needs the phone's USB connection.")
         }
     }
 }

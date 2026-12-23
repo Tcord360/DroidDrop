@@ -56,6 +56,7 @@ final class DexTests: XCTestCase {
         func d(_ serial: String, _ model: String?, usb: Bool, _ state: String = "device") -> Adb.Device { Adb.Device(serial: serial, state: state, usb: usb, model: model) }
         let name = "Samsung SM-S721B"
         XCTAssertEqual(DexScreen.pick(name, from: [d("e", "sdk gphone64", usb: false), d("w", "SM S721B", usb: false), d("u", "SM S721B", usb: true)])?.serial, "u")
+        XCTAssertEqual(DexScreen.pick(name, serial: "v", from: [d("u", "SM S721B", usb: true), d("v", "SM S721B", usb: true)])?.serial, "v")
         XCTAssertNil(DexScreen.pick(name, from: [d("u", nil, usb: true, "unauthorized")]))
         XCTAssertNil(DexScreen.pick(name, from: [d("a", "Pixel 9", usb: true), d("b", "Pixel 8", usb: true)]))
         XCTAssertNil(DexScreen.pick(name, from: [d("emulator-5554", "sdk gphone64", usb: false)]))
