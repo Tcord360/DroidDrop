@@ -294,7 +294,16 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             progress("Sending ${item.displayName}", i, needed.size)
             if (i % 5 == 0) goForeground(i, needed.size)
             try {
-                upload(client, item, canReadLocation)
+                try { upload(client, item, canReadLocation) } catch (e: UnauthorizedException) { throw e } catch (e: StoppedException) { throw e } catch (e: IOException) {
+                    // The way to the Mac may just have changed, from the cable to Wi-Fi or back: once more over the new one.
+                    var back = false
+                    for (wait in longArrayOf(0, 1_000, 3_000, 5_000)) {
+                        kotlinx.coroutines.delay(wait)
+                        if (runCatching { client.ping() }.isSuccess) { back = true; break }
+                    }
+                    if (!back) throw e
+                    upload(client, item, canReadLocation, steady = false)
+                }
                 prefs.addSynced(listOf(item.key))
                 sent++
             } catch (e: UnauthorizedException) {
@@ -356,7 +365,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     // Needed for expedited work on Android 11 and older.
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(0, 0)
 
-    private fun upload(client: MacClient, item: MediaItem, canReadLocation: Boolean) {
+    private fun upload(client: MacClient, item: MediaItem, canReadLocation: Boolean, steady: Boolean = true) {
         val resolver = applicationContext.contentResolver
         // With ACCESS_MEDIA_LOCATION, ask for the untouched original so GPS data survives.
         val uri = if (canReadLocation && Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(item.uri) else item.uri
@@ -365,7 +374,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             val length = if (it.length != AssetFileDescriptor.UNKNOWN_LENGTH) it.length else item.size
             it.createInputStream().use { input ->
                 client.upload(item.key, item.displayName, item.mime, item.dateTakenMs, length, input, ::stopRequested,
-                    burstId = item.burstId) { }
+                    burstId = item.burstId, steady = steady) { }
             }
         }
     }

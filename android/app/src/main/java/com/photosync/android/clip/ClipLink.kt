@@ -82,14 +82,22 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
         /** The port on this phone that leads to that part of the Mac, or null without a cable. */
         @Volatile var cablePort: (name: String) -> Int? = { null }
 
+        /** The same, but over the cable or Wi-Fi, whichever is there, and it stays when that changes (Steady.kt). */
+        const val STEADY = "steady:"
+        /** The port on this phone for that, or null when the Mac's app is too old for it. */
+        @Volatile var steadyPort: (name: String) -> Int? = { null }
+
         private fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
         private fun JSONObject.bytes(key: String): ByteArray = Base64.getDecoder().decode(getString(key))
 
         private fun open(host: String, port: Int): ClipLink {
             val socket = Socket()
             try {
-                val address = if (!host.startsWith(CABLE)) InetSocketAddress(host, port)
-                    else InetSocketAddress("127.0.0.1", cablePort(host.removePrefix(CABLE)) ?: throw IOException("The cable isn't connected"))
+                val address = when {
+                    host.startsWith(CABLE) -> InetSocketAddress("127.0.0.1", cablePort(host.removePrefix(CABLE)) ?: throw IOException("The cable isn't connected"))
+                    host.startsWith(STEADY) -> InetSocketAddress("127.0.0.1", steadyPort(host.removePrefix(STEADY)) ?: throw IOException("The Mac can't do that yet"))
+                    else -> InetSocketAddress(host, port)
+                }
                 socket.connect(address, 4_000)
                 socket.soTimeout = 10_000
                 socket.tcpNoDelay = true

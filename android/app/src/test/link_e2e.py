@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phone and Mac on a real Android system: drives the installed app with adb, against the stand-in
 Mac (mock_mac.py --link 8768, and link_mac.py). Notifications, files, battery and ringing."""
-import hashlib, http.client, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import hashlib, http.client, json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 PKG = "com.photosync.android"
@@ -1106,6 +1106,29 @@ def cable():
     wait("the app to say it's connected without the cable", lambda: find("Connected", exact=True) is not None, 60)
     works("the phone over Wi-Fi again")
     print("ok  goes on over Wi-Fi when it's pulled")
+
+    # In and out while files are on their way, both ways. What was going on doesn't start over.
+    wait("a quiet moment", lambda: mac()["online"])
+    before, copies = mac(), []
+    adb("dd if=/dev/urandom of=/sdcard/Download/tomac.bin bs=1000000 count=60 2>/dev/null; content call --uri content://media/ --method scan_file --arg /sdcard/Download/tomac.bin")
+    row = wait("the file in the library", lambda: re.findall(r"_id=(\d+)", adb(
+        "content query --uri content://media/external/file --projection _id:_display_name --where \"_display_name='tomac.bin'\"")))
+    n, data = len(said("file-ok")), os.urandom(120_000_000)
+    sending = threading.Thread(target=lambda: copies.append(post("/file?switching.bin", data))); sending.start()
+    adb(f"am start -W -a android.intent.action.SEND -t application/octet-stream --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/file/{row[0]} -n {PKG}/.link.LinkShareActivity")
+    switches = 0
+    while switches < 8 or (len(said("file-ok")) == n or "tomac.bin" not in mac()["files"]):
+        if switches > 40: fail(f"the files didn't arrive: {mac()['files']}, {len(said('file-ok')) - n}")
+        c = plug_in([token]); time.sleep(1); c.pull(); time.sleep(1)
+        switches += 1
+    sending.join()
+    if adb("sha256sum /sdcard/Download/DroidDrop/switching.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file from the Mac differs")
+    if adb("sha256sum /sdcard/Download/tomac.bin").split(" ")[0] != hashlib.sha256(open(f"{RECEIVED}/tomac.bin", "rb").read()).hexdigest(): fail("the file from the phone differs")
+    now = mac()
+    if now["connects"] != before["connects"]: fail(f"it connected again {now['connects'] - before['connects']} times")
+    if now["ways"] - before["ways"] < 2 * switches: fail(f"{switches} times in and out, but only {now['ways'] - before['ways']} other ways")
+    adb("rm /sdcard/Download/tomac.bin /sdcard/Download/DroidDrop/switching.bin")
+    print(f"ok  files go on while the cable goes in and out {switches} times")
 
     # Someone else's Mac: it gets no photos and can't pretend.
     other = plug_in(["another token"])

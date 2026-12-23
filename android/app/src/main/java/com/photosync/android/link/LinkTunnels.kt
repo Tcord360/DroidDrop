@@ -11,8 +11,9 @@ object LinkTunnels {
     fun open(context: Context, id: String): ClipLink? {
         val prefs = LinkPrefs(context)
         val key = prefs.key ?: return null
+        runCatching { return ClipLink.connect(Cable.STEADY, 0, prefs.phoneId, prefs.phoneName, key, id) }
         if (Cable.isUp) runCatching { return ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key, id) }
-        val host = Prefs(context).host ?: return null
+        val host = Prefs(context).host?.takeIf { it != Cable.HOST } ?: return null
         return ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id)
     }
 }

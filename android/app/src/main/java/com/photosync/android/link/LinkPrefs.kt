@@ -17,6 +17,11 @@ class LinkPrefs(context: Context) {
 
     val macName: String get() = sp.getString("macName", null) ?: "your Mac"
     val port: Int get() = sp.getInt("port", 8768)
+    /** The Mac's addresses on its own networks, as it said itself. */
+    val macHosts: List<String> get() = sp.getString("macHosts", null)?.split(" ")?.filter { it.isNotEmpty() } ?: emptyList()
+    fun saveMac(hosts: List<String>, port: Int) {
+        sp.edit().apply { if (hosts.isNotEmpty()) putString("macHosts", hosts.joinToString(" ")); if (port in 1..65535) putInt("port", port) }.apply()
+    }
     val key: ByteArray? get() = sp.getString("key", null)?.let { Base64.getDecoder().decode(it) }
     val isPaired: Boolean get() = sp.contains("key")
 

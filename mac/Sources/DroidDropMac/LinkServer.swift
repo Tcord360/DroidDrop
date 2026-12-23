@@ -81,6 +81,11 @@ final class LinkServer: @unchecked Sendable {
     /// Streams that wait for the phone to connect, by the id it was given.
     private var awaited: [String: (phoneID: String, stream: LinkStream, until: Date)] = [:]
 
+    /// Where the other names lead that a phone may ask for in a connection that can change ways.
+    var steadyPort: @Sendable (String) -> UInt16? = { _ in nil }
+    private lazy var steady = SteadyServer(queue: queue, port: { [weak self] name in name == "link" ? self?.port : self?.steadyPort(name) },
+                                           address: { [weak self] in self?.port })
+
     private let portLock = NSLock()
     private var _port: UInt16?
     /// Where phones connect, once it's listening. Safe to read from any thread.
@@ -113,6 +118,7 @@ final class LinkServer: @unchecked Sendable {
             self.port = nil
             for link in Array(self.links.values) { self.drop(link) }
             for id in Array(self.doors.keys) { self.shutDoor(id) }
+            self.steady.stop()
         }
     }
 
@@ -138,6 +144,7 @@ final class LinkServer: @unchecked Sendable {
             self.outbox[phoneID] = nil
             self.shutDoor(phoneID)
             for link in Array(self.links.values) where link.phoneID == phoneID { self.drop(link) }
+            self.steady.stop(phoneID)
         }
     }
 
@@ -360,6 +367,7 @@ final class LinkServer: @unchecked Sendable {
     private func sweep() {
         let now = Date()
         for link in Array(links.values) where link.deadline < now { drop(link) }
+        steady.sweep()
         for (id, a) in awaited where a.until < now { awaited[id] = nil }
         for (id, v) in visitors where v.until < now { visitors[id] = nil; v.connection.cancel() }
         // A sleeping phone goes quiet. While its storage is open, wake it now and then to hear it's still there.
@@ -429,6 +437,11 @@ final class LinkServer: @unchecked Sendable {
             switch m["t"] as? String {
             case "hello": try hello(m, link)
             case "pair": try beginPairing(m, link)
+            case "steady":
+                // From here on it's part of a connection that can change ways, and ends at one of this app's ports.
+                guard let id = m["id"] as? String, let phone = phones[id] else { return refuse(link, "unknown-phone") }
+                links[link.id] = nil
+                steady.attach(m, phone: phone, link.connection)
             default: throw LinkCryptoError.badFrame
             }
 
