@@ -64,6 +64,7 @@ final class PhoneAlarms: ObservableObject {
     /// For how many seconds an alarm stays on screen; 0 is until it stops.
     @Published var stay: Int { didSet { if !isPreview { AppDefaults.store.set(stay, forKey: "phoneAlarmStay") } } }
     static let stays = [5, 10, 15, 20, 30, 45, 60, 120, 300, 0]
+    @Published var glass: GlassKind { didSet { if !isPreview { AppDefaults.store.set(glass.rawValue, forKey: "phoneAlarmGlass") } } }
     /// What the phone said about its clock when that last didn't react.
     @Published private(set) var trouble: String?
 
@@ -90,6 +91,7 @@ final class PhoneAlarms: ObservableObject {
         let staying = AppDefaults.store.integer(forKey: "phoneAlarmStay")
         stay = Self.stays.contains(staying) ? staying : 30
         isOn = AppDefaults.store.bool(forKey: "phoneAlarms")
+        glass = AppDefaults.store.string(forKey: "phoneAlarmGlass").flatMap(GlassKind.init) ?? .regular
         let saved = AppDefaults.store.integer(forKey: "phoneAlarmSnooze")
         minutes = Self.choices.contains(saved) ? saved : 0
         if !preview { trouble = AppDefaults.store.string(forKey: "phoneAlarmTrouble") }
@@ -248,6 +250,13 @@ struct AlarmSettings: View {
                 }
             } label: { Text("Stays on screen for") }
             .disabled(!alarms.isOn)
+            if LiquidGlass.isAvailable {
+                Picker("Glass", selection: $alarms.glass) {
+                    Text("Like notifications").tag(GlassKind.regular)
+                    Text("Clear").tag(GlassKind.clear)
+                }
+                .disabled(!alarms.isOn)
+            }
             if let trouble = alarms.trouble {
                 LabeledContent("The phone's clock didn't react last time") {
                     Button("Copy Details") {

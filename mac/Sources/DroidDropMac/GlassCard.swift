@@ -8,21 +8,37 @@ final class GlassPanel: NSPanel {
     @objc func _hasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
 }
 
+/// Which of macOS's own two kinds of glass.
+enum GlassKind: String, CaseIterable {
+    /// Blurs what's behind it, like macOS's notifications.
+    case regular
+    /// Hardly blurs, so what's behind it shows.
+    case clear
+}
+
 extension View {
-    /// A card of macOS's own clear Liquid Glass, with white text on it. A blurred one before macOS 26.
+    /// A card of macOS's own Liquid Glass. A blurred one before macOS 26.
     @ViewBuilder
-    func clearGlassCard(radius: CGFloat) -> some View {
+    func glassCard(_ kind: GlassKind, radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            self
-                .foregroundStyle(.white)
-                // Clear glass hardly dims what's behind it. This also makes the whole card take clicks and swipes.
-                .background(shape.fill(Color.black.opacity(0.12)))
-                .glassEffect(.clear, in: shape)
-                .contentShape(shape)
-                .environment(\.colorScheme, .dark)
-                .environment(\.controlActiveState, .key)
+            if kind == .clear {
+                self
+                    .foregroundStyle(.white)
+                    // Clear glass hardly dims what's behind it. This also makes the whole card take clicks and swipes.
+                    .background(shape.fill(Color.black.opacity(0.12)))
+                    .glassEffect(.clear, in: shape)
+                    .contentShape(shape)
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.controlActiveState, .key)
+            } else {
+                self
+                    .background(shape.fill(Color.primary.opacity(0.02))) // for clicks and swipes
+                    .glassEffect(.regular, in: shape)
+                    .contentShape(shape)
+                    .environment(\.controlActiveState, .key)
+            }
         } else { self.blurredCard(shape) }
         #else
         self.blurredCard(shape)
@@ -36,18 +52,18 @@ extension View {
     }
 
     /// For text on clear glass, so it stands out from whatever is behind it.
-    func onClearGlass() -> some View {
-        let on = LiquidGlass.isAvailable
+    func onGlass(_ kind: GlassKind) -> some View {
+        let on = LiquidGlass.isAvailable && kind == .clear
         return self.shadow(color: .black.opacity(on ? 0.5 : 0), radius: 1, y: 0.5)
             .shadow(color: .black.opacity(on ? 0.35 : 0), radius: 5, y: 1)
     }
 
     /// The look of a button on such a card: glass that reacts to the pointer and to a click.
     @ViewBuilder
-    func clearGlassButton() -> some View {
+    func glassCardButton() -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            self.background(Capsule().fill(Color.white.opacity(0.14))).glassEffect(.clear.interactive(), in: Capsule()).contentShape(Capsule())
+            self.background(Capsule().fill(Color.primary.opacity(0.12))).glassEffect(.clear.interactive(), in: Capsule()).contentShape(Capsule())
         } else { self.filledButton() }
         #else
         self.filledButton()

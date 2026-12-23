@@ -3,7 +3,7 @@
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
-// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
+// "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "glass regular|clear", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -115,6 +115,7 @@ MainActor.assumeIsolated {
         case "apps-state":
             print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
         case "alarms": link.alarms.isOn = parts[1] == "on"
+        case "glass": link.alarms.glass = GlassKind(rawValue: parts[1])!
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!
         case "alarm":

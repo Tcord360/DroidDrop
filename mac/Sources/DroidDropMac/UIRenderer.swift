@@ -28,7 +28,7 @@ enum UIRenderer {
             let alarms = model.link.alarms
             if let alarm = alarms.ringing.first {
                 render(AlarmCard(alarm: alarm, icon: nil, dismiss: {}, snooze: {}, close: {})
-                        .frame(width: 346).padding(20).background(Color(nsColor: .windowBackgroundColor)),
+                        .frame(width: 344).padding(20).background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: outputDir.appendingPathComponent("alarm-\(name).png"))
             }
             render(MediaPanel(activity: model.link.phoneMedia.activity).background(Color(nsColor: .windowBackgroundColor)),

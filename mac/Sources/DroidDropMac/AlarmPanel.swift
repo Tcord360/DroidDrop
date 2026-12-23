@@ -12,7 +12,7 @@ final class AlarmPanel {
     private var panel: NSPanel?
     private var scrolling: Any?
     private var scrolled: CGFloat = 0
-    private static let width: CGFloat = 380
+    private static let width: CGFloat = 384
 
     init(_ alarms: PhoneAlarms) { self.alarms = alarms }
 
@@ -21,7 +21,7 @@ final class AlarmPanel {
         let isNew = !stack.shown.contains { $0.key == alarm.key }
         if !isNew { change(alarm) } else {
             open()
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { stack.shown.append(alarm) }
+            withAnimation(.spring(response: 0.3, dampingFraction: 1)) { stack.shown.append(alarm) } // as macOS's own come in
         }
         stack.start(alarm.key, alarms.stay)
         fit()
@@ -147,27 +147,28 @@ final class AlarmStack: ObservableObject {
 
 struct AlarmStackView: View {
     @ObservedObject var stack: AlarmStack
-    let alarms: PhoneAlarms
+    @ObservedObject var alarms: PhoneAlarms
     let close: (String) -> Void
 
     var body: some View {
         VStack(spacing: 10) {
             ForEach(stack.shown, id: \.key) { alarm in
-                AlarmCard(alarm: alarm, icon: alarms.icon(for: alarm),
+                AlarmCard(alarm: alarm, icon: alarms.icon(for: alarm), glass: alarms.glass,
                           dismiss: { alarms.dismiss(alarm.id, on: alarm.phoneID) },
                           snooze: { alarms.snooze(alarm.id, on: alarm.phoneID) },
                           close: { close(alarm.key) })
                     .onHover { if $0 { stack.hovered = alarm.key } else if stack.hovered == alarm.key { stack.hovered = nil } }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(.offset(x: 376).combined(with: .opacity))
             }
         }
-        .padding(.init(top: 10, leading: 22, bottom: 22, trailing: 12)) // room for the shadow
+        .padding(.init(top: 10, leading: 24, bottom: 30, trailing: 16)) // where macOS puts its own, with room for the shadow
     }
 }
 
 struct AlarmCard: View {
     let alarm: RingingAlarm
     let icon: NSImage?
+    var glass = GlassKind.regular
     let dismiss: () -> Void
     let snooze: () -> Void
     let close: () -> Void
@@ -176,18 +177,17 @@ struct AlarmCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: 13) { // the same places and sizes as in macOS's own notifications
                 Group {
-                    if let icon { Image(nsImage: icon).resizable().clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)) }
+                    if let icon { Image(nsImage: icon).resizable().clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)) }
                     else { Image(systemName: "alarm").font(.system(size: 24)).opacity(0.85) }
                 }
-                .frame(width: 38, height: 38)
+                .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(alarm.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    Text(alarm.text).font(.system(size: 12)).opacity(0.85) // .secondary is hard to read on some wallpapers
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(alarm.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                 }
-                .onClearGlass()
+                .onGlass(glass)
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -196,8 +196,8 @@ struct AlarmCard: View {
             }
             .disabled(alarm.asked != nil)
         }
-        .padding(12)
-        .clearGlassCard(radius: 20)
+        .padding(13)
+        .glassCard(glass, radius: 20)
         .overlay(alignment: .topLeading) {
             if hovering {
                 Button(action: close) {
@@ -218,8 +218,8 @@ struct AlarmCard: View {
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .medium)).onClearGlass().frame(maxWidth: .infinity).frame(height: 30)
-                .clearGlassButton()
+            Text(title).font(.system(size: 13, weight: .medium)).onGlass(glass).frame(maxWidth: .infinity).frame(height: 28)
+                .glassCardButton()
         }
         .buttonStyle(.plain)
         .opacity(alarm.asked == nil ? 1 : 0.65)
