@@ -2,7 +2,7 @@ name: Test DeX
 
 on:
   push:
-    paths: ["android/app/src/main/java/com/photosync/android/dex/**", "android/app/src/test/dex_e2e.py", "android/app/src/test/java/com/photosync/android/dex/**",
+    paths: ["android/app/src/main/java/com/photosync/android/dex/**", "android/app/src/debug/**", "android/app/src/test/dex_e2e.py", "android/app/src/test/java/com/photosync/android/dex/**",
             "mac/Sources/DroidDropMac/Dex*.swift", "mac/Sources/DroidDropMac/Adb.swift", "mac/Tests/link/dex_test.py", ".github/workflows/dex-test.yml"]
   workflow_dispatch:
 

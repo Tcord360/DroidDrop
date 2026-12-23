@@ -56,13 +56,14 @@ class Mac:
 
     def mouse(self, b=0, x=0, y=0, w=0): self.tell(t="mouse", b=b, x=x, y=y, w=w, h=0)
 
-    def click(self, x, y):
-        self.mouse(x=-5000, y=-5000); time.sleep(0.2)
-        # In small steps, like a hand: Android can speed up big ones.
-        for _ in range(x // 5): self.mouse(x=5)
-        for _ in range(y // 5): self.mouse(y=5)
-        time.sleep(0.3)
-        self.mouse(b=1); time.sleep(0.05); self.mouse()
+    def move(self, x, y):
+        """In small steps, like a hand: Android can speed up big ones."""
+        while x or y:
+            dx, dy = max(-4, min(4, x)), max(-4, min(4, y))
+            self.mouse(x=dx, y=dy); time.sleep(0.01)
+            x, y = x - dx, y - dy
+
+    def click(self): self.mouse(b=1); time.sleep(0.05); self.mouse()
 
     def type(self, text):
         for c in text:
@@ -87,7 +88,7 @@ def fail(what):
     mac.shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print("Its log:", adb("cat /data/local/tmp/dex.log"))
     print(adb("dumpsys display | grep -E 'mDisplayId|DisplayInfo\\{' | cut -c1-300"))
-    print("Running:", adb("pgrep -fl dex.DexServer"))
+    print("Running:", adb("pgrep -fl 'dex[.]DexServer'"))
     print(adb("dumpsys input | grep -iE 'droiddrop|focused|associations' | cut -c1-300"))
     print(adb("logcat -d -b crash | tail -n 60 | cut -c1-300"))
     print(adb("logcat -d | grep -iE 'DexServer|AndroidRuntime|uhid|DroidDrop|lowmemorykiller' | tail -n 60 | cut -c1-300"))
@@ -117,6 +118,26 @@ def middle(n):
     return (a + c) // 2, (b + d) // 2
 
 
+def find(display, text): return next((n for n in nodes(display) if n.get("text") == text), None)
+
+
+def pointer(display):
+    """Where the test page last saw it."""
+    text = next((n.get("text") for n in nodes(display) if (n.get("text") or "").startswith("pointer ")), "")
+    return [int(p) for p in re.findall(r"\d+", text)]
+
+
+def go_to(display, node):
+    x, y = middle(node)
+    for _ in range(5):
+        at = pointer(display)
+        print("     pointer at", at, "going to", (x, y))
+        if abs(at[0] - x) < 20 and abs(at[1] - y) < 20: return
+        mac.move(x - at[0], y - at[1])
+        time.sleep(0.5)
+    fail("the pointer doesn't get there")
+
+
 for way in ("", " overlay"):
     before = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
     mac = Mac(way)
@@ -126,27 +147,31 @@ for way in ("", " overlay"):
     wait("a picture", lambda: mac.get("format") and mac.pictures > 0)
     display = dex["display"]
     adb(f"am start --display {display} -a android.settings.SETTINGS")
-    row = wait("Settings on it", lambda: next((n for n in nodes(display) if n.get("text") == "Connected devices"), None), 60)
+    wait("Settings on it", lambda: find(display, "Connected devices"), 60)
     mac.shot(f"dex-1{way.strip()}")
     print("ok  a display of its own, and its picture")
 
-    mac.click(*middle(row))
-    wait("the click to open something", lambda: any(n.get("text") == "Pair new device" for n in nodes(display)), 20)
+    adb(f"am start --display {display} -n com.photosync.android/com.photosync.android.dex.DexTestPage")
+    wait("the test page", lambda: find(display, "not clicked"), 40)
+    mac.mouse(x=-5000, y=-5000); time.sleep(0.2)
+    mac.move(300, 200)
+    wait("the pointer on it", lambda: pointer(display), 20)
     mac.shot(f"dex-2{way.strip()}")
-    print("ok  the mouse clicks there")
+    go_to(display, find(display, "not clicked"))
+    mac.click()
+    wait("the click", lambda: find(display, "clicked"), 20)
+    print("ok  the mouse points and clicks there")
 
-    adb(f"am start --display {display} -a android.settings.SETTINGS -f 0x10008000")
-    mac.click(*middle(wait("Settings again", lambda: next((n for n in nodes(display) if n.get("text") == "Search Settings"), None), 40)))
-    wait("the search field", lambda: any("EditText" in n.get("class", "") for n in nodes(display)), 40)
-    time.sleep(2)
+    go_to(display, next(n for n in nodes(display) if "EditText" in n.get("class", "")))
+    mac.click(); time.sleep(1)
     mac.type("hello")
-    wait("what was typed", lambda: any("hello" in (n.get("text") or "") for n in nodes(display)), 20)
+    wait("what was typed", lambda: find(display, "hello"), 20)
     mac.shot(f"dex-3{way.strip()}")
     print("ok  the keyboard types there")
 
     mac.s.close()
-    wait("it to end", lambda: not adb("pgrep -f dex.DexServer"))
-    if f"mDisplayId={display}" in adb("dumpsys display"): fail("the display stayed")
+    wait("it to end", lambda: not adb("pgrep -f 'dex[.]DexServer'"))
+    wait("the display to go", lambda: f"mDisplayId={display}" not in adb("dumpsys display"), 10)
     after = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
     if after != before: fail(f"settings were {before} and are {after}")
     print("ok  hanging up puts everything back")
