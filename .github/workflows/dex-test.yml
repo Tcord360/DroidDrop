@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [36, 37]
+        api: ['36', '36.1', '37.0']  # 36.1 is what One UI 8.5 is made from, 37 One UI 9
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
