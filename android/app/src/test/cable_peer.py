@@ -55,7 +55,7 @@ class Cable:
 
     def _close_all(self):
         with self.changed:
-            for s in self.streams.values(): s["sock"].close()
+            for s in list(self.streams.values()): s["sock"].close()
             self.streams = {}; self.changed.notify_all()
 
     def _handle(self, kind, sid, payload):

@@ -87,7 +87,7 @@ def picture_lag(phone, w, confirms, mbit=6, seconds=6):
 
 def receive_file(w):
     begin, _ = expect(w, "file-begin")
-    data = b""
+    data = bytearray()
     while True:
         h, p = w.recv()
         if h["t"] == "file-data": data += p
@@ -472,7 +472,7 @@ try:
             now = [l for l in output().splitlines() if l.startswith("CALENDAR ")]
             if now and re.fullmatch(until, now[-1]): break
             try: h, _ = w.recv()
-            except TimeoutError: continue
+            except (TimeoutError, socket.timeout): continue  # the same thing, but not before Python 3.10
             if not h["t"].startswith("cal-"): continue
             calls.append(h["t"])
             if h["t"] == "cal-list": answer(h, json.dumps([{"id": "5", "name": "anna@example.com", "account": "anna@example.com", "color": "#4285F4"}]).encode())
