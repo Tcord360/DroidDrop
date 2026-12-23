@@ -196,7 +196,7 @@ struct LinkSettings: View {
                         }
                 } label: {
                     Text(link.phones.count > 1 ? "The screen of \(phone.name)" : "The phone's screen")
-                    Text("Android asks on the phone each time it's shown here, until you turn that off once with a cable.")
+                    Text("Android asks on the phone each time it's shown here, until you turn that off. That takes a cable and USB debugging, once.")
                 }
             }
             ForEach(link.mutedApps) { app in
