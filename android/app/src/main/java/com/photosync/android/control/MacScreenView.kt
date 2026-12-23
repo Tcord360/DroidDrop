@@ -20,9 +20,12 @@ import kotlin.math.hypot
 /**
  * The Mac's picture with its pointer on top. The glass is a trackpad for that pointer. It's drawn here and not
  * in the picture, so it follows the finger at once. The picture fits the view; zoomed in, it follows the pointer.
+ *
+ * With [extra], it's a display of the phone's own. The Mac's own pointer goes there too, so the Mac draws it, and
+ * the glass is a touchscreen: fingers do things where they are.
  */
 @SuppressLint("ViewConstructor")
-class MacScreenView(context: Context, private val onTouch: () -> Unit) :
+class MacScreenView(context: Context, private val extra: (() -> MacScreen.Extra)? = null, private val onTouch: () -> Unit) :
     FrameLayout(context), TextureView.SurfaceTextureListener, TouchPad.Out, MacScreen.Pointer {
     private val density = resources.displayMetrics.density
     private val picture = TextureView(context)
@@ -36,11 +39,16 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
     /** Where the Mac's pointer is, as fractions of its screen. */
     private var atX = 0.5f
     private var atY = 0.5f
-    private val pad = TouchPad(this)
+    private val pad = TouchPad(this, direct = extra != null)
+    /** Where the last finger is. */
+    private var fingerX = 0f
+    private var fingerY = 0f
+    /** How wide the Mac thinks the picture is, in points. */
+    var points = 0
     private val held = Runnable { pad.heldLongEnough() }
 
     init {
-        contentDescription = "Your Mac's screen"
+        contentDescription = if (extra == null) "Your Mac's screen" else "Your Mac's second display"
         picture.surfaceTextureListener = this
         picture.isOpaque = false
         addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -61,7 +69,7 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
         if (visibility == VISIBLE) restart() else MacScreen.stop()
     }
 
-    fun restart() { arrow.visibility = INVISIBLE; surface?.let { MacScreen.start(context, it) } }
+    fun restart() { arrow.visibility = INVISIBLE; surface?.let { MacScreen.start(context, it, extra?.invoke()) } }
 
     fun show(width: Int, height: Int) {
         if (width == pictureWidth && height == pictureHeight) return
@@ -128,6 +136,7 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
 
     override fun move(x: Float, y: Float) {
         if (!canPoint) return
+        if (extra != null) { pointAtFinger(); return point() }
         // After zooming in somewhere else, it starts from what's in view.
         atX = atX.coerceIn(((0 - originX) / shownWidth).coerceIn(0f, 1f), ((width - originX) / shownWidth).coerceIn(0f, 1f))
         atY = atY.coerceIn(((0 - originY) / shownHeight).coerceIn(0f, 1f), ((height - originY) / shownHeight).coerceIn(0f, 1f))
@@ -140,7 +149,19 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
     // The place goes along each time: the Mac's own mouse, or another display, may have the pointer.
     override fun click(button: String) { point(); MacControl.click(button) }
     override fun hold(on: Boolean) { if (on) point(); MacControl.hold(on) }
-    override fun scroll(phase: String, x: Float, y: Float) { if (phase == "begin") point(); MacControl.scroll(phase, x, y) }
+    override fun scroll(phase: String, x: Float, y: Float) {
+        if (phase == "begin") point()
+        // On a touchscreen, what's under the finger stays under it.
+        val pace = if (extra != null && points > 0 && shownWidth > 0) density * points / shownWidth / MAC_SCROLL else 1f
+        MacControl.scroll(phase, x * pace, y * pace)
+    }
+
+    private fun pointAtFinger() {
+        if (pictureWidth == 0) return
+        atX = ((fingerX - originX) / shownWidth).coerceIn(0f, 1f)
+        atY = ((fingerY - originY) / shownHeight).coerceIn(0f, 1f)
+    }
+
     override fun swipe(direction: String) = MacControl.swipe(direction)
     override fun felt() { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
@@ -165,6 +186,8 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
             val apart = if (count != 2) 0f else left.map { hypot(e.getX(it) - x, e.getY(it) - y) }.sum()
             then(x / density, y / density, apart / density)
         }
+        fingerX = e.x; fingerY = e.y
+        if (extra != null && e.actionMasked == MotionEvent.ACTION_DOWN) pointAtFinger()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) onTouch()
@@ -179,6 +202,9 @@ class MacScreenView(context: Context, private val onTouch: () -> Unit) :
         if (e.actionMasked == MotionEvent.ACTION_DOWN) postDelayed(held, TouchPad.HOLD) else if (!pad.isWaiting) removeCallbacks(held)
         return true
     }
+
+    /** How far the Mac scrolls for each dp, in MacControl.swift. */
+    private companion object { const val MAC_SCROLL = 1.8f }
 
     /** Draws the pointer: what the Mac says it looks like, or an arrow. */
     private class Arrow(context: Context) : View(context) {
