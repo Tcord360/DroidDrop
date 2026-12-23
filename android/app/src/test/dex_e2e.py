@@ -129,17 +129,26 @@ def pointer(display):
 
 def go_to(display, node):
     x, y = middle(node)
-    for _ in range(5):
+    gain, asked, last = 1, None, None
+    for _ in range(12):
         at = pointer(display)
-        print("     pointer at", at, "going to", (x, y))
+        if asked and max(map(abs, asked)) > 20:  # Android 36 moves it further than it's told to
+            axis = 0 if abs(asked[0]) > abs(asked[1]) else 1
+            gain = max(0.3, min(6, (at[axis] - last[axis]) / asked[axis]))
+        print("     pointer at", at, "going to", (x, y), f"moves {gain:.2f} times as far")
         if abs(at[0] - x) < 20 and abs(at[1] - y) < 20: return
-        mac.move(x - at[0], y - at[1])
+        asked, last = (round((x - at[0]) / gain), round((y - at[1]) / gain)), at
+        mac.move(*asked)
         time.sleep(0.5)
     fail("the pointer doesn't get there")
 
 
+def settings():
+    return [adb(f"settings get {s}") for s in ("global overlay_display_devices", "system mouse_pointer_acceleration_enabled", "system pointer_speed")]
+
+
 for way in ("", " overlay"):
-    before = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
+    before = settings()
     mac = Mac(way)
     dex = wait("it to start", lambda: mac.get("dex") or (mac.get("error") and fail("it gave up")))
     print("    ", dex)
@@ -172,6 +181,7 @@ for way in ("", " overlay"):
     mac.s.close()
     wait("it to end", lambda: not adb("pgrep -f 'dex[.]DexServer'"))
     wait("the display to go", lambda: f"mDisplayId={display}" not in adb("dumpsys display"), 10)
-    after = adb("settings get global overlay_display_devices"), adb("settings get system mouse_pointer_acceleration_enabled")
+    after = settings()
+    if "droiddrop:" in adb("dumpsys input"): fail("the mouse is still tied to the display")
     if after != before: fail(f"settings were {before} and are {after}")
     print("ok  hanging up puts everything back")

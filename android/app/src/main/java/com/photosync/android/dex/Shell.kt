@@ -132,6 +132,10 @@ class Shell {
 
     // ---- Mouse and keyboard ----
 
+    /** Whether Android can leave a mouse's movements as they are. */
+    fun hasFlatMouse() = Build.VERSION.SDK_INT > 36 ||
+        runCatching { Build.VERSION::class.java.getField("SDK_INT_FULL").getInt(null) >= 3_600_001 }.getOrDefault(false)
+
     private val input by lazy { context.getSystemService(Context.INPUT_SERVICE) as InputManager }
 
     /** What's plugged in at [port] works on that display only. */

@@ -139,6 +139,9 @@ object DexServer {
             shell.hideKeyboard(displayId)
             // The Mac already did that to what comes from its trackpad.
             leftovers.change("system", "mouse_pointer_acceleration_enabled", "0")
+            // Android 16 ignores that before 16 QPR2 (One UI 8.5), and makes fast movements almost five times as big.
+            // This much slower, a normal movement stays about as big as on the Mac.
+            leftovers.change("system", "pointer_speed", if (shell.hasFlatMouse()) "0" else "-4")
             hands = Hands(shell, displayId)
 
             send(JSONObject().put("t", "dex").put("dex", shell.isSamsung).put("display", displayId).put("way", used)
