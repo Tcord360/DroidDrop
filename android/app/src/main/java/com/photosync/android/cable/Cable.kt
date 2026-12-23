@@ -136,6 +136,7 @@ object Cable {
             JSONObject().put("phone", LinkPrefs(context).phoneId).put("name", LinkPrefs(context).phoneName).putOpt("paired", token()?.let(::hash))
         }, onMac = { answer -> if (carrier === from) changed(context, answer, token()) })
         mux = next
+        state.value = null // until this one answers
         Thread({
             // The one before is of no use any more.
             old?.end()

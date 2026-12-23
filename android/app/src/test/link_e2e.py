@@ -884,9 +884,17 @@ def cable():
         adb(f"dumpsys battery unplug; dumpsys battery set level {level}")
         wait(what, lambda: mac()["online"] and said("status", battery=level), 60)
 
+    def show_connection():
+        """The row that says how it's connected is below the Mac's details."""
+        to_top()
+        find_scrolling("Connection")
+        adb("input swipe 500 1400 500 1100 1000")  # what's under its name too
+        time.sleep(1)
+
     open_app(); tap("Mac", exact=True)
     wait("the connection over Wi-Fi", lambda: mac()["online"])
-    to_top()
+    show_connection()
+    wait("the app to say it's connected", lambda: find("Connected", exact=True) is not None)
     c = plug_in([token])
     wait("the app to say it uses the cable", lambda: find("Connected with a cable") is not None)
     shot("24-cable")
@@ -914,8 +922,8 @@ def cable():
     offline(False)
     time.sleep(8)
     c.pull()
-    tap("Mac", exact=True); to_top()
-    wait("the app to notice", lambda: find("Connected with a cable") is None)
+    tap("Mac", exact=True); show_connection()
+    wait("the app to say it's connected without the cable", lambda: find("Connected", exact=True) is not None, 60)
     works("the phone over Wi-Fi again")
     print("ok  goes on over Wi-Fi when it's pulled")
 
