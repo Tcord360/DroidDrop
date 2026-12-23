@@ -5,7 +5,7 @@ import IOKit
 enum MacInfo {
     @MainActor static func message() -> [String: Any] {
         var m: [String: Any] = ["t": "mac", "model": model, "system": system,
-                                "memory": Int64(clamping: ProcessInfo.processInfo.physicalMemory), "screens": screens]
+                                "memory": Int64(clamping: ProcessInfo.processInfo.physicalMemory), "screens": screens, "dex": true]
         if let chip = sysctl("machdep.cpu.brand_string") { m["chip"] = chip }
         if let disk { m["disk"] = disk.total; m["free"] = disk.free }
         return m

@@ -200,6 +200,7 @@ MainActor.assumeIsolated {
                                                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
                 }
             case "release": key(.keyDown, 53, .command)
+            case "release-both": key(.flagsChanged, 59, [.control, .command])
             default: break
             }
         case "busy": busy.show(parts[1] == "on")

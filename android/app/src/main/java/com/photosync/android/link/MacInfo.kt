@@ -17,6 +17,8 @@ class MacInfo(json: JSONObject) {
     val free: Long = json.optLong("free").coerceIn(0, maxOf(disk, 0))
     /** Whether its files can be opened here: "on", "off", or "ask" when the Mac will ask first. Null for an older DroidDrop. */
     val files: String? = json.text("files")
+    /** Whether this phone can start DeX there. False for an older DroidDrop. */
+    val dex: Boolean = json.optBoolean("dex")
     val isLaptop: Boolean = model?.startsWith("MacBook") == true
     val screens: List<Screen> = json.optJSONArray("screens")?.let { list ->
         (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { s ->

@@ -1,6 +1,5 @@
-// The encryption between DroidDrop on the Mac and on the phone. It's the same as Clipboard Sync's
-// (ClipCrypto.swift in github.com/Tcord360/MacClip, "macclip" labels included), so the phone uses
-// one implementation for both: ClipCrypto.kt.
+// The encryption between DroidDrop on the Mac and on the phone. Clipboard sync uses it too,
+// and brought the "macclip" labels along. The phone's half is ClipCrypto.kt.
 //
 // Pairing: a P-256 key exchange that people check on both screens, by comparing a 6-digit code.
 // Every connection after that: AES-256-GCM with fresh keys derived from the paired key.

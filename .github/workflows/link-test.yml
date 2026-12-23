@@ -29,6 +29,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
           mac/Tests/link/build.sh
           "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/link_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/link"
+      - name: Clipboard sync with the real clipboard
+        if: always()
+        run: |
+          mac/Tests/clip/build.sh
+          "$RUNNER_TEMP/venv/bin/python" mac/Tests/clip/clip_test.py mac/.build/cliptest/cliptest "$RUNNER_TEMP/clip"
       - name: Media both ways
         if: always()
         run: '"$RUNNER_TEMP/venv/bin/python" mac/Tests/link/media_test.py mac/.build/linktest "$RUNNER_TEMP/media"'

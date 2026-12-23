@@ -100,7 +100,7 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
         scope.launch {
             macs = runCatching { ClipSyncService.findMacs(context) }.getOrDefault(emptyList())
             searching = false
-            if (macs.isEmpty()) error = "No Mac found. Check that Clipboard Sync is on in MacMod's and that both are on the same network, or on your phone's hotspot."
+            if (macs.isEmpty()) error = "No Mac found. Check that clipboard sync is on in DroidDrop's settings on your Mac, under Clipboard, and that both are on the same network, or on your phone's hotspot."
         }
     }
 
@@ -121,7 +121,7 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
             result.onSuccess { prefs.savePairing(it, mac.serviceName, mac.host, mac.port); onPaired() }
                 .onFailure {
                     error = when {
-                        it is RefusedException && it.code == "not-pairing" -> "On your Mac, open Clipboard Sync in MacMod's Settings and click Pair a Phone. Then try again."
+                        it is RefusedException && it.code == "not-pairing" -> "In DroidDrop's settings on your Mac, open Clipboard and click Pair a Phone. Then try again."
                         it is RefusedException -> "Your Mac is busy with another phone. Try again in a moment."
                         it.message == "Pairing cancelled" -> null
                         it is java.net.SocketTimeoutException || it is java.net.ConnectException || it is java.net.NoRouteToHostException ->
@@ -139,7 +139,7 @@ private fun SetUp(prefs: ClipPrefs, onPaired: () -> Unit) {
     }
     Block {
         Text("Choose your Mac", style = MaterialTheme.typography.titleLarge)
-        Detail("In MacMod's Settings on your Mac, open Clipboard Sync and click Pair a Phone.")
+        Detail("In DroidDrop's settings on your Mac, open Clipboard and click Pair a Phone.")
         if (searching) Searching("Looking for Macs…")
         error?.let { Detail(it, error = true) }
     }

@@ -257,10 +257,10 @@ try:
     # ---- Alarms ----
     def alarms(): tell("alarms-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("ALARMS")][-1][7:]
     def alarm(kind, id, **m): w.send(dict({"t": kind, "id": id}, **m)); time.sleep(0.3)
-    alarm("alarm", "a1", title="Wake up", time=time.time() * 1000)
+    evening = time.mktime((2026, 1, 5, 19, 5, 0, 0, 0, -1)) * 1000
+    alarm("alarm", "a1", title="Wake up", time=evening)
     if alarms(): fail("alarms are off")
     tell("alarms on")
-    evening = time.mktime((2026, 1, 5, 19, 5, 0, 0, 0, -1)) * 1000
     alarm("alarm", "a1", title="Wake up", time=evening)  # said again, as after a lost connection
     alarm("alarm", "a2", title="", time=time.time() * 1000)
     if alarms() != "Wake up,Alarm": fail(f"two alarms ring: {alarms()}")
