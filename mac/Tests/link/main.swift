@@ -119,7 +119,8 @@ MainActor.assumeIsolated {
         case "stay": link.alarms.stay = Int(parts[1])!
         case "snooze-for": link.alarms.minutes = Int(parts[1])!
         case "alarm":
-            if let a = link.alarms.shown.first { parts[1] == "swipe" ? link.alarms.left(a.key) : parts[1] == "snooze" ? link.alarms.snooze(a.id, on: a.phoneID) : link.alarms.dismiss(a.id, on: a.phoneID) }
+            if let a = link.alarms.shown.first, parts[1] == "swipe" { link.alarms.hide?(a.key); link.alarms.left(a.key) }
+            else if let a = link.alarms.shown.first { parts[1] == "snooze" ? link.alarms.snooze(a.id, on: a.phoneID) : link.alarms.dismiss(a.id, on: a.phoneID) }
         case "alarms-state": print("ALARMS", link.alarms.shown.map { "\($0.title)\($0.stuck ? "!" : "")" }.joined(separator: ","))
         case "control": allowed = parts[1] == "yes"
         case "control-real":
