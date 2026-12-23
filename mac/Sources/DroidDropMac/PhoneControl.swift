@@ -166,6 +166,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     /// Returns whether the event was for the phone.
     func handle(_ e: NSEvent) -> Bool {
         guard state == .controlling else { return false }
+        if PointerKeys.match(e) { letGo(); return true }
         switch e.type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             if e.deltaX != 0 || e.deltaY != 0 { touch(["k": "move", "x": round(e.deltaX), "y": round(e.deltaY)]) }
@@ -175,8 +176,6 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
         case .otherMouseDown: action("home")
         case .scrollWheel: scroll(e)
         case .keyDown: key(e)
-        case .flagsChanged:
-            if e.modifierFlags.intersection([.control, .option, .command, .shift]) == [.control, .option] { letGo() }
         default: break
         }
         return true
@@ -314,9 +313,9 @@ struct PhoneControlView: View {
                 }
                 .font(.callout)
                 if !control.canType { note("Typing needs Android 13 or newer.") }
-                Text("Press ⌃⌥ (Control and Option) to get your pointer back").font(.callout.weight(.semibold)).multilineTextAlignment(.center)
+                Text("Press \(PointerKeys.current.label) to get your pointer back").font(.callout.weight(.semibold)).multilineTextAlignment(.center)
             case .ready:
-                note("Your trackpad and keyboard go to the phone until you press ⌃⌥ (Control and Option) together.")
+                note("Your trackpad and keyboard go to the phone until you press \(PointerKeys.current.label).")
                 Button("Control Phone") { control.catchPointer() }.buttonStyle(.borderedProminent)
             case .notAllowed:
                 note("On the phone, tap the notification from DroidDrop, open Installed apps and turn on “DroidDrop: control from your Mac”. This goes on by itself after that.")

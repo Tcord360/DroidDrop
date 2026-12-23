@@ -198,7 +198,7 @@ MainActor.assumeIsolated {
                     NSApp.postEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: 50, y: 50), modifierFlags: [], timestamp: 0, windowNumber: w?.windowNumber ?? 0,
                                                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
                 }
-            case "release": key(.flagsChanged, 58, [.control, .option])
+            case "release": key(.keyDown, 53, .command)
             default: break
             }
         case "busy": busy.show(parts[1] == "on")
