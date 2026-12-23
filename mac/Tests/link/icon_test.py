@@ -114,8 +114,8 @@ try:
     if expect(w, "icon-ask")[0]["pkg"] != PKG: fail("asked for another icon")
     w.send({"t": "app-icon", "pkg": PKG}, icon())
     wait("its own app", lambda: os.path.isdir(os.path.join(home, "Test Mail.app")))
-    # It's in its place a moment before it's signed.
-    wait("its signature", lambda: subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")]).returncode == 0)
+    # The folder is there a moment before its signature.
+    wait("its signature", lambda: subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], capture_output=True).returncode == 0)
     time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
     mouse(*MIDDLE, click=False); time.sleep(1); shot("1-hover")
     mouse(*OPTIONS); time.sleep(1); shot("1-options")
@@ -145,10 +145,18 @@ try:
     wait("the website again", lambda: output().count("OPEN any") > before)
     print("ok  a click also works when the small app isn't running")
 
-    note(6, "Closed here")
-    wait("it to be posted", lambda: not waiting())
-    time.sleep(1.5); mouse(*MIDDLE, click=False); mouse(*CLOSE)
-    if expect(w, "note-dismiss")[0]["key"] != f"0|{PKG}|6|null|10123": fail("closed another one on the phone")
+    # A banner stays for only five seconds. On a slow Mac it can be gone before the pointer is there, so there are more tries.
+    w.sock.settimeout(8)
+    for n in range(6, 12):
+        note(n, f"Close {n}")
+        wait("it to be posted", lambda: not waiting())
+        mouse(*MIDDLE, click=False); mouse(*CLOSE)
+        try: key_closed = expect(w, "note-dismiss")[0]["key"]
+        except TimeoutError: continue
+        if key_closed != f"0|{PKG}|{n}|null|10123": fail(f"closed another one on the phone: {key_closed}")
+        break
+    else: fail("closing one here doesn't reach the phone")
+    w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
 
     # ---- Alarms ----
@@ -194,6 +202,10 @@ try:
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")
     print("ALL PASSED")
+except BaseException:
+    shot("FAILED")
+    print("--- Mac log ---\n" + output()[-3000:])
+    raise
 finally:
     mac.kill()
     subprocess.run(["pkill", "-x", "NoteApp"])

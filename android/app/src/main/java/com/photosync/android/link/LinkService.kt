@@ -35,6 +35,7 @@ import com.photosync.android.control.MacControl
 import com.photosync.android.control.MacScreen
 import com.photosync.android.control.PhoneControlService
 import com.photosync.android.control.PhoneScreen
+import com.photosync.android.media.MediaLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -247,6 +248,7 @@ class LinkService : Service() {
                 sendStorage()
                 calendars.tell()
                 askAboutMac()
+                MediaLink.connected(this)
                 Alarms.tellAll(this)
                 wakeFileSender()
                 MacEdits.send(this)
@@ -262,6 +264,7 @@ class LinkService : Service() {
                     receiver.reset()
                     PhoneControlService.lost()
                     MacControl.lost()
+                    MediaLink.lost()
                     main.post { ringer.stop() } // nobody could stop it from the Mac any more
                     if (!stopped) update { it.copy(connected = false) }
                 }
@@ -341,6 +344,7 @@ class LinkService : Service() {
                     if (info.files == "on") MacEdits.send(this)
                 }
             }
+            "media", "media-ask", "media-do" -> MediaLink.handle(applicationContext, m)
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
