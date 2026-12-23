@@ -8,10 +8,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.system.Os
 import com.photosync.android.control.VideoSize
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileDescriptor
 import java.io.FileOutputStream
@@ -29,7 +31,7 @@ import kotlin.system.exitProcess
  *     CLASSPATH=<this app's apk> app_process / com.photosync.android.dex.DexServer 1920x1200/160
  *
  * Messages go over standard input and output, framed like the ones between phone and Mac (README.md). When the Mac hangs up
- * or the cable comes out, everything is put back and this ends.
+ * or the cable comes out, Android often kills this at once, so a second process puts everything back ([afterwards]).
  *
  * How to do this without being an app was learned from scrcpy (github.com/Genymobile/scrcpy, Apache License 2.0).
  */
@@ -44,6 +46,8 @@ object DexServer {
     private lateinit var leftovers: Leftovers
     private var picture: VirtualDisplay? = null
     private var hands: Hands? = null
+    /** Kept, because its input closes when this is thrown away. */
+    private var helper: Process? = null
     private var displayId = -1
     @Volatile private var wantsKeyFrame = false
     @Volatile private var ended = false
@@ -55,17 +59,39 @@ object DexServer {
         System.setOut(PrintStream(FileOutputStream(FileDescriptor.err)))
         // Android would end this at once, and leave the display and the settings as they are.
         Thread.setDefaultUncaughtExceptionHandler { _, e -> failed(e) }
+        if (args.firstOrNull() == "afterwards") return afterwards(args[1])
         try {
             val (size, dpi) = parse(args.firstOrNull() ?: "")
             @Suppress("DEPRECATION")
             Looper.prepareMainLooper()
             shell = Shell()
             leftovers = Leftovers(shell)
-            leftovers.putBack() // from a time that was cut off
+            // From a time that was cut off. If the one before this is still busy putting things back, it goes first.
+            if (waitFor(5_000) { leftovers.claim() }) {
+                leftovers.putBack()
+                leftovers.unclaim()
+            }
             refusal()?.let { why -> return end(JSONObject().put("t", "error").put("code", why)) }
+            ProcessBuilder("app_process", "/", DexServer::class.java.name, "afterwards", Hands.PORT)
+                .redirectOutput(File("/dev/null")).redirectError(File("/dev/null")).start().also { helper = it }
             Thread({ run(size, dpi, args.getOrNull(1) ?: "auto") }, "dex").start()
             Looper.loop()
         } catch (e: Throwable) { failed(e) }
+    }
+
+    /** Another process, which waits until the first is gone, however that happened, and puts everything back. */
+    private fun afterwards(port: String) {
+        runCatching { Os.setsid() } // or it's killed together with the first
+        try {
+            @Suppress("DEPRECATION")
+            Looper.prepareMainLooper()
+            val shell = Shell()
+            val leftovers = Leftovers(shell)
+            waitFor(10_000) { leftovers.claim() }
+            while (System.`in`.read() != -1) { /* It ends when the first process does. */ }
+            runCatching { shell.untie(port) }
+            leftovers.putBack()
+        } finally { exitProcess(0) }
     }
 
     /** "1920x1200/160" */

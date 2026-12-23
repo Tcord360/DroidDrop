@@ -11,19 +11,18 @@ import java.nio.ByteOrder
  * dragged, which doesn't work with taps and swipes made by a program.
  */
 class Hands(private val shell: Shell, displayId: Int) : AutoCloseable {
-    private val port = "droiddrop:${Os.getpid()}"
     private val mouse: FileDescriptor
     private val keyboard: FileDescriptor
 
     init {
-        shell.tie(port, shell.uniqueId(displayId) ?: throw IllegalStateException("The display has no name"))
+        shell.tie(PORT, shell.uniqueId(displayId) ?: throw IllegalStateException("The display has no name"))
         mouse = plugIn("DroidDrop mouse", MOUSE, 1)
         keyboard = plugIn("DroidDrop keyboard", KEYBOARD, 2)
     }
 
     private fun plugIn(name: String, description: ByteArray, product: Int): FileDescriptor {
         val fd = Os.open("/dev/uhid", OsConstants.O_RDWR, 0)
-        val m = Hid.create(name, port, description, product)
+        val m = Hid.create(name, PORT, description, product)
         Os.write(fd, m, 0, m.size)
         return fd
     }
@@ -45,18 +44,20 @@ class Hands(private val shell: Shell, displayId: Int) : AutoCloseable {
     override fun close() {
         runCatching { Os.close(mouse) }
         runCatching { Os.close(keyboard) }
-        runCatching { shell.untie(port) }
+        runCatching { shell.untie(PORT) }
     }
 
-    private companion object {
-        val MOUSE = Hid.bytes("""
+    companion object {
+        /** What both are plugged into, as far as Android knows. */
+        val PORT = "droiddrop:${Os.getpid()}"
+        private val MOUSE = Hid.bytes("""
             05 01 09 02 a1 01 09 01 a1 00
             05 09 19 01 29 05 15 00 25 01 95 05 75 01 81 02  95 01 75 03 81 01
             05 01 09 30 09 31 16 01 80 26 ff 7f 75 10 95 02 81 06
             09 38 15 81 25 7f 75 08 95 01 81 06
             05 0c 0a 38 02 15 81 25 7f 75 08 95 01 81 06
             c0 c0""")
-        val KEYBOARD = Hid.bytes("""
+        private val KEYBOARD = Hid.bytes("""
             05 01 09 06 a1 01
             05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02
             75 08 95 01 81 01
