@@ -8,3 +8,4 @@ dependencyResolutionManagement {
 rootProject.name = "DroidDrop"
 include(":app")
 include(":fakeplayer") // only for tests
+include(":fakeclock") // only for tests

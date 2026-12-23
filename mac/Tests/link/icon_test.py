@@ -3,12 +3,13 @@
 
     icon_test.py <test program, with NoteApp next to it> <empty folder> <folder for screenshots>
 """
-import os, re, struct, subprocess, sys, time, zlib
+import base64, os, re, struct, subprocess, sys, time, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
 from clip_peer import Phone
-import Quartz  # pip install pyobjc-framework-Quartz
+import Quartz, Vision  # pip install pyobjc-framework-Quartz pyobjc-framework-Vision
+from Foundation import NSURL
 
 binary, folder, shots = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
 os.makedirs(folder, exist_ok=True); os.makedirs(shots, exist_ok=True)
@@ -21,6 +22,17 @@ home = os.path.join(folder, "Notification Apps", PKG)
 def output(): return open(log.name).read()
 def tell(line): mac.stdin.write(line + "\n"); mac.stdin.flush()
 def shot(name): subprocess.run(["screencapture", "-x", os.path.join(shots, name + ".png")])
+
+
+def words(name):
+    """Takes a picture of the top right, where notifications are, and reads the text in it. The log gets the picture too."""
+    path = os.path.join(shots, name + ".jpg")
+    subprocess.run(["screencapture", "-x", "-t", "jpg", "-R", f"{WIDTH - 420:.0f},0,420,260", path])
+    ask = Vision.VNRecognizeTextRequest.alloc().init()
+    Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(path), {}).performRequests_error_([ask], None)
+    text = " | ".join(r.topCandidates_(1)[0].string() for r in ask.results() or [])
+    print(f"    {name}: {text}\nPICTURE {name} {base64.b64encode(open(path, 'rb').read()).decode()}", flush=True)
+    return text
 
 
 def mouse(x, y, click=True):
@@ -144,7 +156,49 @@ try:
         if key_closed != f"0|{PKG}|{n}|null|10123": fail(f"closed another one on the phone: {key_closed}")
         break
     else: fail("closing one here doesn't reach the phone")
+    w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
+
+    # ---- Alarms ----
+    home = os.path.join(folder, "Notification Apps", "com.photosync.alarm")
+    mouse(WIDTH / 2, 500, click=False)
+    tell("alarms on")
+    wait("the alarm app", lambda: os.path.isdir(os.path.join(home, "Alarm.app")))
+    time.sleep(5); words("4-allow")
+    mouse(*MIDDLE, click=False); time.sleep(1); mouse(*OPTIONS); time.sleep(1)
+    key(125); time.sleep(0.3); key(36)
+    wait("the answer about alarms", lambda: read("allowed") == "yes")
+    def ring(id, title, hover=False):
+        mouse(WIDTH / 2, 500, click=False)
+        w.send({"t": "alarm", "id": id, "title": title, "time": time.time() * 1000})
+        time.sleep(1); wait("the alarm to be posted", lambda: not waiting())
+        time.sleep(2)
+        if hover:  # it's only there for a few seconds, and stays under the pointer
+            mouse(*MIDDLE, click=False); time.sleep(1)
+        text = words(f"4-{id}")
+        if "Ringing on" not in text: fail(f"no alarm {title} on screen")
+        print("    title read:", title in text)
+    def choose(id, downs, kind):
+        mouse(WIDTH - 66, 76); time.sleep(1); words(f"4-{id}-options")  # higher than on the question, which has one more line
+        for _ in range(downs): key(125); time.sleep(0.3)
+        key(36)
+        try: got = expect(w, kind)
+        except OSError: fail(f"no {kind} after choosing it")
+        if got[0]["id"] != id: fail(f"{kind} for another alarm")
+        w.send({"t": "alarm-gone", "id": id}); time.sleep(3)
+    ring("ring1", "Wake up")
+    for i in range(12):  # longer than macOS shows a notification for
+        time.sleep(2)
+        if i > 3 and "Ringing on" in words("4-ring1-later"): break
+    else: fail("an alarm that still rings doesn't come back")
+    w.send({"t": "alarm-gone", "id": "ring1"}); time.sleep(3)
+    if "Ringing on" in words("4-ring1-gone"): fail("an alarm that stopped on the phone stays on screen")
+    print("ok  an alarm shows as Alarm, and goes away when it stops on the phone")
+    ring("ring2", "Swimming", hover=True); choose("ring2", 1, "alarm-dismiss")
+    ring("ring3", "Groceries", hover=True); choose("ring3", 2, "alarm-snooze")
+    print("ok  Dismiss and Snooze on the notification go to the phone")
+    tell("alarms off"); home = os.path.join(folder, "Notification Apps", PKG)
+
     tell("icons off"); time.sleep(3); shot("3-off")
     if waiting(): fail("turning it off leaves notifications")
     print("ALL PASSED")

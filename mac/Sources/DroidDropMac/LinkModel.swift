@@ -65,6 +65,7 @@ final class LinkModel: ObservableObject {
     /// What plays here, on the phone; and the other way around.
     let macMedia: MacMedia
     let phoneMedia: PhoneMedia
+    let alarms: PhoneAlarms
     private let isPreview: Bool
     private let notifier: PhoneNotifier
     private let panels = LinkPanels()
@@ -77,6 +78,7 @@ final class LinkModel: ObservableObject {
         notifier = PhoneNotifier(folder: folder)
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
+        alarms = PhoneAlarms(preview: preview)
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
@@ -142,6 +144,13 @@ final class LinkModel: ObservableObject {
         notifier.ownIcons = ownIcons
         notifier.apps.askIcon = { [weak self] package, phone in self?.server?.send(["t": "icon-ask", "pkg": package], to: phone) }
         notifier.start()
+        notifier.onAlarm = { [weak self] phone, id, snooze in
+            snooze ? self?.alarms.snooze(id, on: phone) : self?.alarms.dismiss(id, on: phone)
+        }
+        alarms.send = { [weak self] m, phone in self?.server?.send(m, to: phone) }
+        alarms.show = { [weak self] in self?.notifier.show($0) }
+        alarms.hide = { [weak self] in self?.notifier.remove($0) }
+        alarms.onTurnedOn = { [weak self] in self?.askForNotifications() }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -159,6 +168,7 @@ final class LinkModel: ObservableObject {
         macScreen.onlineChanged(ids)
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
+        alarms.onlineChanged(ids)
     }
 
     private func pairRequestChanged(_ request: LinkRequest?) {
@@ -224,6 +234,7 @@ final class LinkModel: ObservableObject {
         case "media-ask", "media-do": macMedia.handle(m, from: phone)
         case "mac-ask":
             tellAboutMac(phone.id)
+        case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
         case "files-ask": macFiles.phoneAsks(phone)
         case "note":
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }) else { return }
@@ -243,8 +254,9 @@ final class LinkModel: ObservableObject {
     // MARK: Notifications
 
     private func askForNotifications() {
-        guard showNotifications, !phones.isEmpty else { return }
-        notifier.requestAccess()
+        guard !phones.isEmpty else { return }
+        if showNotifications || alarms.isOn { notifier.requestAccess() }
+        if alarms.isOn { notifier.apps.prepareAlarm() } // now, not when the first one rings
     }
 
     /// The person may have changed it in System Settings.
@@ -412,6 +424,7 @@ final class LinkModel: ObservableObject {
         if busy {
             phoneMedia.loadPreviewData(phoneID: "p")
             ringing = ["p"]
+            alarms.loadPreviewData()
             transfers = [LinkTransfer(id: "t", phoneID: "p", name: "Holiday video.mp4", size: 100, toPhone: true,
                                       moved: 64, state: .moving)]
         }

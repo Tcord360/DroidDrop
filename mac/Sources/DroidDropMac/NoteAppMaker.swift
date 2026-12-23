@@ -65,6 +65,34 @@ final class NoteAppMaker {
         return tell(note.package, m)
     }
 
+    // MARK: Alarms
+
+    /// Not an app on the phone: this one is for its alarms, with a ringing clock as its icon.
+    nonisolated static let alarm = "com.photosync.alarm"
+
+    /// Makes it, and has macOS ask about it, before the first alarm rings.
+    func prepareAlarm() {
+        guard isPossible, let home = home(Self.alarm) else { return }
+        names[Self.alarm] = "Alarm"
+        guard tried.insert(Self.alarm).inserted else { return }
+        if app(Self.alarm) == nil || Self.version(home) != version("Alarm") {
+            if let icon = PhoneAlarms.icon() { iconCame(Self.alarm, icon) }
+        } else if answer(Self.alarm) != true { launch(Self.alarm) }
+    }
+
+    func showAlarm(_ content: UNNotificationContent, _ id: String) -> Bool {
+        prepareAlarm()
+        guard isPossible, let home = home(Self.alarm), Self.version(home) == version("Alarm"), answer(Self.alarm) == true else { return false }
+        var info = content.userInfo as? [String: Any] ?? [:]
+        info["host"] = Bundle.main.bundlePath
+        return tell(Self.alarm, ["id": id, "title": content.title, "body": content.body, "thread": content.threadIdentifier,
+                                 "alarm": true, "info": info])
+    }
+
+    func removeAlarm(_ id: String) {
+        if answer(Self.alarm) == true { _ = tell(Self.alarm, ["remove": [id]]) }
+    }
+
     func remove(_ id: String, key: String) {
         // Android's key: user|package|number|tag|uid
         let parts = key.split(separator: "|", omittingEmptySubsequences: false)
@@ -73,7 +101,7 @@ final class NoteAppMaker {
     }
 
     func removeAll() {
-        for package in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where answer(package) == true {
+        for package in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where package != Self.alarm && answer(package) == true {
             _ = tell(package, ["removeAll": true])
         }
     }
@@ -137,7 +165,7 @@ final class NoteAppMaker {
     }
 
     /// Goes up when mac/NoteApp changes: then the apps are made again.
-    private static let programVersion = 1
+    private static let programVersion = 2
     private func version(_ name: String) -> String { "\(Self.programVersion) \(name)" }
     private static func version(_ home: URL) -> String? { try? String(contentsOf: home.appendingPathComponent("version"), encoding: .utf8) }
 
@@ -174,9 +202,11 @@ final class NoteAppMaker {
         try fm.copyItem(at: program, to: contents.appendingPathComponent("MacOS/NoteApp"))
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: contents.appendingPathComponent("MacOS/NoteApp").path)
         try icon.write(to: contents.appendingPathComponent("Resources/AppIcon.icns"))
-        let info: [String: Any] = ["CFBundleName": title, "CFBundleDisplayName": title, "CFBundleIdentifier": "com.photosync.note." + package,
+        var info: [String: Any] = ["CFBundleName": title, "CFBundleDisplayName": title, "CFBundleIdentifier": "com.photosync.note." + package,
                                    "CFBundleExecutable": "NoteApp", "CFBundlePackageType": "APPL", "CFBundleIconFile": "AppIcon",
                                    "CFBundleVersion": "1", "CFBundleShortVersionString": "1", "LSUIElement": true, "LSMinimumSystemVersion": "13.0"]
+        // Asks for the style that stays on screen. macOS 15 doesn't listen, so NoteApp shows an alarm again and again.
+        if package == alarm { info["NSUserNotificationAlertStyle"] = "alert" }
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
         let app = home.appendingPathComponent(title + ".app")
         try fm.moveItem(at: made, to: app)

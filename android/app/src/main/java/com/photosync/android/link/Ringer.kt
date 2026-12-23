@@ -13,8 +13,11 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 
-/** Makes the phone findable: the alarm sound at full volume, also when the phone is on silent. Main thread only. */
-class Ringer(private val context: Context, private val onChange: (Boolean) -> Unit) {
+/**
+ * Makes the phone findable: the alarm sound at full volume, also when the phone is on silent. Main thread only.
+ * Not [loud] leaves the volume of alarms as it is.
+ */
+class Ringer(private val context: Context, private val loud: Boolean = true, private val seconds: Int = 60, private val onChange: (Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)
     private var player: MediaPlayer? = null
@@ -32,7 +35,7 @@ class Ringer(private val context: Context, private val onChange: (Boolean) -> Un
         if (isRinging) return
         isRinging = true
         // Alarms are heard on silent and, normally, in Do Not Disturb.
-        runCatching {
+        if (loud) runCatching {
             oldVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
             audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
         }
@@ -53,7 +56,7 @@ class Ringer(private val context: Context, private val onChange: (Boolean) -> Un
             } catch (e: Exception) { p.release(); Log.w("Link", "Can't play $uri: $e") }
         }
         runCatching { vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0), attributes) }
-        main.postDelayed(timeUp, 60_000)
+        main.postDelayed(timeUp, seconds * 1000L)
         onChange(true)
     }
 
