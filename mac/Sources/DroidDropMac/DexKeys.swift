@@ -68,7 +68,7 @@ struct DexHands {
     /// ⌘ is Control there, so ⌘C and ⌘V work as on the Mac; ⌃ is the key with the Windows logo.
     mutating func hold(_ flags: NSEvent.ModifierFlags) -> [[String: Any]] {
         let raw = flags.rawValue
-        func side(_ flag: NSEvent.ModifierFlags, _ right: Int, _ l: Int, _ r: Int) -> Int {
+        func side(_ flag: NSEvent.ModifierFlags, _ right: Int32, _ l: Int, _ r: Int) -> Int {
             guard flags.contains(flag) else { return 0 }
             return raw & UInt(right) != 0 ? r : l
         }
