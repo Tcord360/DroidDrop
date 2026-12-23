@@ -75,7 +75,7 @@ struct CalendarSettings: View {
             LabeledContent {
                 Button("Check Now") { sync.check() }
             } label: {
-                Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label { Text("Up to date") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 Text("Checked at \(when.formatted(date: .omitted, time: .shortened))")
             }
         case .failed(let why): problem(why) { Button("Try Again") { sync.check() } }
@@ -132,6 +132,7 @@ struct CalendarChooser: View {
                 side(.phone, "On \(sync.phone?.name ?? "the phone")", "Events from the Mac go to", $choice.phone, $choice.phoneTarget, "A new one only on the phone, From Mac")
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             HStack {
                 Text("You'll see what happens before anything does.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
@@ -148,7 +149,8 @@ struct CalendarChooser: View {
             ForEach(sync.calendars[side] ?? []) { c in
                 Toggle(isOn: Binding(get: { on.wrappedValue.contains(c.id) }, set: { if $0 { on.wrappedValue.insert(c.id) } else { on.wrappedValue.remove(c.id) } })) {
                     HStack(spacing: 7) { CalendarDot(color: c.color); Text(c.name) }
-                    Text(detail(c, side))
+                    let more = detail(c, side)
+                    if !more.isEmpty { Text(more) }
                 }
             }
             Picker(question, selection: target) {
@@ -163,9 +165,12 @@ struct CalendarChooser: View {
     }
 
     private func detail(_ c: CalInfo, _ side: CalSide) -> String {
-        if side == .mac, sync.mirrors[c.id] != nil { return "\(c.account) · also on the phone, so there's nothing to copy" }
-        if side == .phone, sync.mirrors.values.contains(c.id) { return "\(c.account) · also on this Mac, so there's nothing to copy" }
-        return c.account + (c.writable ? "" : " · read only")
+        var parts = c.account == c.name ? [] : [c.account] // Google names someone's main calendar after the account
+        if side == .mac, sync.mirrors[c.id] != nil { parts.append("also on the phone, so there's nothing to copy") }
+        else if side == .phone, sync.mirrors.values.contains(c.id) { parts.append("also on this Mac, so there's nothing to copy") }
+        else if !c.writable { parts.append("read only") }
+        let text = parts.joined(separator: " · ")
+        return c.account == c.name ? text.prefix(1).uppercased() + text.dropFirst() : text
     }
 }
 
@@ -185,7 +190,7 @@ struct CalendarPreview: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("This is what happens").font(.headline)
-                Text(Self.summary(sync.plan) + ". Nothing is deleted.").font(.callout).foregroundStyle(.secondary)
+                Text(Self.summary(sync.plan) + ".\nNothing is deleted.").font(.callout).foregroundStyle(.secondary)
             }
             List {
                 part("Added to your Mac", sync.plan.copies[.mac]!)
@@ -210,7 +215,10 @@ struct CalendarPreview: View {
     @ViewBuilder private func part(_ title: String, _ events: [CalEvent]) -> some View {
         if !events.isEmpty {
             Section("\(title) (\(events.count))") {
-                ForEach(Array(events.sorted { $0.start < $1.start }.enumerated()), id: \.offset) { EventLine(event: $1, sync: sync) }
+                // Numbers alone would be the same in each section, and then the list shows one section's events in another.
+                ForEach(Array(events.sorted { $0.start < $1.start }.enumerated()).map { (id: "\(title) \($0.offset)", event: $0.element) }, id: \.id) {
+                    EventLine(event: $0.event, sync: sync)
+                }
             }
         }
     }
@@ -278,7 +286,7 @@ struct CalendarReviews: View {
                 HStack {
                     EventLine(event: e, sync: sync)
                     Spacer()
-                    Button("Delete…") { deleting = Deleting(event: e, review: review) }
+                    Button("Delete…", role: .destructive) { deleting = Deleting(event: e, review: review) }
                         .disabled(e.people || sync.calendars[side]?.first { $0.id == e.cal }?.writable != true)
                         .help(e.people ? "Other people are in this event, and deleting it could send them a message" : "")
                 }
