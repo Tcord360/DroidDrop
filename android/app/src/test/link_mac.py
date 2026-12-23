@@ -6,9 +6,10 @@
 The control port answers GET with everything the phone said. POST /send sends the JSON in the body
 as a message, POST /file?<name> sends the body as a file, POST /drop loses the connection.
 The phone sees the folder <folder>-home as the Mac's files; POST /files with on, off or ask changes whether it may.
-Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer does.
+Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer does. Port 8771 is DeX over the phone's own
+connection: {"size": ...} first, then what DexServer says and hears. --phone <id>:<key> is a phone that's paired already.
 """
-import argparse, base64, hashlib, http.server, json, os, shutil, socket, sys, threading, time, urllib.parse, uuid
+import argparse, base64, hashlib, http.server, json, os, shutil, socket, struct, sys, threading, time, urllib.parse, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_peer import Mac, b64, unb64, video
@@ -37,6 +38,7 @@ class LinkMac(Mac):
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/Documents")
         threading.Thread(target=self._storage, args=(socket.create_server(("127.0.0.1", 8770)),), daemon=True).start()
+        threading.Thread(target=self._dex, args=(socket.create_server(("127.0.0.1", 8771)),), daemon=True).start()
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -76,6 +78,43 @@ class LinkMac(Mac):
             self.waiting[tid] = client
             if self.live: self.live.send({"t": "storage-open", "id": tid, "base": BASE})
             else: client.close()
+
+    def _dex(self, srv):
+        while True:
+            client, _ = srv.accept()
+            tid = "dex-" + str(uuid.uuid4())
+            size = self._frame(client)[0]["size"]
+            self.waiting[tid] = client
+            if self.live: self.live.send({"t": "dex-open", "id": tid, "size": size})
+            else: client.close()
+
+    @staticmethod
+    def _frame(client):
+        def read(n):
+            out = b""
+            while len(out) < n:
+                part = client.recv(n - len(out))
+                if not part: raise ConnectionError("closed")
+                out += part
+            return out
+        body = read(struct.unpack(">I", read(4))[0])
+        n = struct.unpack(">I", body[:4])[0]
+        return json.loads(body[4:4 + n]), body[4 + n:]
+
+    def _carry_dex(self, w, client):
+        def to_phone():
+            try:
+                while True: w.send(*self._frame(client))
+            except OSError: pass
+            try: w.sock.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+        threading.Thread(target=to_phone, daemon=True).start()
+        try:
+            while True:
+                h, p = w.recv()
+                j = json.dumps(h).encode()
+                client.sendall(struct.pack(">II", 4 + len(j) + len(p), len(j)) + j + p)
+        finally: client.close()
 
     def _show_screen(self, w):
         """What the phone's screen sends. The control port gives its size and the number of pictures; the video goes to a file."""
@@ -188,6 +227,7 @@ class LinkMac(Mac):
         if ready.get("tunnel") == "phone-screen": return self._show_screen(w)
         if ready.get("tunnel") == "mac-screen": return self._send_screen(w)
         if ready.get("tunnel") == "files": return self._files(w)
+        if ready.get("tunnel", "").startswith("dex-"): return self._carry_dex(w, self.waiting.pop(ready["tunnel"]))
         if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
         print("phone connected", flush=True)
@@ -213,5 +253,10 @@ if __name__ == "__main__":
     a.add_argument("folder")
     a.add_argument("--port", type=int, default=8768)
     a.add_argument("--control", type=int, default=8769)
+    a.add_argument("--phone")
     a = a.parse_args()
-    LinkMac(a.folder, a.port, a.control).control.serve_forever()
+    mac = LinkMac(a.folder, a.port, a.control)
+    if a.phone:
+        phone, key = a.phone.split(":")
+        mac.phones[phone] = unb64(key)
+    mac.control.serve_forever()

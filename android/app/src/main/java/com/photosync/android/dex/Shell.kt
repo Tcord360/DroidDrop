@@ -7,7 +7,9 @@ import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.input.InputManager
+import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
@@ -67,6 +69,23 @@ class Shell {
     val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     /** 80500 for One UI 8.5; 0 on other phones. */
     val oneUI: Int = if (isSamsung) command("getprop", "ro.build.version.oneui").toIntOrNull() ?: 0 else 0
+
+    /** Asks something of another app's content provider, and starts that app if it isn't running. */
+    fun call(authority: String, method: String, extras: Bundle): Bundle? {
+        val type = Class.forName("android.app.IActivityManager")
+        val manager = service("activity", type.name)
+        val token = Binder()
+        val holder = type.getMethod("getContentProviderExternal", String::class.java, Int::class.java, IBinder::class.java, String::class.java)
+            .invoke(manager, authority, 0, token, null) ?: return null
+        try {
+            val provider = holder.javaClass.getField("provider").get(holder) ?: return null
+            return Class.forName("android.content.IContentProvider")
+                .getMethod("call", AttributionSource::class.java, String::class.java, String::class.java, String::class.java, Bundle::class.java)
+                .invoke(provider, context.attributionSource, authority, method, null, extras) as Bundle?
+        } finally {
+            runCatching { type.getMethod("removeContentProviderExternal", String::class.java, IBinder::class.java).invoke(manager, authority, token) }
+        }
+    }
 
     // ---- Displays ----
 

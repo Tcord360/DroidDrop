@@ -30,7 +30,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "Shows the phone's files in Finder, or ejects them"
         case .camera: return "Opens the phone's camera folder in Finder"
         case .screen: return "A window to see and use the phone"
-        case .dex: return "Samsung DeX on this Mac's screen, with a USB cable"
+        case .dex: return "Samsung DeX on this Mac's screen"
         case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"

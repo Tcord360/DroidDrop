@@ -125,6 +125,7 @@ final class LinkModel: ObservableObject {
         macScreen = MacScreen(server: server, control: macControl)
         macMedia = MacMedia(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
+        dexScreen.server = server
         phones = saved
         calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
@@ -176,6 +177,7 @@ final class LinkModel: ObservableObject {
         macControl.onlineChanged(ids)
         phoneControl.onlineChanged(ids)
         phoneScreen.onlineChanged(ids)
+        dexScreen.onlineChanged(ids)
         macScreen.onlineChanged(ids)
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
@@ -239,6 +241,7 @@ final class LinkModel: ObservableObject {
         case "status":
             guard let percent = m.header["battery"] as? Int, (0...100).contains(percent) else { return }
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
+        case "dex-state": dexScreen.phoneSaid(m, from: phone)
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":

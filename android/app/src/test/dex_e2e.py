@@ -2,12 +2,14 @@
 """DeX's phone side on a real Android system, started the way the Mac does it. An emulator has no DeX, but Android's own
 desktop comes up on the same kind of display, and everything else is the same.
 
-    dex_e2e.py <folder for pictures>
+    dex_e2e.py <folder for pictures> <the app's apk> <the phone's id>:<its key>
+
+The last round goes without adb, through the app's connection with link_mac.py, which got the same id and key.
 """
-import base64, json, os, re, socket, struct, subprocess, sys, threading, time
+import base64, json, os, re, socket, struct, subprocess, sys, threading, time, urllib.request
 import xml.etree.ElementTree as ET
 
-SHOTS = sys.argv[1]
+SHOTS, APK, PHONE = sys.argv[1:]
 os.makedirs(SHOTS, exist_ok=True)
 W, H = 1600, 1008
 
@@ -19,10 +21,14 @@ class Mac:
     """What DexScreen.swift does."""
     def __init__(self, more=""):
         self.said, self.config, self.video, self.pictures, self.over = [], b"", b"", 0, False
-        self.s = socket.create_connection(("127.0.0.1", 5037))
-        self.ask("host:transport-any")
-        self.ask("exec:CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) exec app_process / "
-                 f"com.photosync.android.dex.DexServer {W}x{H}/160{more} 2>/data/local/tmp/dex.log")
+        if more == " wifi":
+            self.s = socket.create_connection(("127.0.0.1", 8771))
+            self.tell(size=f"{W}x{H}/160")
+        else:
+            self.s = socket.create_connection(("127.0.0.1", 5037))
+            self.ask("host:transport-any")
+            self.ask("exec:CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) exec app_process / "
+                     f"com.photosync.android.dex.DexServer {W}x{H}/160{more} 2>/data/local/tmp/dex.log")
         threading.Thread(target=self.listen, daemon=True).start()
 
     def ask(self, service):
@@ -88,7 +94,9 @@ def fail(what):
     mac.shot("FAILED-" + re.sub(r"\W+", "-", what)[:40])
     print("Its log:", adb("cat /data/local/tmp/dex.log"))
     print(adb("dumpsys display | grep -E 'mDisplayId|DisplayInfo\\{' | cut -c1-300"))
-    print("Running:", adb("pgrep -fl 'dex[.]DexServer'"))
+    print("Running:", adb("pgrep -fl 'dex[.]Dex'"), adb("pidof com.photosync.android"))
+    print("The Mac heard:", heard()[-10:])
+    print(adb("logcat -d -s Link:V DexHelper:V ActivityManager:W | tail -n 40 | cut -c1-300"))
     print(adb("dumpsys input | grep -iE 'droiddrop|focused|associations' | cut -c1-300"))
     print(adb("logcat -d -b crash | tail -n 60 | cut -c1-300"))
     print(adb("logcat -d | grep -iE 'DexServer|AndroidRuntime|uhid|DroidDrop|lowmemorykiller' | tail -n 60 | cut -c1-300"))
@@ -147,12 +155,45 @@ def settings():
     return [adb(f"settings get {s}") for s in ("global overlay_display_devices", "system mouse_pointer_acceleration_enabled", "system pointer_speed")]
 
 
-for way in ("", " overlay"):
+def heard():
+    try: return json.load(urllib.request.urlopen("http://127.0.0.1:8769/", timeout=5))["messages"]
+    except OSError as e: return [{"t": repr(e)}]
+
+
+def ready():
+    """What the app last said about the helper."""
+    return next((m["ready"] for m in reversed(heard()) if m["t"] == "dex-state"), None)
+
+
+def go_wireless():
+    """Pairs the app with the stand-in Mac, starts the helper like DexScreen.swift, and takes the cable out."""
+    phone, key = PHONE.split(":")
+    prefs = {"photosync": f'<string name="host">10.0.2.2</string><string name="token">test</string><boolean name="autoSync" value="false" />',
+             "link": f'<string name="phoneId">{phone}</string><string name="key">{key}</string><string name="macName">Test Mac</string>'}
+    adb("am force-stop com.photosync.android")
+    adb("pm grant com.photosync.android android.permission.POST_NOTIFICATIONS")
+    adb("run-as com.photosync.android mkdir -p shared_prefs")
+    for name, content in prefs.items():
+        text = base64.b64encode(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>{content}</map>".encode()).decode()
+        adb(f"echo {text} | base64 -d | run-as com.photosync.android sh -c 'cat > shared_prefs/{name}.xml'")
+    adb("am start -n com.photosync.android/.MainActivity")
+    wait("the app to say there's no helper", lambda: ready() is False, 60)
+    swift = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../mac/Sources/DroidDropMac/DexScreen.swift")).read()
+    adb("".join(re.findall(r'"(.*)"', re.search(r"let helperCommand = (.*\n.*)", swift)[1])))
+    wait("the helper", ready)
+    subprocess.run(["adb", "kill-server"], check=True)
+    time.sleep(5)
+    if not ready(): fail("the helper ended with adb's connection")
+    print("ok  the helper stays without adb's connection")
+
+
+for way in ("", " overlay", " wifi"):
+    if way == " wifi": go_wireless()
     before = settings()
     mac = Mac(way)
     dex = wait("it to start", lambda: mac.get("dex") or (mac.get("error") and fail("it gave up")))
     print("    ", dex)
-    if way and dex["way"] != "overlay": fail("the other way wasn't used")
+    if way == " overlay" and dex["way"] != "overlay": fail("the other way wasn't used")
     display = dex["display"]
     adb(f"am start --display {display} -a android.settings.SETTINGS")
     # Only now, because there's nothing to film while a display is empty. An emulator's home screen doesn't always come up there.
@@ -187,3 +228,18 @@ for way in ("", " overlay"):
     if "droiddrop:" in adb("dumpsys input"): fail("the mouse is still tied to the display")
     if after != before: fail(f"settings were {before} and are {after}")
     print("ok  hanging up puts everything back")
+
+helper = adb("pgrep -f 'dex[.]DexHelper'")
+said = len(heard())
+subprocess.run(["adb", "install", "-r", APK], check=True, capture_output=True)
+wait("the helper after an update", lambda: any(m["t"] == "dex-state" and m["ready"] for m in heard()[said:]), 90)
+if adb("pgrep -f 'dex[.]DexHelper'") == helper: fail("the helper is still the one from before the update")
+mac = Mac(" wifi")
+wait("DeX after an update", lambda: mac.get("dex"))
+mac.s.close()
+wait("it to end", lambda: not adb("pgrep -f 'dex[.]DexServer'"))
+print("ok  after an update of the app, the helper is there again")
+
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8769/send", data=b'{"t": "dex-quit"}'), timeout=5)
+wait("the helper to go", lambda: ready() is False and not adb("pgrep -f 'dex[.]DexHelper'"))
+print("ok  the Mac can end the helper")

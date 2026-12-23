@@ -3,11 +3,11 @@
 
     dex_test.py <test program> <empty folder>
 """
-import json, os, socket, struct, subprocess, sys, threading, time
+import json, os, re, socket, struct, subprocess, sys, threading, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
-from clip_peer import video
+from clip_peer import Phone, video
 
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
@@ -113,4 +113,68 @@ send(c, {"t": "error", "code": "old-one-ui"})
 wait("the reason", lambda: "One UI 8" in dex())
 tell("dex-close")
 print("ok  says why when it stops or can't start")
+
+
+def expect(w, kind):
+    while True:
+        h, _ = w.recv()
+        if h["t"] == kind: return h
+def state():
+    tell("state"); time.sleep(0.3)
+    return ([l for l in output().splitlines() if l.startswith("STATE")] or [""])[-1]
+def show(s):
+    s.send({"t": "dex", "dex": True, "display": 3, "way": "display"})
+    s.send({"t": "format", "w": 640, "h": 400}, config)
+    for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
+    wait("the picture without a cable", lambda: dex().startswith(f"DEX showing {len(pictures)} 640 display"))
+
+phone = Phone(port=int(wait("the port", lambda: re.search(r"port=([1-9]\d*)", state()))[1]), name="Samsung SM-S721B")
+tell(f"invite {phone.id}"); time.sleep(0.5)
+phone.pair()
+w = phone.connect()
+wait("the phone", lambda: "online=1" in state())
+w.send({"t": "dex-state", "ready": False})
+known = len(services)
+tell("dex Samsung SM-S721B")
+c = wait("DeX over the cable", lambda: next((s for s, a in zip(streams[known:], services[known:]) if "DexServer" in a), None))
+helper = wait("the helper to be started", lambda: next((a for a in services[known:] if "DexHelper" in a), None))
+if not helper.startswith("shell:") or "setsid" not in helper: fail(f"another command: {helper}")
+send(c, {"t": "dex", "dex": True, "display": 2, "way": "display"})
+send(c, {"t": "format", "w": 640, "h": 400}, config)
+for key, p in pictures: send(c, {"t": "frame", "key": key}, p)
+wait("the picture", lambda: dex().startswith("DEX showing"))
+w.send({"t": "dex-state", "ready": True}); time.sleep(0.5)
+print("ok  the cable comes first, and leaves a helper on the phone")
+
+devices = ""
+c.close()  # the cable comes out
+ask = expect(w, "dex-open")
+if not re.fullmatch(r"\d+x\d+/\d+", ask["size"]): fail(f"asked for {ask}")
+s = phone.connect(tunnel=ask["id"])
+show(s)
+if "controls" in dex():
+    tell("dex-event click")
+    if expect(s, "mouse")["b"] != 1: fail("the click didn't arrive")
+expect(s, "here")
+tell("dex-close")
+try:
+    while True: s.recv()
+except (ConnectionError, OSError): pass
+print("ok  goes on without the cable, and hangs up when the window closes")
+
+tell("dex Samsung SM-S721B")
+w.send({"t": "dex-state", "ready": True, "id": expect(w, "dex-open")["id"]})
+wait("the reason", lambda: "couldn't start it" in dex())
+tell("dex-close"); time.sleep(0.5)
+tell("dex Samsung SM-S721B")
+w.send({"t": "dex-state", "ready": False, "id": expect(w, "dex-open")["id"]})
+wait("the steps when the helper is gone", lambda: dex().startswith("DEX plugIn"))
+tell("dex-close")
+w.send({"t": "dex-state", "ready": True}); time.sleep(0.5)
+tell("dex-wireless off")
+expect(w, "dex-quit")
+tell("dex Samsung SM-S721B")
+wait("the steps when it's turned off", lambda: dex().startswith("DEX plugIn"))
+tell("dex-close"); tell("dex-wireless on"); time.sleep(0.5)
+print("ok  says what to do without the helper, and can be turned off")
 mac.stdin.close(); mac.wait(10)

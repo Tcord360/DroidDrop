@@ -234,8 +234,12 @@ private struct DexSettings: View {
                 Text("DeX on this Mac")
                 Text("Samsung DeX with this Mac's screen, trackpad and keyboard. Start it from the menu with the pointer, next to your phone.")
             }
+            Toggle(isOn: $dex.wireless) {
+                Text("DeX without the cable")
+                Text("After you started DeX once with the cable, it also works over Wi-Fi, until the phone restarts.")
+            }
         } footer: {
-            FooterText("It needs a USB cable and USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX. Press ⌃⌥ to get your pointer back.")
+            FooterText("It needs USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX. Press ⌃⌥ to get your pointer back.")
         }
     }
 }

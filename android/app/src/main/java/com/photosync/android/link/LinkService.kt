@@ -35,6 +35,8 @@ import com.photosync.android.control.MacControl
 import com.photosync.android.control.MacScreen
 import com.photosync.android.control.PhoneControlService
 import com.photosync.android.control.PhoneScreen
+import com.photosync.android.control.awakeWifi
+import com.photosync.android.dex.DexLine
 import com.photosync.android.media.MediaLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -146,6 +148,7 @@ class LinkService : Service() {
         awake = PhoneStorage.Awake(this)
         calendars = CalendarLink(this, awake::busy) { header, payload -> post(header) { payload } }
         running = this
+        DexLine.onChange = { sendDex() }
         MacDocuments.rootsChanged(this)
         getSystemService(NotificationManager::class.java).run {
             createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_MIN))
@@ -175,7 +178,7 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         stopped = true
-        if (running === this) running = null
+        if (running === this) { running = null; DexLine.onChange = {} }
         ringer.stop()
         unregisterReceiver(screenOn)
         unregisterReceiver(battery)
@@ -188,7 +191,8 @@ class LinkService : Service() {
         awake.end()
         calendars.close()
         val open = link
-        Thread { open?.close(); closeTunnels() }.start() // closing touches the network
+        val dex = dexTunnel
+        Thread { open?.close(); dex?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
 
@@ -247,6 +251,7 @@ class LinkService : Service() {
                 sendStatus()
                 sendStorage()
                 calendars.tell()
+                sendDex()
                 askAboutMac()
                 MediaLink.connected(this)
                 Alarms.tellAll(this)
@@ -349,6 +354,8 @@ class LinkService : Service() {
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
             "cal-ask", "cal-list", "cal-read", "cal-add", "cal-change", "cal-remove", "cal-new" -> calendars.handle(m.header)
+            "dex-open" -> openDex(m.header.optString("id"), m.header.optString("size"))
+            "dex-quit" -> DexLine.quit()
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
             "control" -> MacControl.heard(m)
@@ -454,6 +461,31 @@ class LinkService : Service() {
     }
 
     private fun closeTunnels() = synchronized(tunnels) { tunnels.toList() }.forEach { it.close() }
+
+    // ---- DeX on the Mac ----
+
+    @Volatile private var dexTunnel: ClipLink? = null
+
+    /** Whether DeX can start without a cable. With [id]: the Mac asked for it just now, but it didn't work. */
+    private fun sendDex(id: String? = null) = post(JSONObject().put("t", "dex-state").put("ready", DexLine.isReady).putOpt("id", id))
+
+    /** DeX gets a connection of its own, like the storage. */
+    private fun openDex(id: String, size: String) {
+        val key = prefs.key ?: return
+        val host = Prefs(this).host ?: return
+        runCatching {
+            tunnelThreads.execute {
+                dexTunnel?.close()
+                val wifi = awakeWifi(this)
+                try {
+                    DexLine.carry(size) { ClipLink.connect(host, prefs.port, prefs.phoneId, prefs.phoneName, key, id).also { dexTunnel = it } }
+                } catch (e: Exception) {
+                    Log.i(TAG, "DeX ended: $e")
+                    if (!stopped) sendDex(id)
+                } finally { wifi?.release() }
+            }
+        }
+    }
 
     // ---- Battery ----
 

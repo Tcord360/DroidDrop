@@ -4,8 +4,9 @@ import Network
 import SwiftUI
 
 /// Samsung DeX in a window, or on the whole screen, with this Mac's trackpad and keyboard. The phone's side is dex/DexServer.kt,
-/// which this starts over adb: only that may make a display DeX starts on. So it needs USB debugging, and isn't part of the
-/// connection the rest uses.
+/// which this starts over adb: only that may make a display DeX starts on. So it needs USB debugging. While the cable is in,
+/// this also starts dex/DexHelper.kt there, which stays until the phone restarts. With that, DeX comes over the connection
+/// the rest uses, so also over Wi-Fi.
 @MainActor
 final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     enum State: Equatable {
@@ -41,6 +42,18 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     @Published var zoom: Zoom {
         didSet { if !isPreview, zoom != oldValue { AppDefaults.store.set(zoom.rawValue, forKey: "dexZoom"); if state == .showing { start() } } }
     }
+    /// Whether DeX may also start without the cable.
+    @Published var wireless: Bool {
+        didSet {
+            guard !isPreview, wireless != oldValue else { return }
+            AppDefaults.store.set(wireless, forKey: "dexWireless")
+            if !wireless { for id in ready { server?.send(["t": "dex-quit"], to: id) } }
+        }
+    }
+    /// Phones where the helper runs.
+    @Published private(set) var ready: Set<String> = []
+    /// Set once there is one; without it DeX only works with the cable.
+    weak var server: LinkServer?
     /// For the tests: how many pictures came in, and what DeX runs on.
     private(set) var pictures = 0
     private(set) var size = CGSize(width: 1920, height: 1200)
@@ -50,7 +63,11 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     private var window: NSWindow?
     private var view: DexView?
     private var feed: PhoneScreen.Feed?
-    private var connection: NWConnection?
+    private var line: Line?
+    /// How the Mac asked for `line`, when it comes over the phone's connection; "" with the cable.
+    private var id = ""
+    private var answered = false
+    private var lastHeard = Date()
     private var search: Task<Void, Never>?
     private var run = UUID()
     private var hands = DexHands()
@@ -63,6 +80,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     init(preview: Bool) {
         isPreview = preview
         zoom = AppDefaults.store.string(forKey: "dexZoom").flatMap { Zoom(rawValue: $0) } ?? .standard
+        wireless = AppDefaults.store.object(forKey: "dexWireless") as? Bool ?? true
     }
 
     // MARK: Start and stop
@@ -88,17 +106,18 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         search = Task { [weak self] in
             var tried = false
             while !Task.isCancelled {
-                guard await Adb.startServer() else {
-                    guard let self, self.run == mine else { return }
-                    return self.state = .noTool
-                }
-                let all = await Adb.devices()
+                let hasTool = await Adb.startServer()
+                let all = hasTool ? await Adb.devices() : []
                 guard let self, self.run == mine, !Task.isCancelled else { return }
-                if let device = Self.pick(phone.name, from: all) {
+                let device = Self.pick(phone.name, from: all)
+                let canCall = self.wireless && self.server != nil && self.ready.contains(phone.id)
+                if let device, device.usb || !canCall {
                     self.state = .starting
-                    await self.connect(device.serial, mine)
+                    await self.connect(device, mine)
                     return
                 }
+                if canCall { return self.call(phone, mine) }
+                guard hasTool else { return self.state = .noTool }
                 let asks = all.contains { $0.usb && $0.state == "unauthorized" }
                 // It takes adb a moment to see what's plugged in.
                 if tried || asks { self.state = asks ? .allow : .plugIn }
@@ -127,25 +146,78 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         return (CGSize(width: step(points.width), height: step(points.height)), Int((160 * scale * zoom).rounded()))
     }
 
-    private func connect(_ serial: String, _ mine: UUID) async {
+    /// Starts the helper on the phone, if it isn't there yet. The phone says so with "dex-state".
+    nonisolated static let helperCommand = "(CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) "
+        + "nohup setsid app_process / com.photosync.android.dex.DexHelper </dev/null >/dev/null 2>&1 &); sleep 1"
+
+    private func shape() -> (CGSize, dpi: Int) {
         let screen = window?.screen ?? NSScreen.main
         var points = screen?.frame.size ?? CGSize(width: 1470, height: 956)
         points.height -= screen?.safeAreaInsets.top ?? 0 // beside the camera nothing shows
-        let (size, dpi) = Self.shape(points: points, pixelsPerPoint: screen?.backingScaleFactor ?? 2, zoom: zoom.factor)
+        return Self.shape(points: points, pixelsPerPoint: screen?.backingScaleFactor ?? 2, zoom: zoom.factor)
+    }
+
+    private func newLine(_ mine: UUID) -> Line {
+        let feed = PhoneScreen.Feed()
+        feed.onFormat = { [weak self] size in MainActor.assumeIsolated { self?.formatChanged(size, mine) } }
+        feed.onPicture = { [weak self] sample in MainActor.assumeIsolated { self?.show(sample, mine) } }
+        let line = Line(feed: feed, heard: { [weak self] m in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.heard(m, mine) } }
+        }, ended: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(mine) } }
+        })
+        self.feed = feed
+        self.line = line
+        answered = false
+        return line
+    }
+
+    /// Over the phone's own connection with this Mac, so without a cable.
+    private func call(_ phone: LinkedPhone, _ mine: UUID) {
+        guard let server else { return }
+        state = .starting
+        let (size, dpi) = shape()
+        id = UUID().uuidString
+        server.expect(newLine(mine), id: id, from: phone.id)
+        server.send(["t": "dex-open", "id": id, "size": "\(Int(size.width))x\(Int(size.height))/\(dpi)"], to: phone.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.run == mine, !self.answered else { return }
+            self.hangUp()
+            self.state = .failed("The phone didn't answer. Try again, or connect it with the cable.")
+        }
+        // Without a cable, nothing tells when the other one is gone. The phone answers this, and also notices when it stops.
+        lastHeard = Date()
+        search = Task { [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, self.run == mine, !Task.isCancelled else { return }
+                if Date().timeIntervalSince(self.lastHeard) > 45 { return self.ended(mine) }
+                self.line?.send(LinkMessage(["t": "here"]))
+            }
+        }
+    }
+
+    /// The phone said whether the helper runs there. With an id: it couldn't do what the Mac asked with that.
+    func phoneSaid(_ m: LinkMessage, from phone: LinkedPhone) {
+        if m.header["ready"] as? Bool == true { ready.insert(phone.id) } else { ready.remove(phone.id) }
+        guard let failed = m.header["id"] as? String, failed == id, !id.isEmpty, !answered else { return }
+        // Without a helper, the window explains what to do.
+        if ready.contains(phone.id) { hangUp(); state = .failed("The phone couldn't start it. Try again, or connect it with the cable.") } else { start() }
+    }
+
+    func onlineChanged(_ ids: Set<String>) { ready.formIntersection(ids) }
+
+    private func connect(_ device: Adb.Device, _ mine: UUID) async {
+        let (size, dpi) = shape()
         do {
-            let c = try await Adb.open(Self.command(size, dpi: dpi), on: serial)
+            let c = try await Adb.open(Self.command(size, dpi: dpi), on: device.serial)
             guard run == mine else { return c.cancel() }
-            connection = c
-            let feed = PhoneScreen.Feed()
-            self.feed = feed
-            feed.onFormat = { [weak self] size in MainActor.assumeIsolated { self?.formatChanged(size, mine) } }
-            feed.onPicture = { [weak self] sample in MainActor.assumeIsolated { self?.show(sample, mine) } }
-            feed.opened(send: { [weak c] m, _ in c.map { Self.send(m, $0) } }, close: { [weak c] in c?.cancel() })
-            Self.receive(c, feed, heard: { [weak self] m in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.heard(m, mine) } }
-            }, ended: { [weak self] in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(mine) } }
-            })
+            let line = newLine(mine)
+            line.opened(send: { [weak c] m, _ in c.map { Self.send(m, $0) } }, close: { c.cancel() })
+            Self.receive(c, line)
+            if device.usb, wireless, let phone, !ready.contains(phone.id) {
+                Task { _ = try? await Adb.shell(Self.helperCommand, on: device.serial) }
+            }
         } catch {
             guard run == mine else { return }
             state = .failed(error.localizedDescription)
@@ -158,8 +230,10 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         search?.cancel()
         search = nil
         feed = nil
-        connection?.cancel()
-        connection = nil
+        if !id.isEmpty { server?.stopAwaiting(id) }
+        id = ""
+        line?.close()
+        line = nil
     }
 
     func stop() {
@@ -183,22 +257,56 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         c.send(content: out + body, completion: .contentProcessed { _ in })
     }
 
-    nonisolated private static func receive(_ c: NWConnection, _ feed: PhoneScreen.Feed, heard: @escaping (LinkMessage) -> Void, ended: @escaping () -> Void) {
+    nonisolated private static func receive(_ c: NWConnection, _ line: Line) {
         c.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, _, _ in
-            guard let data, data.count == 4 else { c.cancel(); return ended() }
+            guard let data, data.count == 4 else { c.cancel(); return line.closed() }
             let n = data.reduce(0) { $0 << 8 | Int($1) }
             // Anything else isn't from us, but words from the phone's shell.
-            guard (4...(32 << 20)).contains(n) else { c.cancel(); return ended() }
+            guard (4...(32 << 20)).contains(n) else { c.cancel(); return line.closed() }
             c.receive(minimumIncompleteLength: n, maximumLength: n) { data, _, _, _ in
-                guard let data, data.count == n, let m = try? LinkMessage(decoding: data) else { c.cancel(); return ended() }
-                if ["format", "frame"].contains(m.type) { feed.received(m) } else { heard(m) }
-                receive(c, feed, heard: heard, ended: ended)
+                guard let data, data.count == n, let m = try? LinkMessage(decoding: data) else { c.cancel(); return line.closed() }
+                line.received(m)
+                receive(c, line)
             }
         }
     }
 
+    /// The connection with DexServer, whichever way it goes.
+    final class Line: LinkStream {
+        private let feed: PhoneScreen.Feed
+        private let heard: (LinkMessage) -> Void
+        private let ended: () -> Void
+        private let lock = NSLock()
+        private var way: ((LinkMessage, (() -> Void)?) -> Void)?
+
+        init(feed: PhoneScreen.Feed, heard: @escaping (LinkMessage) -> Void, ended: @escaping () -> Void) {
+            self.feed = feed
+            self.heard = heard
+            self.ended = ended
+        }
+
+        func opened(send: @escaping (LinkMessage, (() -> Void)?) -> Void, close: @escaping () -> Void) {
+            lock.lock()
+            way = send
+            lock.unlock()
+            feed.opened(send: send, close: close)
+        }
+        func received(_ m: LinkMessage) { if ["format", "frame"].contains(m.type) { feed.received(m) } else { heard(m) } }
+        func closed() { ended() }
+
+        func send(_ m: LinkMessage) {
+            lock.lock()
+            let way = self.way
+            lock.unlock()
+            way?(m, nil)
+        }
+        func close() { feed.close() }
+    }
+
     private func heard(_ m: LinkMessage, _ which: UUID) {
         guard which == run else { return }
+        answered = true
+        lastHeard = Date()
         switch m.type {
         case "dex": way = m.header["way"] as? String ?? ""
         case "locked": isLocked = m.header["on"] as? Bool ?? false
@@ -216,8 +324,11 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     private func ended(_ which: UUID) {
         guard which == run else { return }
         let started = state == .showing
+        let hadCable = id.isEmpty
         hangUp()
         view?.clear()
+        // The cable came out, but the phone is still there.
+        if started, hadCable, wireless, server != nil, let phone, ready.contains(phone.id) { return start() }
         state = started ? .ended : .failed("Make sure DroidDrop on the phone is up to date, then try again.")
     }
 
@@ -237,8 +348,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func tell(_ all: [[String: Any]]) {
-        guard let connection else { return }
-        for m in all { Self.send(LinkMessage(m), connection) }
+        for m in all { line?.send(LinkMessage(m)) }
     }
 
     // MARK: The pointer
@@ -487,8 +597,8 @@ struct DexNote: View {
         switch dex.state {
         case .noTool: return "It's called adb, and it lets this Mac start DeX on the phone. By getting it you agree to Google's terms for the Android SDK Platform Tools."
         case .allow: return "Unlock it and allow USB debugging for this Mac. Choose “Always allow” to be asked only once."
-        case .plugIn: return "This goes on by itself."
-        case .ended: return "That happens when the cable comes out."
+        case .plugIn: return dex.wireless ? "This goes on by itself. Afterwards DeX also works without the cable, until the phone restarts." : "This goes on by itself."
+        case .ended: return "The connection with your phone was lost."
         case .failed(let why): return why
         default: return ""
         }

@@ -30,6 +30,9 @@ import kotlin.system.exitProcess
  *
  *     CLASSPATH=<this app's apk> app_process / com.photosync.android.dex.DexServer 1920x1200/160
  *
+ * After that come, if given, the way to make the display ("auto", "display" or "overlay") and how many megabits a second the
+ * picture may take. Without a cable [DexHelper] starts this instead.
+ *
  * Messages go over standard input and output, framed like the ones between phone and Mac (README.md). When the Mac hangs up
  * or the cable comes out, Android often kills this at once, so a second process puts everything back ([afterwards]).
  *
@@ -74,7 +77,7 @@ object DexServer {
             refusal()?.let { why -> return end(JSONObject().put("t", "error").put("code", why)) }
             ProcessBuilder("app_process", "/", DexServer::class.java.name, "afterwards", Hands.PORT)
                 .redirectOutput(File("/dev/null")).redirectError(File("/dev/null")).start().also { helper = it }
-            Thread({ run(size, dpi, args.getOrNull(1) ?: "auto") }, "dex").start()
+            Thread({ run(size, dpi, args.getOrNull(1) ?: "auto", args.getOrNull(2)?.toIntOrNull()?.coerceIn(2, 60) ?: 24) }, "dex").start()
             Looper.loop()
         } catch (e: Throwable) { failed(e) }
     }
@@ -107,11 +110,11 @@ object DexServer {
         else -> null
     }
 
-    private fun run(size: VideoSize, dpi: Int, way: String) {
+    private fun run(size: VideoSize, dpi: Int, way: String, megabits: Int) {
         try {
             shell.wake()
             val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec.configure(format(size), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.configure(format(size, megabits), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = codec.createInputSurface()
             codec.start()
 
@@ -220,10 +223,10 @@ object DexServer {
 
     // ---- The picture ----
 
-    private fun format(size: VideoSize) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
+    private fun format(size: VideoSize, megabits: Int) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         // Small text on a big screen, and usually a cable to carry it.
-        setInteger(MediaFormat.KEY_BIT_RATE, 24_000_000)
+        setInteger(MediaFormat.KEY_BIT_RATE, megabits * 1_000_000)
         setInteger(MediaFormat.KEY_FRAME_RATE, 60)
         setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 60f)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)

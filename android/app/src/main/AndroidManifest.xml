@@ -298,6 +298,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- DeX on the Mac without a cable: where DexHelper, which runs as "shell", reports. It refuses every app. -->
+        <provider
+            android:name=".dex.DexDoor"
+            android:authorities="${applicationId}.dex"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

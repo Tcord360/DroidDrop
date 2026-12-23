@@ -2,7 +2,7 @@ name: Test DeX on the Mac
 
 on:
   push:
-    paths: ["mac/Sources/DroidDropMac/Dex*.swift", "mac/Sources/DroidDropMac/Adb.swift", "mac/Tests/link/dex_test.py", "mac/Tests/DroidDropMacTests/DexTests.swift"]
+    paths: ["mac/Sources/DroidDropMac/Dex*.swift", "mac/Sources/DroidDropMac/Adb.swift", "mac/Tests/link/dex_test.py", "mac/Tests/link/main.swift", "mac/Tests/DroidDropMacTests/DexTests.swift"]
   workflow_dispatch:
 
 permissions:

@@ -4,7 +4,7 @@
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-bar on|off",
 // "alarms on|off", "snooze-for <minutes>", "alarm dismiss|snooze" (the first that rings), "alarms-state",
-// "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close",
+// "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
 // It accepts every pairing request.
@@ -161,7 +161,8 @@ MainActor.assumeIsolated {
         case "screen-close": link.phoneScreen.stop()
         case "dex":
             AppDefaults.store.set(false, forKey: "dexFullScreen")
-            link.dexScreen.start(LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
+            link.dexScreen.start(link.phones.first { $0.name == parts[1] } ?? LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
+        case "dex-wireless": link.dexScreen.wireless = parts[1] == "on"
         case "dex-state": print("DEX", link.dexScreen.state, link.dexScreen.pictures, Int(link.dexScreen.size.width), link.dexScreen.way,
                                 link.dexScreen.isLocked ? "locked" : "open", link.dexScreen.isControlling ? "controls" : "free")
         case "dex-close": link.dexScreen.stop()
