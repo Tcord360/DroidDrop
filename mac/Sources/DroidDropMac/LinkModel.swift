@@ -261,6 +261,7 @@ final class LinkModel: ObservableObject {
             battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
             cable.phoneCharges()
         case "dex-state": dexScreen.phoneSaid(m, from: phone)
+        case "dex-start": if mayHaveDex(phone) { dexScreen.start(phone) }
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":

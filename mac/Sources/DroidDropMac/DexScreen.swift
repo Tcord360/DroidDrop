@@ -78,6 +78,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
     private var run = UUID()
     private var hands = DexHands()
     private var monitor: Any?
+    private var keyWatch: Timer?
     private var fullScreen: Bool {
         get { AppDefaults.store.object(forKey: "dexFullScreen") as? Bool ?? true }
         set { AppDefaults.store.set(newValue, forKey: "dexFullScreen") }
@@ -384,6 +385,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         ]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
         }
+        keyWatch = PointerKeys.watch { [weak self] in self?.letGo() }
     }
 
     /// Gives the pointer back to the Mac. DeX keeps showing.
@@ -392,6 +394,8 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         isControlling = false
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        keyWatch?.invalidate()
+        keyWatch = nil
         CGAssociateMouseAndMouseCursorPosition(1)
         NSCursor.unhide()
         tell(hands.letGo())
@@ -555,7 +559,7 @@ struct DexNote: View {
             if dex.state == .showing {
                 if dex.isLocked { bubble("Unlock your phone to use DeX.") }
                 else if !dex.isControlling { bubble("Click to use your trackpad and keyboard in DeX.") }
-                else if showsHint { bubble("Press \(PointerKeys.current.label) to get your pointer back.") }
+                else if showsHint { bubble("Press \(PointerKeys.current.label), or ⌃ and ⌘ together, to get your pointer back.") }
             } else {
                 VStack(spacing: 12) {
                     Text(title).font(.title3.weight(.semibold))
@@ -587,7 +591,7 @@ struct DexNote: View {
         .environment(\.colorScheme, .dark)
         .onChange(of: dex.isControlling) { on in
             showsHint = on
-            if on { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { showsHint = false } }
+            if on { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { showsHint = false } }
         }
     }
 

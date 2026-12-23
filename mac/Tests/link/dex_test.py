@@ -100,7 +100,11 @@ else:
     if [m for m in got if m["t"] == "keys" or m["x"] == m["y"] == 0] != want: fail(f"the keys and clicks were {got}")
     tell("dex-event release")
     wait("the pointer to be the Mac's again", lambda: "free" in dex())
-    print("ok  command-C and a click arrive, and command-escape gives the pointer back")
+    tell("dex-event click")
+    wait("DeX to have the pointer again", lambda: "controls" in dex())
+    tell("dex-event release-both")
+    wait("control and command to give it back", lambda: "free" in dex())
+    print("ok  command-C and a click arrive, and command-escape or control-command gives the pointer back")
 
 c.close()
 wait("the end", lambda: dex().startswith("DEX ended"))
@@ -166,7 +170,7 @@ try:
 except (ConnectionError, OSError): pass
 print("ok  goes on without the cable, and hangs up when the window closes")
 
-tell("dex Samsung SM-S721B")
+w.send({"t": "dex-start"})  # Start DeX on the phone
 w.send({"t": "dex-state", "ready": True, "id": expect(w, "dex-open")["id"]})
 wait("the reason", lambda: "start it. Try again" in dex())
 tell("dex-close"); time.sleep(0.5)

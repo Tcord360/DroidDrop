@@ -14,13 +14,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.photosync.android.R
+import com.photosync.android.link.LinkService
 import com.photosync.android.ui.*
 
-/** The Mac tab's part about controlling one with the other. */
+/** The Mac tab's part about controlling one with the other. [dex]: the Mac's DroidDrop can start DeX when this phone asks. */
 @Composable
-fun ControlCard(connected: Boolean) {
+fun ControlCard(connected: Boolean, dex: Boolean) {
     val context = LocalContext.current
     val allowed = PhoneControlService.isOn(context)
+    var dexAsked by remember { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
 
     Group("Remote control") {
@@ -33,6 +35,12 @@ fun ControlCard(connected: Boolean) {
         Item(R.drawable.sym_add_to_queue, "Second display for your Mac",
             if (connected) "Put this phone next to your Mac and drag windows onto it" else "Works once your Mac is connected",
             onClick = if (connected) ({ context.startActivity(Intent(context, MacScreenActivity::class.java).putExtra(MacScreenActivity.EXTRA_DISPLAY, true)) }) else null)
+        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) Item(R.drawable.sym_open_in_new, "Start DeX on your Mac", when {
+            !connected -> "Works once your Mac is connected"
+            !dex -> "Update DroidDrop on your Mac first"
+            dexAsked -> "Look at your Mac. If something's missing, it shows what to do."
+            else -> "Fills your Mac's screen, with its trackpad and keyboard"
+        }, onClick = if (connected && dex) ({ LinkService.startDex(); dexAsked = true }) else null)
         SwitchItem(R.drawable.sym_touch_app, "Control this phone from your Mac",
             if (allowed) "Choose Control Phone or Show Phone Screen in DroidDrop on your Mac" else "Use your Mac's trackpad and keyboard here",
             allowed) { if (it) explain = true else openAccessibility(context) }

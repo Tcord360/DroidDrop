@@ -108,6 +108,9 @@ class LinkService : Service() {
         /** Asks the Mac about itself; how much storage is free changes. Older Macs don't answer. */
         fun askAboutMac() = send(JSONObject().put("t", "mac-ask"))
 
+        /** Opens DeX on the Mac, which shows there what it still needs. */
+        fun startDex() = send(JSONObject().put("t", "dex-start"))
+
         /** The person wants to see the Mac's files, but nobody at the Mac allowed it yet. */
         fun askForFiles() = send(JSONObject().put("t", "files-ask"))
 
