@@ -17,7 +17,9 @@ android {
         versionCode = build
         versionName = "1.0.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "UPDATE_BASE", "\"https://github.com/Tcord360/DroidDrop/releases/download/latest\"")
+        // The update test points this at a stand-in for GitHub.
+        val updates = System.getenv("UPDATE_BASE") ?: "https://github.com/Tcord360/DroidDrop/releases/download/latest"
+        buildConfigField("String", "UPDATE_BASE", "\"$updates\"")
     }
 
     signingConfigs {

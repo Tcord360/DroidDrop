@@ -30,16 +30,18 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    /// The same for every tab, so the window never changes size; longer tabs scroll. MacMod's puts an icon bar above it.
+    static let height = max(400, min(620, (NSScreen.screens.map(\.visibleFrame.height).min() ?? 900) - 110))
 
     var body: some View {
         TabView(selection: $model.settingsTab) {
             ForEach(SettingsTab.allCases.filter { !(AppDefaults.embedded && $0 == .updates) }) { t in
-                SettingsPage(tab: t)
+                SettingsPage(tab: t, scrolls: true)
                     .tabItem { Label(t.title, systemImage: t.symbol) }
                     .tag(t)
             }
         }
-        .frame(width: 500)
+        .frame(width: 500, height: Self.height)
     }
 }
 
@@ -47,6 +49,8 @@ struct SettingsView: View {
 struct SettingsPage: View {
     @EnvironmentObject var model: AppModel
     let tab: SettingsTab
+    /// Otherwise it's as tall as everything on it.
+    var scrolls = false
 
     var body: some View {
         Form {
@@ -61,8 +65,8 @@ struct SettingsPage: View {
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
-        .fixedSize(horizontal: false, vertical: true)
+        .scrollDisabled(!scrolls)
+        .fixedSize(horizontal: false, vertical: !scrolls)
     }
 
     // MARK: General
