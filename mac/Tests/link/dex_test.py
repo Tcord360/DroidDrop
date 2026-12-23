@@ -12,7 +12,7 @@ from clip_peer import Phone, video
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
 devices = ""
-services, streams = [], []
+services, streams, helpers = [], [], []
 
 
 def exactly(c, n):
@@ -33,6 +33,9 @@ def serve(c):
             if ask.startswith("host:"):
                 text = {"host:version": "0029", "host:devices-l": devices}[ask]
                 c.sendall(b"%04x" % len(text) + text.encode())
+                return c.close()
+            if "DexHelper" in ask:
+                helpers.append(ask)
                 return c.close()
             services.append(ask)
             return streams.append(c)
@@ -134,10 +137,11 @@ phone.pair()
 w = phone.connect()
 wait("the phone", lambda: "online=1" in state())
 w.send({"t": "dex-state", "ready": False})
-known = len(services)
+known = len(streams)
+helpers.clear()
 tell("dex Samsung SM-S721B")
-c = wait("DeX over the cable", lambda: next((s for s, a in zip(streams[known:], services[known:]) if "DexServer" in a), None))
-helper = wait("the helper to be started", lambda: next((a for a in services[known:] if "DexHelper" in a), None))
+c = wait("DeX over the cable", lambda: len(streams) > known and streams[-1])
+helper = wait("the helper to be started", lambda: helpers and helpers[-1])
 if not helper.startswith("shell:") or "setsid" not in helper: fail(f"another command: {helper}")
 send(c, {"t": "dex", "dex": True, "display": 2, "way": "display"})
 send(c, {"t": "format", "w": 640, "h": 400}, config)
