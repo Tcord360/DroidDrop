@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSLog
 import Security
 
 /// Finds an email in someone's own Gmail, to open that email instead of a search. Only for people who connected
@@ -7,12 +8,29 @@ import Security
 enum GmailLookup {
     enum Problem: Error, Equatable { case signIn, refused(String), unreachable }
 
+    /// Why a click opened a search instead of the email.
+    enum Trouble: String {
+        case signIn, keychain, unreachable, notFound
+
+        var explanation: String {
+            switch self {
+            case .signIn: return "Gmail doesn't accept the app password anymore. Connect it again."
+            case .keychain: return "The app password couldn't be read from your keychain. Connect it again."
+            case .unreachable: return "Connected, but Gmail didn't answer in time at the last click."
+            case .notFound: return "Connected, but the last email you clicked wasn't found."
+            }
+        }
+    }
+
+    /// What happens at a click, without addresses or anything from an email.
+    static let log = Logger(subsystem: "com.photosync.mac", category: "gmail")
+
     /// Where Gmail is; the tests put a stand-in here.
     nonisolated(unsafe) static var server: (host: String, port: UInt16, encrypted: Bool) = ("imap.gmail.com", 993, true)
 
     /// Whether Gmail accepts the password.
     static func check(_ email: String, _ password: String) async throws {
-        let c = try await Talk.open()
+        let c = try await Talk.open(seconds: 20)
         defer { c.close() }
         try await c.signIn(email, password)
     }
@@ -20,7 +38,8 @@ enum GmailLookup {
     /// Gmail's number for the conversation, as in the address of an open email. It takes the first search that
     /// finds something. Nil when none does.
     static func conversation(_ email: String, _ password: String, searches: [String], around time: Date) async throws -> String? {
-        let c = try await Talk.open()
+        // Nobody waits longer than this after a click. Gmail itself can take more than 6 seconds.
+        let c = try await Talk.open(seconds: 12)
         defer { c.close() }
         try await c.signIn(email, password)
         // "All Mail" has another name in every language, but always this mark.
@@ -63,12 +82,11 @@ enum GmailLookup {
 
         private init(_ c: NWConnection) { self.c = c }
 
-        static func open() async throws -> Talk {
+        static func open(seconds: Double) async throws -> Talk {
             let s = GmailLookup.server
             let c = NWConnection(host: .init(s.host), port: .init(rawValue: s.port)!, using: s.encrypted ? .tls : .tcp)
             let t = Talk(c)
-            // Nobody waits longer than this after a click.
-            DispatchQueue.global().asyncAfter(deadline: .now() + 6) { c.cancel() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { c.cancel() }
             c.start(queue: .global(qos: .userInitiated))
             guard try await t.line().hasPrefix("* OK") else { throw Problem.unreachable }
             return t

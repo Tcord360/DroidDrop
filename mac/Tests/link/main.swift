@@ -114,6 +114,7 @@ MainActor.assumeIsolated {
         case "gmail-connect":
             let p = parts[1].split(separator: " ", maxSplits: 1).map(String.init)
             Task { print("GMAIL", await link.connectGmail(p[0], password: p[1]) ?? "connected") }
+        case "gmail-state": print("GMAIL-STATE", link.gmailTrouble.map { "\($0.key)=\($0.value.rawValue)" }.sorted().joined(separator: ","), "others", link.otherGmail.joined(separator: ","))
         case "gmail-disconnect": link.disconnectGmail(parts[1])
         case "icons": link.ownIcons = parts[1] == "on"
         case "opens": link.noteOpening = NoteOpening(rawValue: parts[1])!

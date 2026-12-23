@@ -22,6 +22,13 @@ final class NoteLinkTests: XCTestCase {
         XCTAssertEqual(url("com.google.android.gm") { $0.account = "Work label" }, "https://mail.google.com/mail/#inbox")
     }
 
+    func testSameMailbox() {
+        XCTAssertTrue(NoteLink.isSameMailbox("Anna.de.Vries@gmail.com", "annadevries@googlemail.com"))
+        XCTAssertTrue(NoteLink.isSameMailbox("anna+shop@gmail.com", "anna@gmail.com"))
+        XCTAssertFalse(NoteLink.isSameMailbox("anna@gmail.com", "ann@gmail.com"))
+        XCTAssertFalse(NoteLink.isSameMailbox("anna.b@work.com", "annab@work.com"))
+    }
+
     func testGmailFindsShortenedSubjects() {
         func search(_ subject: String, from: String = "YBT") -> String? {
             url("com.google.android.gm") { $0.title = from; $0.text = subject }?.removingPercentEncoding?

@@ -74,6 +74,16 @@ struct NoteLink: Codable, Equatable {
     /// The address the mail came in on, when Gmail says it.
     var mailbox: String? { account.flatMap { $0.contains("@") && !$0.contains(" ") ? $0 : nil } }
 
+    /// Gmail takes an address with or without dots, and googlemail.com for gmail.com. The phone can have it written differently.
+    static func isSameMailbox(_ a: String, _ b: String) -> Bool {
+        func plain(_ address: String) -> String {
+            let parts = address.lowercased().split(separator: "@", maxSplits: 1)
+            guard parts.count == 2, ["gmail.com", "googlemail.com"].contains(parts[1]) else { return address.lowercased() }
+            return parts[0].prefix { $0 != "+" }.filter { $0 != "." } + "@gmail.com"
+        }
+        return plain(a) == plain(b)
+    }
+
     private static func gmailPage(_ mailbox: String?) -> String {
         "https://mail.google.com/mail/" + (mailbox.map { "?authuser=\(escape($0))" } ?? "")
     }

@@ -139,7 +139,7 @@ struct LinkSettings: View {
     @ObservedObject var link: LinkModel
     @ObservedObject var storage: PhoneStorage
     @State private var choosing: LinkedPhone?
-    @State private var connectingGmail = false
+    @State private var connectingGmail: GmailToConnect?
     @State private var allowingScreen: LinkedPhone?
 
     var body: some View {
@@ -163,19 +163,27 @@ struct LinkSettings: View {
                 ForEach(GmailOpening.allCases) { Text($0.label).tag($0) }
             }
             .disabled(!link.showNotifications || link.noteOpening == .phone)
-            .onChange(of: link.gmailOpening) { if $0 == .mail && link.gmailAccounts.isEmpty { connectingGmail = true } }
-            .sheet(isPresented: $connectingGmail) { ConnectGmailView(link: link) }
+            .onChange(of: link.gmailOpening) { if $0 == .mail && link.gmailAccounts.isEmpty { connectingGmail = GmailToConnect() } }
+            .sheet(item: $connectingGmail) { ConnectGmailView(link: link, email: $0.email) }
             if link.gmailOpening == .mail && link.noteOpening != .phone {
                 ForEach(link.gmailAccounts, id: \.self) { email in
                     LabeledContent {
                         Button("Disconnect") { link.disconnectGmail(email) }
                     } label: {
                         Text(email)
-                        Text(link.refusedGmail.contains(email) ? "Gmail doesn't accept the app password anymore. Connect it again." : "Connected")
+                        Text(link.gmailTrouble[email]?.explanation ?? "Connected")
+                    }
+                }
+                ForEach(link.otherGmail, id: \.self) { email in
+                    LabeledContent {
+                        Button("Connect…") { connectingGmail = GmailToConnect(email: email) }
+                    } label: {
+                        Text(email)
+                        Text("Not connected. Your phone also shows emails from this address, and a click on those searches.")
                     }
                 }
                 LabeledContent(link.gmailAccounts.isEmpty ? "Until you connect Gmail, a click searches" : "Another address, or a new password") {
-                    Button("Connect Gmail…") { connectingGmail = true }
+                    Button("Connect Gmail…") { connectingGmail = GmailToConnect() }
                 }
             }
             Toggle(isOn: $link.ownIcons) {
@@ -259,11 +267,17 @@ struct LinkSettings: View {
     }
 }
 
+/// Which address to connect. Empty when someone types it.
+struct GmailToConnect: Identifiable {
+    var email = ""
+    var id: String { email }
+}
+
 /// Asks for an app password, so that a click can open the email itself.
 struct ConnectGmailView: View {
     @ObservedObject var link: LinkModel
     @Environment(\.dismiss) private var dismiss
-    @State private var email = ""
+    @State var email = ""
     @State private var password = ""
     @State private var problem: String?
     @State private var checking = false
