@@ -114,7 +114,8 @@ try:
     if expect(w, "icon-ask")[0]["pkg"] != PKG: fail("asked for another icon")
     w.send({"t": "app-icon", "pkg": PKG}, icon())
     wait("its own app", lambda: os.path.isdir(os.path.join(home, "Test Mail.app")))
-    subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")], check=True)
+    # It's in its place a moment before it's signed.
+    wait("its signature", lambda: subprocess.run(["codesign", "--verify", "--strict", os.path.join(home, "Test Mail.app")]).returncode == 0)
     time.sleep(35); shot("1-allow")  # the question has to stay until someone answers it
     mouse(*MIDDLE, click=False); time.sleep(1); shot("1-hover")
     mouse(*OPTIONS); time.sleep(1); shot("1-options")
