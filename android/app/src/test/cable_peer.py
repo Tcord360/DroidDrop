@@ -86,9 +86,11 @@ class Cable:
                 with self.changed: s["credit"] += struct.unpack(">I", payload)[0]; self.changed.notify_all()
             elif kind == RESET: self._drop(sid, tell=False)
 
-    def _begin(self, sid, sock):
+    def _begin(self, sid, sock, name=None):
         s = {"sock": sock, "in": [], "ready": threading.Semaphore(0), "credit": WINDOW, "ends": 0}
         self.streams[sid] = s
+        # Only now: a refusal can be back before the next line.
+        if name is not None: self.say(OPEN, sid, name.encode())
         threading.Thread(target=self._out, args=(sid, s), daemon=True).start()
         threading.Thread(target=self._in, args=(sid, s), daemon=True).start()
 
@@ -97,7 +99,7 @@ class Cable:
         assert self.up.wait(10), "the Mac didn't answer"
         mine, theirs = socket.socketpair()
         sid, self.next = self.next, self.next + 1
-        self.say(OPEN, sid, name.encode()); self._begin(sid, theirs)
+        self._begin(sid, theirs, name)
         return mine
 
     def forward(self, name):
@@ -107,7 +109,7 @@ class Cable:
             while True:
                 visitor, _ = srv.accept()
                 sid, self.next = self.next, self.next + 1
-                self.say(OPEN, sid, name.encode()); self._begin(sid, visitor)
+                self._begin(sid, visitor, name)
         threading.Thread(target=serve, daemon=True).start()
         return srv.getsockname()[1]
 
