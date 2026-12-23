@@ -178,7 +178,8 @@ struct AlarmCard: View {
                 .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(alarm.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    Text(alarm.text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(alarm.text).font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.8)) // .secondary is hard to read on some wallpapers
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
