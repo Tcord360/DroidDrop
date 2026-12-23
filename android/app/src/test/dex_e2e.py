@@ -183,6 +183,7 @@ def go_wireless():
     wait("the helper", ready)
     subprocess.run(["adb", "kill-server"], check=True)
     time.sleep(5)
+    subprocess.run(["adb", "wait-for-device"], check=True)  # it takes a moment to find the emulator again
     if not ready(): fail("the helper ended with adb's connection")
     print("ok  the helper stays without adb's connection")
 
