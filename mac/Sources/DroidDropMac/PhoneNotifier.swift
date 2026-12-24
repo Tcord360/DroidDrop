@@ -74,8 +74,6 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// MacMod's that it was a notification. It listens for the same name.
     nonisolated static let clicked = Notification.Name("MacModNotificationClicked")
     private var ready = false
-    /// The kinds of notifications that macOS knows about, one per phone app: see `kind`.
-    private var kinds: Set<String> = []
 
     init(folder: URL) {
         apps = NoteAppMaker(folder: folder)
@@ -96,51 +94,18 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func prepare(_ center: UNUserNotificationCenter) {
         if let current = center.delegate, current !== self { other = current }
         center.delegate = self
-        let show = UNNotificationAction(identifier: "show", title: "Show in Finder", options: [.foreground])
-        let mine: Set<UNNotificationCategory> = [
-            Self.kind(Self.note, canReply: false, hidden: nil),
-            Self.kind(Self.replyNote, canReply: true, hidden: nil),
-            UNNotificationCategory(identifier: Self.file, actions: [show], intentIdentifiers: []),
-        ]
-        center.getNotificationCategories { existing in
-            center.setNotificationCategories(Self.adding(mine, to: existing))
-        }
-    }
-
-    private nonisolated static func adding(_ new: Set<UNNotificationCategory>, to old: Set<UNNotificationCategory>) -> Set<UNNotificationCategory> {
-        let ids = Set(new.map(\.identifier))
-        return old.filter { !ids.contains($0.identifier) }.union(new)
-    }
-
-    private nonisolated static func kind(_ id: String, canReply: Bool, hidden: String?) -> UNNotificationCategory {
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
         let mute = UNNotificationAction(identifier: "mute", title: "Mute This App", options: [])
-        // customDismissAction: closing it here also clears it on the phone.
-        return UNNotificationCategory(identifier: id, actions: canReply ? [reply, mute] : [mute], intentIdentifiers: [],
-                                      hiddenPreviewsBodyPlaceholder: hidden, options: [.customDismissAction])
-    }
-
-    /// What macOS says instead of the message where it hides previews, as on the lock screen.
-    nonisolated static func hiddenText(_ app: String) -> String {
-        "\(app) notification".replacingOccurrences(of: "%", with: "%%") // macOS fills in %u
-    }
-
-    /// Shows it as a kind of its own for the phone's app, because the text for hidden previews belongs to the kind.
-    private func add(_ content: UNMutableNotificationContent, _ id: String, app: String) {
-        guard let center else { return }
-        let canReply = content.categoryIdentifier == Self.replyNote
-        guard canReply || content.categoryIdentifier == Self.note else {
-            return center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
-        }
-        let kind = "\(content.categoryIdentifier).\(app)"
-        content.categoryIdentifier = kind
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        if kinds.contains(kind) { return center.add(request) }
-        center.getNotificationCategories { [weak self] existing in
-            center.setNotificationCategories(Self.adding([Self.kind(kind, canReply: canReply, hidden: Self.hiddenText(app))], to: existing))
-            center.add(request)
-            Task { @MainActor in _ = self?.kinds.insert(kind) }
+        let show = UNNotificationAction(identifier: "show", title: "Show in Finder", options: [.foreground])
+        let mine: Set<UNNotificationCategory> = [
+            // customDismissAction: closing it here also clears it on the phone.
+            UNNotificationCategory(identifier: Self.note, actions: [mute], intentIdentifiers: [], options: [.customDismissAction]),
+            UNNotificationCategory(identifier: Self.replyNote, actions: [reply, mute], intentIdentifiers: [], options: [.customDismissAction]),
+            UNNotificationCategory(identifier: Self.file, actions: [show], intentIdentifiers: []),
+        ]
+        center.getNotificationCategories { existing in
+            center.setNotificationCategories(existing.filter { !$0.identifier.hasPrefix(Self.prefix) }.union(mine))
         }
     }
 
@@ -176,7 +141,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         if ownIcons, note.package != "droiddrop.clock", apps.show(content, identifier(note.key, phone.id), note, from: phone.id) { return }
         if let icon = attachment(note.icon) { content.attachments = [icon] }
         // The same identifier replaces the earlier version, as on the phone.
-        add(content, identifier(note.key, phone.id), app: note.app)
+        center?.add(UNNotificationRequest(identifier: identifier(note.key, phone.id), content: content, trigger: nil))
     }
 
     func remove(key: String, phoneID: String) {
