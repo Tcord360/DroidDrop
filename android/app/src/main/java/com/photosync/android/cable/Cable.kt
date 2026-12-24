@@ -86,7 +86,8 @@ object Cable {
 
     private fun steady(app: Context) = Steady(
         routes = {
-            val wifi = LinkPrefs(app).run { (listOfNotNull(Prefs(app).host?.takeIf { it != HOST }) + macHosts).distinct().map { it to port } }
+            val wifi = LinkPrefs(app).run { (listOfNotNull(Prefs(app).host?.takeIf { it != HOST }) + macHosts).distinct()
+                .filterNot { com.photosync.android.LocalScan.isElsewhere(app, it) }.map { it to port } }
             listOfNotNull(if (isUp) Steady.Route(true) { Socket("127.0.0.1", doors.port("link")) } else null) + wifi.map { (host, port) ->
                 Steady.Route(false) { Socket().apply { try { connect(InetSocketAddress(host, port), 2_500) } catch (e: Exception) { close(); throw e } } }
             }

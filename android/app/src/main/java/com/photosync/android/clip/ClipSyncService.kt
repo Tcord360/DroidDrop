@@ -109,6 +109,7 @@ class ClipSyncService : Service() {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Clipboard sync", NotificationManager.IMPORTANCE_MIN))
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, screenOn, LocalScan.hotspotChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         timer.scheduleWithFixedDelay({ ping() }, 25, 25, TimeUnit.SECONDS)
     }
@@ -194,7 +195,8 @@ class ClipSyncService : Service() {
             }
             if (stopped) break
             try {
-                if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)], TimeUnit.SECONDS) != null) attempt = 0 else attempt++
+                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else 180L // as in LinkService
+                if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)].coerceAtMost(most), TimeUnit.SECONDS) != null) attempt = 0 else attempt++
             } catch (_: InterruptedException) { break }
         }
     }
@@ -212,7 +214,7 @@ class ClipSyncService : Service() {
         wired = false
         if (Cable.isUp) runCatching { ClipLink.connect(Cable.CLIP, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
         val known = prefs.host to prefs.port
-        known.first?.let { host -> attempt(host, known.second)?.let { return it } }
+        known.first?.takeIf { !LocalScan.isElsewhere(this, it) }?.let { host -> attempt(host, known.second)?.let { return it } }
         val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()
         if (search && canReach && !stopped) {
             val macs = runCatching { runBlocking { findMacs(this@ClipSyncService) } }.getOrDefault(emptyList())

@@ -171,6 +171,7 @@ class LinkService : Service() {
                 .apply { setSound(null, null) })
         }
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, screenOn, LocalScan.hotspotChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         timer.scheduleWithFixedDelay({ ping() }, 25, 25, TimeUnit.SECONDS)
@@ -313,7 +314,9 @@ class LinkService : Service() {
             }
             if (stopped) break
             try {
-                if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)], TimeUnit.SECONDS) != null) attempt = 0 else attempt++
+                // The Mac joins this phone's hotspot some time after it starts, and nothing says when.
+                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else 180L
+                if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)].coerceAtMost(most), TimeUnit.SECONDS) != null) attempt = 0 else attempt++
             } catch (_: InterruptedException) { break }
         }
     }
@@ -344,16 +347,16 @@ class LinkService : Service() {
         attempt(Cable.STEADY, 0)?.let { return it }
         steady = false
         if (Cable.isUp) runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
-        val host = photos.host?.takeIf { it != Cable.HOST }
+        val host = photos.host?.takeIf { it != Cable.HOST && !LocalScan.isElsewhere(this, it) }
         if (host != null) {
             attempt(host, prefs.port)?.let { return it }
             val port = linkPort(host, photos.port)
             if (port != null && port != prefs.port) attempt(host, port)?.let { prefs.savePort(port); return it }
         }
         val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()
+        Log.i(TAG, "Not at the last address. Looking around: ${search && canReach}, hotspot: ${LocalScan.hotspotPrefixes(this)}")
         if (search && canReach && !stopped && !refused) {
             val macs = runCatching { runBlocking { Discovery(this@LinkService).discover() } }.getOrDefault(emptyList())
-                .filter { it.host != host || it.port != photos.port }
                 .sortedByDescending { it.serviceName == photos.serviceName }
             for (mac in macs) {
                 val port = linkPort(mac.host, mac.port) ?: continue
