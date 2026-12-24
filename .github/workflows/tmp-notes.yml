@@ -3,21 +3,29 @@ on:
   push:
     branches: [claude/project-thread-ca2d8l]
 jobs:
-  t:
+  hidden:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26, xcode-27] } }
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26] } }
     steps:
       - uses: actions/checkout@v4
       - run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
-          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography pyobjc-framework-Quartz pyobjc-framework-Vision
-          mac/Tests/link/build.sh 2>&1 | grep -E "error:" || true
-          "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/link_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/link" > link.log 2>&1 || true
-          grep -E "^ok|FAILED|Error" link.log | head -40
-          (cd mac && swift test > t.log 2>&1; grep -E "error:|Executed|failed" t.log | grep -v "Swift 6" | head -30)
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install pyobjc-framework-Quartz pyobjc-framework-Vision
+          A="$HOME/Applications/Hid.app"; mkdir -p "$A/Contents/MacOS"
+          swiftc mac/Tests/tmp/main.swift -o "$A/Contents/MacOS/Hid"
+          plutil -create xml1 "$A/Contents/Info.plist"
+          for kv in CFBundleIdentifier=com.example.hid CFBundleName=Hid CFBundleExecutable=Hid CFBundlePackageType=APPL CFBundleVersion=1; do plutil -insert "${kv%%=*}" -string "${kv#*=}" "$A/Contents/Info.plist"; done
+          codesign -s - "$A"; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$A"
           launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
           launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.apple.notificationcenterui.plist || true
           launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
           sleep 3
-          "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/icon_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/icons" screens-icons
+          "$RUNNER_TEMP/venv/bin/python" -u mac/Tests/tmp/hidden.py shots "$A"
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
+          (cd mac && swift test > t.log 2>&1; grep -E "error:|warning: .*PhoneNotifier|Executed|failed" t.log | head -30)

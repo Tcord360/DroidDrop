@@ -188,8 +188,8 @@ struct LinkSettings: View {
                 }
             }
             Toggle(isOn: $link.ownIcons) {
-                Text("Show the phone app's own icon")
-                Text("macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's icon.")
+                Text("Show the phone app's own name and icon")
+                Text("Also on the lock screen. macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's name and icon.")
             }
             .disabled(!link.showNotifications)
             Toggle(isOn: $link.hidesTwins) {
