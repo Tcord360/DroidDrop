@@ -36,9 +36,7 @@ final class NativeBanners {
 
     private var app: AXUIElement? {
         NSRunningApplication.runningApplications(withBundleIdentifier: Self.owner).first.map {
-            let e = AXUIElementCreateApplication($0.processIdentifier)
-            AXUIElementSetMessagingTimeout(e, 0.2) // it must never hold up an alarm
-            return e
+            AXUIElementCreateApplication($0.processIdentifier)
         }
     }
 
@@ -80,6 +78,7 @@ final class NativeBanners {
     }
 
     private static func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+        AXUIElementSetMessagingTimeout(e, 0.2) // for this element only; it must never hold up an alarm
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
     }

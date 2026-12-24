@@ -171,7 +171,10 @@ def notifications():
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
     # What this Mac shows by itself stays away when it also comes from the phone.
-    def twins(): tell("twins-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("TWINS")][-1]
+    def twins():
+        def answers(): return [l for l in output().splitlines() if l.startswith("TWINS")]
+        n = len(answers()); tell("twins-state")
+        return wait("its answer", lambda: answers()[n:])[0]
     tell("twins on"); print("   ", twins())
     if "sees=true" in twins():
         def native(n, title, text): tell("native " + json.dumps({"t": "note", "key": f"0|{PKG}|{n}|null|10123", "pkg": PKG, "app": "Test Mail", "title": title, "text": text}))
