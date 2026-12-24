@@ -3,22 +3,20 @@ import SwiftUI
 /// Previous, play or pause, next.
 struct MediaButtons: View {
     let track: MediaTrack
-    var large = false
     let tell: (MediaCommand) -> Void
 
     var body: some View {
-        HStack(spacing: large ? 22 : 6) {
+        HStack(spacing: 6) {
             button("backward.fill", "Previous", .previous)
             button(track.playing ? "pause.fill" : "play.fill", track.playing ? "Pause" : "Play", track.playing ? .pause : .play)
-                .font(large ? .system(size: 24) : nil)
             button("forward.fill", "Next", .next)
         }
-        .font(large ? .system(size: 16) : .system(size: 11))
+        .font(.system(size: 11))
     }
 
     private func button(_ symbol: String, _ name: String, _ command: MediaCommand) -> some View {
         Button { tell(command) } label: {
-            Image(systemName: symbol).frame(width: large ? 30 : 18, height: large ? 28 : 16).contentShape(Rectangle())
+            Image(systemName: symbol).frame(width: 18, height: 16).contentShape(Rectangle())
         }
         .disabled(!track.can.contains(command))
         .help(name)
@@ -53,7 +51,7 @@ struct MediaRow: View {
     let phoneID: String
 
     var body: some View {
-        if let track = media.tracks[phoneID] {
+        if let track = media.track(on: phoneID) {
             HStack(spacing: 10) {
                 MediaArt(track: track, side: 26)
                 VStack(alignment: .leading, spacing: 1) {
@@ -68,56 +66,10 @@ struct MediaRow: View {
     }
 }
 
-/// What a click on the menu bar item shows.
-struct MediaPanel: View {
-    @ObservedObject var activity: MediaActivity
-    @State private var dragging: Double?
-
-    var body: some View {
-        if let track = activity.track {
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    MediaArt(track: track, side: 56)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title).font(.headline).lineLimit(2)
-                        if !track.artist.isEmpty { Text(track.artist).foregroundStyle(.secondary).lineLimit(1) }
-                        Text(track.app.isEmpty ? "On your phone" : "\(track.app) on your phone").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                if let duration = track.duration {
-                    TimelineView(.periodic(from: .now, by: 1)) { time in
-                        let now = dragging ?? track.position(at: time.date)
-                        VStack(spacing: 2) {
-                            Slider(value: Binding(get: { now }, set: { dragging = $0 }), in: 0...duration) { editing in
-                                if !editing, let to = dragging { activity.onCommand?(.seek, to); dragging = nil }
-                            }
-                            .controlSize(.small)
-                            .disabled(!track.can.contains(.seek))
-                            .accessibilityLabel("Position")
-                            HStack { Text(Self.time(now)); Spacer(); Text(Self.time(duration)) }
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                MediaButtons(track: track, large: true) { activity.onCommand?($0, nil) }.buttonStyle(.plain)
-            }
-            .padding(16)
-            .frame(width: 290)
-        }
-    }
-
-    static func time(_ seconds: Double) -> String {
-        let s = Int(max(0, min(seconds, 1e6)))
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
-}
-
 /// In Settings › Phone.
 struct MediaSettings: View {
     @ObservedObject var mac: MacMedia
     @ObservedObject var phone: PhoneMedia
-    @ObservedObject var activity: MediaActivity
 
     var body: some View {
         Section {
@@ -131,10 +83,10 @@ struct MediaSettings: View {
             }
             Toggle(isOn: $phone.isOn) {
                 Text("Show what plays on the phone here")
-                Text("In this menu and in Control Center. The media keys control it when nothing plays on this Mac.")
+                Text("In this menu, with its controls.")
             }
-            Toggle(isOn: $phone.inMenuBar) {
-                Text(MediaActivity.hasLiveActivities ? "Show it as a Live Activity in the menu bar" : "Show it in the menu bar")
+            Toggle(isOn: $phone.inSystem) {
+                Text("Also in macOS's own media player")
                 Text(explanation)
             }
             .disabled(!phone.isOn)
@@ -144,12 +96,7 @@ struct MediaSettings: View {
     }
 
     private var explanation: String {
-        guard MediaActivity.hasLiveActivities else {
-            return "With the picture and the title; click it for the controls. From macOS 27.3 on it's a Live Activity."
-        }
-        if let problem = activity.problem {
-            return "It's an ordinary menu bar item now, because macOS didn't show the Live Activity (\(problem))."
-        }
-        return "It leaves when nothing has played for 10 minutes."
+        let place = if #available(macOS 27.3, *) { "In Control Center and as the Now Playing Live Activity in the menu bar" } else { "In Now Playing, in Control Center and the menu bar" }
+        return "\(place), with the media keys. While something plays on this Mac itself, that has the place."
     }
 }

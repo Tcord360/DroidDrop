@@ -8,7 +8,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioAttributes
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -27,6 +29,7 @@ class Listener : NotificationListenerService()
 class PlayerService : Service() {
     private var session: MediaSession? = null
     private var song = 1
+    private var name: String? = null
     private var playing = true
     private var position = 30_000L
     private var at = 0L
@@ -41,6 +44,10 @@ class PlayerService : Service() {
             "start" -> {
                 val s = session ?: MediaSession(this, "player").also { session = it; it.setCallback(buttons); it.isActive = true }
                 song = 1; playing = true; position = 30_000
+                name = intent.getStringExtra("title")
+                // Like Spotify when another device plays.
+                if (intent.getBooleanExtra("remote", false)) s.setPlaybackToRemote(object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, 10, 5) {})
+                else s.setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
                 at = SystemClock.elapsedRealtime()
                 startForeground(1, note.setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken)).build())
                 show()
@@ -70,7 +77,7 @@ class PlayerService : Service() {
 
     private fun show() {
         val picture = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(if (song == 1) Color.RED else Color.BLUE) }
-        session?.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Phone song $song")
+        session?.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, name ?: "Phone song $song")
             .putString(MediaMetadata.METADATA_KEY_ARTIST, "Phone band").putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, picture).build())
         session?.setPlaybackState(PlaybackState.Builder()

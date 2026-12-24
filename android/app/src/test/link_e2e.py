@@ -286,6 +286,23 @@ def media():
     if widget() != "sees Mac video/Channel/paused/480": fail("the Mac's media should still be there")
     print("ok  what plays here goes to the Mac, which controls it, and nothing goes round in circles")
 
+    # ---- What an app here only repeats from the Mac, like Spotify does ----
+    def silent(what, seconds=5):
+        n = len(said("media", on=True)); time.sleep(seconds)
+        if len(said("media", on=True)) != n: fail(f"{what} came back to the Mac: {said('media', on=True)[n:]}")
+    player("stop"); wait("the song to end on the Mac", lambda: not last()["on"])
+    tell(**song)
+    player("start", "--es title 'Mac video'"); silent("the same song")
+    player("stop"); time.sleep(1)
+    player("start", "--ez remote true"); silent("the next song, before the Mac said it")
+    player("stop"); time.sleep(1); tell(t="media", on=False); time.sleep(1)
+    player("start", "--es title 'Mac video' --ez remote true"); time.sleep(1); tell(**song); silent("the song that the Mac tells about a moment later")
+    player("stop"); time.sleep(1); tell(t="media", on=False); time.sleep(1)
+    player("start", "--ez remote true")  # to a speaker, not from the Mac
+    wait("music on a speaker", lambda: last()["on"] and last()["title"] == "Phone song 1")
+    tell(**dict(song, playing=False))
+    print("ok  the Mac's own playback doesn't come back when an app here shows it too")
+
     # ---- Switches, and losing the Mac ----
     player("stop"); wait("the song to end on the Mac", lambda: not last()["on"])
     open_app(); tap("Mac", exact=True)

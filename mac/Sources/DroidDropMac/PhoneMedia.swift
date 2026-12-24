@@ -1,8 +1,9 @@
 import AppKit
 import MediaPlayer
 
-/// What plays on the phones, to see and control here: in the menu, in Control Center and with the media keys, and in
-/// the menu bar (MediaActivity).
+/// What plays on the phones, to see and control here: in the menu, and in macOS's own media player. That's Now Playing in
+/// Control Center and the menu bar (from macOS 27.3 on as a Live Activity), with the media keys. macOS has one place
+/// there, which stays with this Mac's own player while that plays, or when it was the last to play.
 @MainActor
 final class PhoneMedia: ObservableObject {
     /// The person's choice.
@@ -15,24 +16,39 @@ final class PhoneMedia: ObservableObject {
             refresh()
         }
     }
-    @Published var inMenuBar: Bool {
+    /// In macOS's own player too, not only in the menu.
+    @Published var inSystem: Bool {
         didSet {
-            guard !isPreview, inMenuBar != oldValue else { return }
-            AppDefaults.store.set(inMenuBar, forKey: "phoneMediaInMenuBar")
+            guard !isPreview, inSystem != oldValue else { return }
+            AppDefaults.store.set(inSystem, forKey: "phoneMediaInMenuBar")
             refresh()
         }
     }
-    @Published private(set) var tracks: [String: MediaTrack] = [:]
-    /// What's in the menu bar and in Control Center: what plays, or was playing a moment ago.
+    @Published private var tracks: [String: MediaTrack] = [:]
+    /// What's there for macOS's own player: what plays, or was playing a moment ago.
     @Published private(set) var shown: (phone: String, track: MediaTrack)?
 
-    /// Paused this long, it leaves the menu bar.
-    static var patience: TimeInterval = 600
+    /// Paused this long, it leaves macOS's own player.
+    private static let patience: TimeInterval = 600
+    /// This Mac's own player has to be silent for this long: it can pause for a moment between two songs, and it takes a
+    /// moment to hear about it at all.
+    private static let quiet: TimeInterval = 2
 
-    let activity: MediaActivity
-    /// Something plays on this Mac itself: that keeps Control Center and the media keys.
-    var macPlays = false { didSet { if macPlays != oldValue { refresh() } } }
+    /// What this Mac itself plays.
+    var macTrack: MediaTrack? {
+        didSet {
+            guard macTrack != oldValue else { return }
+            if oldValue?.playing == true, !macPlays { macStopped = Date() }
+            refresh()
+        }
+    }
+    private var macPlays: Bool { macTrack?.playing == true }
+    private var macStopped = Date.distantPast
+    /// Since when it's known what this Mac plays.
+    private var knownSince = Date.distantPast
+    /// Whether it matters what this Mac plays.
     var onNeed: ((Bool) -> Void)?
+    private var isNeeded = false
 
     private let isPreview: Bool
     private let send: (LinkMessage, String) -> Void
@@ -48,13 +64,26 @@ final class PhoneMedia: ObservableObject {
         self.send = send
         let d = AppDefaults.store
         isOn = d.object(forKey: "phoneMediaOnMac") as? Bool ?? true
-        inMenuBar = d.object(forKey: "phoneMediaInMenuBar") as? Bool ?? true
-        activity = MediaActivity(folder: folder, preview: preview)
-        activity.onCommand = { [weak self] in self?.tell($0, at: $1) }
+        inSystem = d.object(forKey: "phoneMediaInMenuBar") as? Bool ?? true
+        if !preview { Self.removeOldPlayer(folder) }
         system.onCommand = { [weak self] in self?.tell($0, at: $1) }
     }
 
+    /// Before macOS's own player there was a small app with a Live Activity of its own.
+    private static func removeOldPlayer(_ folder: URL) {
+        for old in NSRunningApplication.runningApplications(withBundleIdentifier: "com.photosync.mac.nowplaying") { old.terminate() }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("Now Playing", isDirectory: true))
+    }
+
     // MARK: Phones
+
+    /// What plays on this phone. Nil when it only repeats what this Mac plays, like Spotify does on every device.
+    func track(on phone: String) -> MediaTrack? {
+        guard let t = tracks[phone] else { return nil }
+        // Right after a pause here the phone can still say that it plays, but not for long.
+        if macPlays || !t.playing, let macTrack, macTrack.title.caseInsensitiveCompare(t.title) == .orderedSame { return nil }
+        return t
+    }
 
     func onlineChanged(_ ids: Set<String>) {
         let new = ids.subtracting(online)
@@ -105,27 +134,45 @@ final class PhoneMedia: ObservableObject {
     }
 
     /// Gives Control Center back to this Mac's own player. Says whether there was anything to give.
-    func stepAside() -> Bool { system.show(nil) }
+    func stepAside() -> Bool {
+        let before = system.show(nil)
+        // Its player needs a moment to start.
+        knownSince = Date()
+        refresh()
+        return before
+    }
 
     // MARK: What's shown
 
     private func refresh() {
         guard !isPreview else { return }
         let now = Date()
-        let candidates = tracks.filter { $0.value.playing || now.timeIntervalSince(lastPlayed[$0.key] ?? .distantPast) < Self.patience }
+        let recent = tracks.filter { $0.value.playing || now.timeIntervalSince(lastPlayed[$0.key] ?? .distantPast) < Self.patience }
+        // Also for one that only repeats this Mac's, because that takes knowing what this Mac plays.
+        if isNeeded != !recent.isEmpty {
+            isNeeded.toggle()
+            if isNeeded { knownSince = now }
+            onNeed?(isNeeded)
+        }
+        let candidates = recent.filter { track(on: $0.key) != nil }
         // Stay with the same phone unless another one is the only one that plays.
         let ranked = candidates.map { phone, track in
             (phone: phone, track: track, rank: (track.playing ? 1 : 0, phone == shown?.phone ? 1 : 0, lastPlayed[phone] ?? .distantPast))
         }
         shown = ranked.max { $0.rank < $1.rank }.map { ($0.phone, $0.track) }
-        onNeed?(shown != nil)
-        system.show(macPlays ? nil : shown?.track)
-        activity.show(inMenuBar ? shown?.track : nil)
+
+        let wait = Self.quiet - now.timeIntervalSince(max(macStopped, knownSince))
+        var there: MediaTrack?
+        if inSystem, !macPlays, let shown, shown.track.playing || (lastPlayed[shown.phone] ?? .distantPast) > macStopped {
+            if wait <= 0 { there = shown.track }
+        }
+        system.show(there)
 
         timer?.invalidate()
         timer = nil
-        if let shown, !shown.track.playing {
-            timer = Timer.scheduledTimer(withTimeInterval: Self.patience + 1, repeats: false) { [weak self] _ in
+        let again: TimeInterval? = wait > 0 && shown != nil ? wait + 0.05 : isNeeded && !recent.contains { $0.value.playing } ? Self.patience + 1 : nil
+        if let again {
+            timer = Timer.scheduledTimer(withTimeInterval: again, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
             }
         }
@@ -137,11 +184,10 @@ final class PhoneMedia: ObservableObject {
         (t.position, t.duration, t.can) = (72, 301, Set(MediaCommand.allCases))
         tracks = [phoneID: t]
         shown = (phoneID, t)
-        activity.loadPreviewData(t)
     }
 }
 
-/// The phone's media as this Mac's Now Playing: Control Center, the media keys and headphones control it.
+/// The phone's media as this Mac's Now Playing: macOS's own player, the media keys and headphones control it.
 @MainActor
 private final class SystemNowPlaying {
     var onCommand: ((MediaCommand, Double?) -> Void)?

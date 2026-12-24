@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -34,6 +35,9 @@ object PhoneMedia {
     private var current: MediaController? = null
     /** The Mac wants to know. */
     private var wanted = false
+    /** What each player with its sound elsewhere shows, and since when. */
+    private val news = HashMap<MediaSession.Token, Pair<String, Long>>()
+    private const val SURE = 3000L
 
     // What the Mac was told on this connection. Only touched on the pictures' thread.
     private var told: Track? = null
@@ -111,13 +115,33 @@ object PhoneMedia {
     private fun look() {
         val context = context ?: return
         if (!wanted) return
-        val usable = players.keys.filter { p -> title(p) != null && !(isElsewhere(p) && title(p) == MacMedia.title) }
+        val now = SystemClock.elapsedRealtime()
+        news.keys.retainAll(players.keys.map { it.sessionToken }.toSet())
+        for (p in players.keys) {
+            val what = "${title(p)}/${isPlaying(p)}"
+            if (isElsewhere(p) && news[p.sessionToken]?.first != what) news[p.sessionToken] = what to now
+        }
+        // Spotify shows on every device what one of them plays, and can know it sooner than the Mac says it here.
+        val unsure = players.keys.filter { isElsewhere(it) && now - (news[it.sessionToken]?.second ?: 0) < SURE }
+        if (unsure.isNotEmpty()) {
+            main.removeCallbacks(looking)
+            main.postDelayed(looking, SURE)
+            // What the Mac shows now stays until then.
+            if (unsure.any { it.sessionToken == current?.sessionToken } && players.keys.none { it !in unsure && !repeatsMac(it) && isPlaying(it) }) return
+        }
+        val usable = players.keys.filter { title(it) != null && it !in unsure && !repeatsMac(it) }
         val player = usable.firstOrNull { isPlaying(it) } ?: usable.firstOrNull { it.sessionToken == current?.sessionToken } ?: usable.firstOrNull()
         current = player
         val meta = player?.metadata
         val track = player?.let { track(context, it) }
         pictures.execute { tell(context, track, meta) }
     }
+
+    /** The Mac's own playback, shown by an app here: it would come back to the Mac as if it were the phone's. */
+    private fun repeatsMac(p: MediaController) =
+        (title(p).equals(MacMedia.title, ignoreCase = true) && (MacMedia.isPlaying || !isPlaying(p) || isElsewhere(p))) || (isElsewhere(p) && MacMedia.isPlaying)
+
+    fun macChanged() { if (wanted) soon() }
 
     private fun title(p: MediaController): String? = p.metadata?.let {
         it.getString(MediaMetadata.METADATA_KEY_TITLE)?.ifBlank { null } ?: it.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.ifBlank { null }

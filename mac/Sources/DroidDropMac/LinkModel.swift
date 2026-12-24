@@ -155,7 +155,7 @@ final class LinkModel: ObservableObject {
             self.panels.closeFiles()
         }
         macFiles.ask = { [weak self] phone in self?.panels.askFiles(phone: phone) { self?.macFiles.decide($0) } }
-        macMedia.onChange = { [weak self] in self?.phoneMedia.macPlays = self?.macMedia.track?.playing == true }
+        macMedia.onChange = { [weak self] in self?.phoneMedia.macTrack = self?.macMedia.track }
         macMedia.stepAside = { [weak self] in self?.phoneMedia.stepAside() ?? false }
         phoneMedia.onNeed = { [weak self] in self?.macMedia.isNeededHere = $0 }
         notifier.onAuthorization = { [weak self] allowed in self?.notificationsDenied = !allowed }

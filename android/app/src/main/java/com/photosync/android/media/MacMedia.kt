@@ -47,6 +47,7 @@ object MacMedia {
 
     /** For PhoneMedia: a player here that shows the Mac's playback as its own, like Spotify, is no news for the Mac. */
     val title: String? get() = track?.title
+    val isPlaying: Boolean get() = track?.playing == true
 
     fun heard(context: Context, m: ClipMessage) {
         val new = Track.parse(m.header, SystemClock.elapsedRealtime())

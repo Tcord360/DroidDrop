@@ -47,10 +47,8 @@ codesign --force --sign - "$BUNDLE/Contents/Resources/NoteApp"
 # What adds a display for the phone (ExtraDisplay.swift).
 mac/PhoneDisplay/build.sh "$BUNDLE/Contents/Resources" arm64 x86_64
 
-# What reads what's playing on this Mac (MacMedia.swift), and shows a Live Activity (MediaActivity.swift).
+# What reads what's playing on this Mac (MacMedia.swift).
 mac/MediaRemoteAdapter/build.sh "$BUNDLE/Contents/Resources" arm64 x86_64
-LIVE="mac/LiveActivity/build/DroidDrop Now Playing.app"
-if [ -d "$LIVE" ]; then cp -R "$LIVE" "$BUNDLE/Contents/Resources/"; else echo "::warning::Built without the Live Activity (mac/LiveActivity/build.sh)"; fi
 
 for r in ${RESOURCES[@]+"${RESOURCES[@]}"}; do cp "$r" "$BUNDLE/Contents/Resources/"; done
 
