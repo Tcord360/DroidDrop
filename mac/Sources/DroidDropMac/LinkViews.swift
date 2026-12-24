@@ -192,6 +192,18 @@ struct LinkSettings: View {
                 Text("macOS asks once for each app whether it may send notifications. Until you allow that, they keep this app's icon.")
             }
             .disabled(!link.showNotifications)
+            Toggle(isOn: $link.hidesTwins) {
+                Text("Hide what this Mac already shows")
+                Text("When the same notification also comes in on this Mac, the phone's copy stays away. Some can come up to 3 seconds later. For this, DroidDrop reads the notifications on this Mac's screen; it doesn't keep or send them.")
+            }
+            .disabled(!link.showNotifications)
+            if link.hidesTwins && !link.canSeeTwins {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("macOS doesn't allow this yet", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    ForEach(Array(MacControl.steps.enumerated()), id: \.offset) { n, step in Text("\(n + 1). \(step)") }
+                    Button("Open System Settings…") { MacControl.openSettings() }
+                }
+            }
             // One list: SwiftUI mixes up two in one section that have the same phones.
             ForEach(link.phones) { phone in
                 if link.apps[phone.id] != nil {

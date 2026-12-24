@@ -92,6 +92,11 @@ MainActor.assumeIsolated {
     link.cable.port = { [server = link.server!] in $0 == "link" ? server.port : $0 == "echo" ? UInt16(ProcessInfo.processInfo.environment["ECHO_PORT"] ?? "") : nil }
     link.cable.token = { $0 == Cable.hash(ofToken: "secret") ? "secret" : nil }
 
+    MacApps.find = { _ in nil } // whatever is on this Mac
+    link.openApp = { app, page, done in
+        print("OPEN app", app.lastPathComponent, page?.absoluteString ?? "-")
+        done(app.lastPathComponent != "Broken.app")
+    }
     link.openPage = { print("OPEN", $1 ? "browser" : "any", $0.absoluteString) }
 
     @MainActor func run(_ line: String) {
@@ -116,6 +121,13 @@ MainActor.assumeIsolated {
             Task { print("GMAIL", await link.connectGmail(p[0], password: p[1]) ?? "connected") }
         case "gmail-state": print("GMAIL-STATE", link.gmailTrouble.map { "\($0.key)=\($0.value.rawValue)" }.sorted().joined(separator: ","), "others", link.otherGmail.joined(separator: ","))
         case "gmail-disconnect": link.disconnectGmail(parts[1])
+        case "mac-app": MacApps.find = { [id = parts[1]] in id.hasPrefix($0 + "=") ? URL(fileURLWithPath: "/Applications/" + id.dropFirst($0.count + 1)) : nil }
+        case "twins": link.hidesTwins = parts[1] == "on"
+        case "twins-state": print("TWINS sees=\(link.canSeeTwins) hidden=\(link.hiddenTwins)")
+        case "native": // as another app on this Mac would show it
+            if let h = try? JSONSerialization.jsonObject(with: Data(parts[1].utf8)) as? [String: Any], let note = PhoneNote(LinkMessage(h)), let phone = link.phones.first {
+                link.notifier.show(note, from: phone, severalPhones: false)
+            }
         case "icons": link.ownIcons = parts[1] == "on"
         case "opens": link.noteOpening = NoteOpening(rawValue: parts[1])!
         case "click":
