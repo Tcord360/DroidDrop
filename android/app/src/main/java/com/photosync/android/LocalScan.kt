@@ -29,7 +29,7 @@ object LocalScan {
             cm.getNetworkCapabilities(n)?.run {
                 hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) || hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
                     hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            } != false
+            } == true
         }.mapNotNull { cm.getLinkProperties(it)?.interfaceName }.toSet()
         val result = mutableListOf<String>()
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull() ?: return result
