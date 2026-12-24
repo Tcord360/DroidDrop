@@ -1195,7 +1195,9 @@ for part in (battery, notifications, apps, media, alarms, ringing, files, storag
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
         adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
-        adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
+        adb("svc wifi enable; cmd statusbar collapse; input keyevent KEYCODE_BACK")  # out of the Mac's screen, which has no tabs
+        try: open_app(); tap("Mac", exact=True)  # where the next part starts
+        except SystemExit as e: print(f"after {part.__name__}: {e!r}", flush=True)
 open_app()
 time.sleep(2)
 shot("10-app")
