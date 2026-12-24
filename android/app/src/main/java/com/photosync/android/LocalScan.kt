@@ -22,15 +22,16 @@ object LocalScan {
     /** "192.168.43." for each hotspot / tethering network this phone is running. */
     fun hotspotPrefixes(context: Context): List<String> {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        // Networks the phone *uses* (Wi-Fi, mobile data, VPN) show up here; the hotspot it *provides* doesn't, or on newer
-        // versions as one that doesn't lead to the internet. Whatever is left with a private address is our hotspot.
+        // Networks the phone *uses* (Wi-Fi, mobile data, VPN) lead somewhere else, so they have a default route. The hotspot
+        // it *provides* isn't listed, or, as on Android 17, is listed as Wi-Fi without one.
         @Suppress("DEPRECATION")
-        val used = cm.allNetworks.filter { n ->
-            cm.getNetworkCapabilities(n)?.run {
-                hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) || hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                    hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            } == true
-        }.mapNotNull { cm.getLinkProperties(it)?.interfaceName }.toSet()
+        val used = cm.allNetworks.mapNotNull { n ->
+            val link = cm.getLinkProperties(n) ?: return@mapNotNull null
+            val caps = cm.getNetworkCapabilities(n)
+            val leadsOut = link.routes.any { it.isDefaultRoute } || caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ||
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            link.interfaceName.takeIf { leadsOut }
+        }.toSet()
         val result = mutableListOf<String>()
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull() ?: return result
         for (nif in interfaces) {
