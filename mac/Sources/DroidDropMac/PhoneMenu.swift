@@ -207,7 +207,8 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             menu.addItem(.separator())
         case .sendFiles:
             guard let phone else { return }
-            menu.addItem(row("Send Files…", symbol) { [link] in link.showSendWindow(for: phone) })
+            // Files wait until the phone is connected.
+            menu.addItem(row(online ? "Send Files…" : "Send Files When Connected…", symbol) { [link] in link.showSendWindow(for: phone) })
         case .storage:
             guard let phone else { return }
             let opening = link.storage.states[phone.id] == .opening
@@ -225,8 +226,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             menu.addItem(row("Show Phone Screen", symbol, enabled: online) { [link] in link.phoneScreen.start(phone) })
         case .dex:
             guard let phone, link.mayHaveDex(phone) else { return }
-            // Goes over adb, so it doesn't matter whether the rest is connected.
-            menu.addItem(row("DeX on This Mac", symbol) { [link] in link.dexScreen.start(phone) })
+            menu.addItem(row("DeX on This Mac", symbol, enabled: link.canStartDex(phone)) { [link] in link.dexScreen.start(phone) })
         case .control:
             guard let phone else { return }
             menu.addItem(row("Control Phone", symbol, enabled: online) { [link] in link.phoneControl.start(phone) })

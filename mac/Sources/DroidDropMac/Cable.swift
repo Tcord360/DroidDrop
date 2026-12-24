@@ -36,7 +36,7 @@ final class Cable: ObservableObject {
     private let macName: String
     private let isPreview: Bool
     private let usb = AndroidUSB()
-    private var plugged: [USBPhone] = []
+    @Published private(set) var plugged: [USBPhone] = []
     /// What's being done about each phone that's plugged in, by serial.
     private var tasks: [String: Task<Void, Never>] = [:]
     private var links: [String: CableMux] = [:]

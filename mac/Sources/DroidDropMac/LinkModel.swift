@@ -255,6 +255,9 @@ final class LinkModel: ObservableObject {
     /// Only Samsung has DeX. A phone's name starts with its maker.
     func mayHaveDex(_ phone: LinkedPhone) -> Bool { phone.name.lowercased().hasPrefix("samsung") }
 
+    /// DeX goes over the connection, or over adb when a phone is on the cable. With the cable turned off here, only adb knows about one.
+    func canStartDex(_ phone: LinkedPhone) -> Bool { online.contains(phone.id) || !cable.plugged.isEmpty || !cable.isOn }
+
     // MARK: Messages
 
     private func handle(_ m: LinkMessage, from phone: LinkedPhone) {

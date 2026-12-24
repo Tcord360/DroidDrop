@@ -31,6 +31,7 @@ struct LinkSection: View {
                         CardRow(symbol: "display", tint: .accentColor, title: "Samsung DeX", subtitle: "On this Mac's screen") {
                             Button("Start") { link.dexScreen.start(phone) }.glassButton().controlSize(.small)
                                 .accessibilityLabel("Start DeX from \(phone.name)")
+                                .disabled(!link.canStartDex(phone))
                         }
                     }
                     ForEach(link.activeTransfers(phone.id).prefix(3)) { transferRow($0) }

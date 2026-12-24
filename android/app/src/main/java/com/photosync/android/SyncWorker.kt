@@ -334,7 +334,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
         if (inputData.getBoolean(KEY_CABLE, false)) throw IOException("The cable was unplugged")
         val saved = MacClient(prefs.host!!, prefs.port, token)
-        runCatching { saved.pingInfo() }.getOrNull()?.let {
+        if (!LocalScan.isElsewhere(applicationContext, prefs.host!!)) runCatching { saved.pingInfo() }.getOrNull()?.let {
             remember(it)
             return saved
         }

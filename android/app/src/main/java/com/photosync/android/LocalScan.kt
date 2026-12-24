@@ -22,10 +22,16 @@ object LocalScan {
     /** "192.168.43." for each hotspot / tethering network this phone is running. */
     fun hotspotPrefixes(context: Context): List<String> {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        // Networks the phone *uses* (Wi-Fi, mobile data, VPN) show up here; the hotspot it
-        // *provides* doesn't. Whatever is left with a private address is our hotspot.
+        // Networks the phone *uses* (Wi-Fi, mobile data, VPN) lead somewhere else, so they have a default route. The hotspot
+        // it *provides* isn't listed, or, as on Android 17, is listed as Wi-Fi without one.
         @Suppress("DEPRECATION")
-        val used = cm.allNetworks.mapNotNull { cm.getLinkProperties(it)?.interfaceName }.toSet()
+        val used = cm.allNetworks.mapNotNull { n ->
+            val link = cm.getLinkProperties(n) ?: return@mapNotNull null
+            val caps = cm.getNetworkCapabilities(n)
+            val leadsOut = link.routes.any { it.isDefaultRoute } || caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ||
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            link.interfaceName.takeIf { leadsOut }
+        }.toSet()
         val result = mutableListOf<String>()
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull() ?: return result
         for (nif in interfaces) {
@@ -50,6 +56,26 @@ object LocalScan {
     fun onWifi(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    /**
+     * Whether [host] can't be the Mac now: an address of a network at home, say, while this phone is only on mobile
+     * data. Trying takes long then, and some providers even answer.
+     */
+    fun isElsewhere(context: Context, host: String): Boolean {
+        val b = runCatching { host.split(".").map(String::toInt) }.getOrNull()?.takeIf { it.size == 4 } ?: return false
+        val private = b[0] == 10 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] in 16..31
+        if (!private || hotspotPrefixes(context).any { host.startsWith(it) }) return false
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /** Android tells no app when a hotspot starts, except with these. Nothing tells when a Mac joins it. */
+    val hotspotChanges = android.content.IntentFilter().apply {
+        addAction("android.net.conn.TETHER_STATE_CHANGED")
+        addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
     }
 
     /** DroidDrop Macs answering in these /24 networks. */

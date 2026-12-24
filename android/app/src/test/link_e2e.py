@@ -1149,6 +1149,30 @@ def cable():
     adb("dumpsys battery reset")
 
 
+def hotspot():
+    """This phone is only on mobile data, and the Mac joins its hotspot a while after that started."""
+    def root(command):
+        out = subprocess.run(["adb", "shell", f"su 0 sh -c '{command}'"], capture_output=True, text=True)
+        if out.returncode: fail(f"{command}: {out.stdout}{out.stderr}")
+    wait("the phone to be connected", lambda: mac()["online"], 60)
+    adb("svc data enable; svc wifi disable")
+    wait("mobile data", lambda: "CELLULAR" in adb("dumpsys connectivity | grep -A3 'Active default network'; dumpsys connectivity | grep 'NetworkAgentInfo'"), 40)
+    root("ip link add ap7 type dummy; ip addr add 192.168.77.1/24 dev ap7; ip link set ap7 up")
+    post("/drop")
+    time.sleep(50)
+    if mac()["online"]: fail("it still uses the address from another network")
+    # The Mac's place on the hotspot leads to this computer.
+    root("iptables -t nat -A OUTPUT -d 192.168.77.5 -p tcp -j DNAT --to-destination 10.0.2.2; iptables -t nat -A POSTROUTING -d 10.0.2.2 -j MASQUERADE")
+    start = time.time()
+    try: wait("the phone to find the Mac on its hotspot", lambda: mac()["online"], 45)
+    except SystemExit:
+        print(adb("logcat -d -s Link:V | tail -15"), adb("ip -4 addr; dumpsys connectivity | grep NetworkAgentInfo | cut -c1-300"))
+        raise
+    if "192.168.77.5" not in adb(f"run-as {PKG} cat shared_prefs/photosync.xml"): fail("it isn't connected over the hotspot")
+    print(f"ok  finds the Mac on its hotspot without Wi-Fi, {time.time() - start:.0f} s after it joined")
+    adb("svc wifi enable"); time.sleep(8)
+
+
 def update():
     """Installing over the app, as the Update button does, keeps the pairing."""
     before = len(said("status"))
@@ -1165,13 +1189,15 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, update):
+for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
         adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
-        adb("cmd statusbar collapse"); open_app(); tap("Mac", exact=True)  # where the next part starts
+        adb("svc wifi enable; cmd statusbar collapse; input keyevent KEYCODE_BACK")  # out of the Mac's screen, which has no tabs
+        try: open_app(); tap("Mac", exact=True)  # where the next part starts
+        except SystemExit as e: print(f"after {part.__name__}: {e!r}", flush=True)
 open_app()
 time.sleep(2)
 shot("10-app")

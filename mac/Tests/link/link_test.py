@@ -763,7 +763,12 @@ try:
     w = wired.connect(); wait("online", lambda: state("online=1"))
 
     c.start_over()
-    try: w.recv(); fail("a connection survived starting over")
+    w.sock.settimeout(5)
+    until = time.time() + 5
+    try:
+        while time.time() < until: w.recv()  # what the Mac said before
+        fail("a connection survived starting over")
+    except TimeoutError: fail("a connection survived starting over")
     except (ConnectionError, OSError): pass
     if not c.up.wait(5): fail("it doesn't start over")
     w = wired.connect(); wait("online", lambda: state("online=1"))

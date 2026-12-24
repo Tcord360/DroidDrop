@@ -25,11 +25,11 @@ class Discovery(private val context: Context) {
         // Nothing beats the cable.
         val wired = Cable.mac()
         if (wired != null && (Cable.state.value?.ours == true || !Prefs(context).isPaired)) return listOf(wired)
-        val bonjour = browse(SERVICE_TYPE, durationMs)
-        // Macs on this phone's hotspot, where Bonjour often doesn't reach.
+        // Macs on this phone's hotspot, where Bonjour often doesn't reach. That's quick, and without Wi-Fi there's no other place.
         val hotspot = LocalScan.scan(LocalScan.hotspotPrefixes(context))
-            .filter { h -> bonjour.none { it.host == h.host } }
-        return bonjour + hotspot
+        if (hotspot.isNotEmpty() && !LocalScan.onWifi(context)) return hotspot
+        val bonjour = browse(SERVICE_TYPE, durationMs)
+        return bonjour + hotspot.filter { h -> bonjour.none { it.host == h.host } }
     }
 
     /** Browses for one kind of Bonjour service and resolves what it finds. */

@@ -66,7 +66,7 @@ class Steady(
                 door.bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 16)
                 Thread({
                     while (true) {
-                        val visitor = try { door.accept() } catch (_: IOException) { break }
+                        val visitor = try { door.accept() } catch (_: IOException) { doors.remove(name, door); break } // the next gets another
                         Stream(name, visitor).start()
                     }
                 }, "steady-$name").apply { isDaemon = true; start() }
