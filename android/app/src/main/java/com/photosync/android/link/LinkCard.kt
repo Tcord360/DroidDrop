@@ -26,6 +26,7 @@ import com.photosync.android.control.ControlCard
 import com.photosync.android.media.MediaOptions
 import com.photosync.android.ui.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CompletableFuture
@@ -56,7 +57,9 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     val info = live ?: saved
     LaunchedEffect(state.connected) { if (state.connected) LinkService.askAboutMac() }
 
-    MacDetails(prefs.macName, info, connected = state.connected)
+    MacDetails(prefs.macName, info, connected = state.connected) {
+        Group { LockItem(connected = on && state.connected, info) } // up here, so it never takes scrolling
+    }
     Group {
         SwitchItem(R.drawable.sym_sync, "Connection", when {
             !on -> "Off"
@@ -120,6 +123,26 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             }) { Text("App info") }
         },
     )
+}
+
+/** Locks the Mac with one tap. */
+@Composable
+private fun LockItem(connected: Boolean, info: MacInfo?) {
+    var asked by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val locked = info?.locked
+    LaunchedEffect(asked, locked, connected) {
+        if (locked == true || !connected) { asked = false; failed = false }
+        if (asked) { delay(5_000); asked = false; failed = true }
+    }
+    Item(R.drawable.sym_lock, "Lock your Mac", when {
+        !connected -> "Works once your Mac is connected"
+        info != null && locked == null -> "Update DroidDrop on your Mac first"
+        locked == true -> "Your Mac is locked"
+        asked -> "Locking…"
+        failed -> "That didn't work. Tap to try again."
+        else -> "Tap to lock it right away"
+    }, onClick = if (connected && locked == false && !asked) ({ failed = false; asked = true; LinkService.lockMac() }) else null)
 }
 
 /** Samsung's clock only stops for its own buttons. */

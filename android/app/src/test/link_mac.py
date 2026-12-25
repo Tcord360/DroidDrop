@@ -19,7 +19,7 @@ from steady_peer import SteadyMac
 BASE = "/dropdroid-0123456789abcdef/Test Phone"
 
 
-ABOUT = {"t": "mac", "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple M3", "system": "macOS 27.3",
+ABOUT = {"t": "mac", "locked": False, "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple M3", "system": "macOS 27.3",
          "memory": 16 << 30, "disk": 494_384_795_648, "free": 212_700_000_000,
          "screens": [{"name": "Built-in Retina Display", "builtin": True, "inches": 13.6, "width": 2560, "height": 1664},
                      {"name": "Studio Display", "builtin": False, "inches": 27, "width": 5120, "height": 2880}]}
@@ -238,6 +238,7 @@ class LinkMac(Mac):
             h, p = w.recv()
             t = h["t"]
             if t == "ping": w.send({"t": "pong"}); continue
+            if t == "mac-lock": w.send(dict(ABOUT, files=self.may, locked=True))
             if t == "mac-ask": w.send(dict(ABOUT, files=self.may)); continue
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
             elif t == "file-data": incoming[h["id"]][1].extend(p); continue

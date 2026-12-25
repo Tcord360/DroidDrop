@@ -478,6 +478,20 @@ def ringing():
     print("ok  rings, stops from both sides, and puts the volume back")
 
 
+def lock():
+    """One tap locks the Mac."""
+    open_app()
+    tap("Mac", exact=True)
+    to_top()
+    tap("Lock your Mac", exact=True)  # without scrolling
+    wait("the Mac to be asked", lambda: said("mac-lock"))
+    wait("the phone to show it", lambda: find("Your Mac is locked", exact=True) is not None)
+    shot("5-locked")
+    tap("Lock your Mac", exact=True); time.sleep(1)
+    if len(said("mac-lock")) != 1: fail("it locked a locked Mac")
+    print("ok  locks the Mac with one tap")
+
+
 def files():
     data = os.urandom(6_000_000)
     post("/file?" + "Report%20caf%C3%A9.pdf", data)
@@ -1207,7 +1221,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
+for part in (battery, notifications, apps, media, alarms, ringing, lock, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
