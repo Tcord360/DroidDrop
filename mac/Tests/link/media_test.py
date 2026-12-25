@@ -114,6 +114,8 @@ try:
     subprocess.run(adapter + ["send", "1"], check=True)  # like the media key, or Control Center
     if expect(w, "media-do")[0]["do"] != "pause": fail("a media key should pause the phone")
     w.send(dict(song, playing=False))
+    # A person sees the pause before clicking again. On macOS 27 a click within those milliseconds once got lost.
+    wait("macOS to show the pause", lambda: system().get("playing") is False)
     subprocess.run(adapter + ["send", "4"], check=True)
     if expect(w, "media-do")[0]["do"] != "next": fail("next")
     tell("media-tell play")
