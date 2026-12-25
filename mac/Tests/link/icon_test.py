@@ -5,7 +5,7 @@
 
 With "alarms" it only looks at alarms, which are DroidDrop's own windows, so macOS has nothing to ask.
 """
-import base64, os, re, struct, subprocess, sys, time, zlib
+import base64, json, os, re, struct, subprocess, sys, time, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -170,6 +170,30 @@ def notifications():
     else: fail("closing one here doesn't reach the phone")
     w.sock.settimeout(60)
     print("ok  closing one here clears it on the phone")
+    # What this Mac shows by itself stays away when it also comes from the phone.
+    def twins():
+        def answers(): return [l for l in output().splitlines() if l.startswith("TWINS")]
+        n = len(answers()); tell("twins-state")
+        return wait("its answer", lambda: answers()[n:])[0]
+    tell("twins on"); print("   ", twins())
+    if "sees=true" in twins():
+        def native(n, title, text): tell("native " + json.dumps({"t": "note", "key": f"0|{PKG}|{n}|null|10123", "pkg": PKG, "app": "Test Mail", "title": title, "text": text}))
+        time.sleep(7); mouse(WIDTH / 2, 500, click=False)
+        native(30, "Anna", "Lunch at noon tomorrow?"); time.sleep(4); words("2-native")
+        note(31, "Lunch at noon tomorrow?")
+        wait("the phone's copy to stay away", lambda: "hidden=1" in twins())
+        note(32, "Something else entirely"); wait("another one to come", lambda: not waiting()); time.sleep(3)
+        note(33, "Something else entirely"); time.sleep(1)
+        if "hidden=1" not in twins(): fail(f"its own notification isn't a twin: {twins()}")
+        time.sleep(10)  # until the banners are gone, or the next one has to wait for them
+        w.send({"t": "note", "key": "d1", "pkg": "com.discord", "app": "Discord", "title": "Anna", "text": "Are you coming later?", "msg": True, "time": time.time() * 1000})
+        time.sleep(0.5); native(34, "Anna", "Are you coming later?")
+        wait("the phone's copy to stay away when it's first", lambda: "hidden=2" in twins(), 6)
+        print("ok  what this Mac also shows by itself comes once")
+        time.sleep(7)
+    else: print("--  macOS doesn't let this test read notifications")
+    tell("twins off")
+
     # An alarm makes room for macOS's own notifications, when macOS lets us see where those are.
     tell("signals"); time.sleep(0.3)
     print([l for l in output().splitlines() if l.startswith("SIGNALS")][-1])

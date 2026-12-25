@@ -7,7 +7,7 @@ enum NoteOpening: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .webApp: return "Its web app, or the browser"
+        case .webApp: return "Its Mac app, web app, or the browser"
         case .browser: return "The default browser"
         case .phone: return "The app on the phone's screen"
         }
@@ -15,8 +15,8 @@ enum NoteOpening: String, CaseIterable, Identifiable {
 
     var explanation: String {
         switch self {
-        case .webApp: return "If you added the site to the Dock with Safari, that web app opens (macOS 15 or newer). Otherwise your default browser does. Apps without a website open on the phone's screen."
-        case .browser: return "Always your default browser, also when you have a web app for the site. Apps without a website open on the phone's screen."
+        case .webApp: return "The app on this Mac if you have it, such as Discord or WhatsApp. Otherwise the web app, if you added the site to the Dock with Safari (macOS 15 or newer), or your default browser. Apps without a website open on the phone's screen."
+        case .browser: return "Always your default browser, also when you have an app for it on this Mac. Apps without a website open on the phone's screen."
         case .phone: return "Shows the phone's screen in a window and opens the notification there. Android asks on the phone each time whether the screen may be shown, until you turn that off below."
         }
     }
@@ -68,6 +68,9 @@ struct NoteLink: Codable, Equatable {
         guard let site, site.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil else { return nil }
         return URL(string: "https://\(site)/")
     }
+
+    /// A well-known site, which can send notifications to this Mac as well.
+    var hasKnownSite: Bool { isGmail || Self.pages[package] != nil }
 
     var isGmail: Bool { package == "com.google.android.gm" }
 
@@ -162,6 +165,17 @@ struct NoteLink: Codable, Equatable {
             let numbers: [Substring] = chat.split(whereSeparator: { !($0.isASCII && $0.isNumber) })
             let ids = numbers.map(String.init).filter { (17...20).contains($0.count) }
             return ids.count == 1 ? "https://discord.com/channels/@me/\(ids[0])" : nil
+        default: return nil
+        }
+    }
+
+    /// The conversation in the Mac's own app. Nil when the notification doesn't say enough; then the app just comes to the front.
+    var appLink: URL? {
+        guard let page = conversation, let site = URLComponents(string: page) else { return nil }
+        switch site.host {
+        case "web.whatsapp.com": return URL(string: "whatsapp://send?\(site.query ?? "")")
+        case "web.telegram.org": return URL(string: "tg://user?id=\(site.fragment ?? "")")
+        case "discord.com": return URL(string: "discord://-\(site.path)")
         default: return nil
         }
     }

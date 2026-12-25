@@ -227,6 +227,28 @@ try:
     if len(opened()) != 2: fail(f"opened too much: {opened()}")
     print("ok  a click opens the website, the browser, or the notification on the phone's screen")
 
+    def click_opens(what, pkg, **m):
+        count[0] += 1
+        tell("click " + json.dumps(dict({"t": "note", "key": "a1", "pkg": pkg, "title": "Anna", "text": "Hi", "msg": True}, **m)))
+        wait(f"{what}, not {opened()[-1:]}", lambda: len(opened()) == count[0] and opened()[-1] == what)
+    count = [len(opened())]
+    dm = dict(chat="123456789012345678")
+    click_opens("OPEN any https://discord.com/channels/@me/123456789012345678", "com.discord", **dm)
+    tell("mac-app com.hnc.Discord=Discord.app")
+    click_opens("OPEN app Discord.app discord://-/channels/@me/123456789012345678", "com.discord", **dm)
+    click_opens("OPEN app Discord.app -", "com.discord", title="#general (Our server)", group=True, **dm)
+    tell("opens browser"); click_opens("OPEN browser https://discord.com/channels/@me/123456789012345678", "com.discord", **dm); tell("opens webApp")
+    tell("mac-app net.whatsapp.WhatsApp=WhatsApp.app")
+    click_opens("OPEN app WhatsApp.app whatsapp://send?phone=31612345678", "com.whatsapp", chat="31612345678@s.whatsapp.net")
+    tell("mac-app org.whispersystems.signal-desktop=Signal.app")
+    click_opens("OPEN app Signal.app -", "org.thoughtcrime.securesms")
+    tell("mac-app com.hnc.Discord=Broken.app")
+    count[0] += 1  # the app, and then the website
+    click_opens("OPEN any https://discord.com/channels/@me/123456789012345678", "com.discord", **dm)
+    tell("mac-app none=none")
+    print("ok  a click opens the Mac's own app when it's there, at the conversation when that's known")
+    base = len(opened()) - 2  # what the Gmail part counts from
+
     gmail = Gmail()
     tell(f"gmail-server {gmail.port}"); tell("gmail mail")
     tell("gmail-connect me@gmail.com wrong")
@@ -239,20 +261,20 @@ try:
     def gmail_state(): tell("gmail-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("GMAIL-STATE")][-1][12:]
     if gmail_state().split() != ["others"]: fail(f"nothing is wrong: {gmail_state()}")
     gmail.empty = True; tell("click " + mail)
-    wait("a search when it isn't found", lambda: len(opened()) == 4 and "#search/" in opened()[-1])
+    wait("a search when it isn't found", lambda: len(opened()) == base + 4 and "#search/" in opened()[-1])
     if gmail_state().split() != ["me@gmail.com=notFound", "others"]: fail(f"Settings should say it wasn't found: {gmail_state()}")
     gmail.empty = False; gmail.password = "changed"; tell("click " + mail)
-    wait("a search when the password is refused", lambda: len(opened()) == 5 and "#search/" in opened()[-1])
+    wait("a search when the password is refused", lambda: len(opened()) == base + 5 and "#search/" in opened()[-1])
     if gmail_state().split() != ["me@gmail.com=signIn", "others"]: fail(f"Settings should say the password is refused: {gmail_state()}")
     # The phone can write the same address differently; another address has to be connected too.
     gmail.password = "goodpassword"; tell("click " + mail.replace("me@gmail.com", "M.e@googlemail.com"))
-    wait("the same address with a dot", lambda: len(opened()) == 6 and "#inbox/" in opened()[-1])
+    wait("the same address with a dot", lambda: len(opened()) == base + 6 and "#inbox/" in opened()[-1])
     n = len(gmail.lines); tell("click " + mail.replace("me@gmail.com", "work@gmail.com"))
-    wait("a search in another address", lambda: len(opened()) == 7 and "authuser=work%40gmail.com#search/" in opened()[-1])
+    wait("a search in another address", lambda: len(opened()) == base + 7 and "authuser=work%40gmail.com#search/" in opened()[-1])
     if len(gmail.lines) != n: fail("looked in the wrong mailbox")
     if gmail_state().split() != ["others", "work@gmail.com"]: fail(f"Settings should offer to connect it: {gmail_state()}")
     tell("gmail-disconnect me@gmail.com"); tell("click " + mail)
-    wait("a search after disconnecting", lambda: len(opened()) == 8 and "#search/" in opened()[-1])
+    wait("a search after disconnecting", lambda: len(opened()) == base + 8 and "#search/" in opened()[-1])
     tell("gmail search")
     print("ok  with Gmail connected, a click opens the email itself, and a search when that fails, which Settings explains")
 
