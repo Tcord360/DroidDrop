@@ -160,7 +160,7 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
     func showFile(_ url: URL, from phone: String) {
         let content = UNMutableNotificationContent()
         content.title = url.lastPathComponent
-        content.body = "From \(phone), saved in Downloads"
+        content.body = "From \(phone), saved in \(LinkModel.name(of: url.deletingLastPathComponent()))"
         content.sound = .default
         content.categoryIdentifier = Self.file
         content.userInfo = ["file": url.path]

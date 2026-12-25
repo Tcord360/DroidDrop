@@ -432,7 +432,7 @@ class LinkService : Service() {
                 awaiting.remove(id)
                 Outbox.remove(this, id)
                 val error = m.header.optString("error")
-                update { it.copy(event = if (m.type == "file-ok") "Your file is in Downloads on your Mac" else "A file didn't arrive. $error") }
+                update { it.copy(event = if (m.type == "file-ok") "Your file is in ${prefs.inbox} on your Mac" else "A file didn't arrive. $error") }
             }
         }
     }

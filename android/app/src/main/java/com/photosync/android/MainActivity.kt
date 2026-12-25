@@ -45,6 +45,7 @@ import com.photosync.android.ui.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -278,8 +279,14 @@ private class UpdateState(private val context: Context, private val scope: Corou
         if (busy || checking || latest != null || (checkedAt != 0L && SystemClock.elapsedRealtime() - checkedAt < 3_600_000)) return
         checking = true
         scope.launch {
-            withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }
-                .onSuccess { checkedAt = SystemClock.elapsedRealtime(); found(it) }
+            // The network is often not there yet right after the phone started or left airplane mode.
+            for (wait in longArrayOf(0, 5_000, 15_000)) {
+                delay(wait)
+                val release = withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }.getOrNull() ?: continue
+                checkedAt = SystemClock.elapsedRealtime()
+                if (!busy) found(release)
+                break
+            }
             checking = false
         }
     }

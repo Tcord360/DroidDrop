@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <application android:label="Test player">
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true" />
         <service
             android:name=".PlayerService"
             android:exported="true"

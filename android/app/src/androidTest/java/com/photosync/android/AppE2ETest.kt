@@ -198,7 +198,7 @@ class AppE2ETest {
 
         // Share another frame from the "Gallery".
         context.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND)
-            .setClass(context, ShareActivity::class.java)
+            .setClass(context, com.photosync.android.link.LinkShareActivity::class.java)
             .setType("image/jpeg")
             .putExtra(android.content.Intent.EXTRA_STREAM, uris[1])
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))

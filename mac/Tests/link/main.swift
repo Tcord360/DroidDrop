@@ -1,5 +1,5 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
-// input: "send <path>", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
+// input: "send <path>", "inbox [<folder>]", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
 // "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-system on|off",
@@ -104,6 +104,7 @@ MainActor.assumeIsolated {
         switch parts.first {
         case "invite": link.server!.invite(phoneID: parts[1], deviceID: "device")
         case "send": link.send([URL(fileURLWithPath: parts[1])], to: link.phones[0])
+        case "inbox": link.setInbox(parts.count > 1 ? URL(fileURLWithPath: parts[1], isDirectory: true) : nil)
         case "ring": link.toggleRinging(link.phones[0])
         case "open": link.storage.open(link.phones[0])
         case "eject": link.storage.eject(link.phones[0].id)

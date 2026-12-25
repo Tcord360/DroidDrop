@@ -71,6 +71,9 @@ final class LinkModel: ObservableObject {
         }
     }
 
+    /// Where files from the phone go, when it isn't Downloads.
+    @Published private(set) var chosenInbox: URL?
+
     /// Lines for the menu's Recent list.
     var onLog: ((_ text: String, _ symbol: String, _ isError: Bool) -> Void)?
 
@@ -124,6 +127,7 @@ final class LinkModel: ObservableObject {
         gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
         ownIcons = d.bool(forKey: "phoneNoteIcons")
         hidesTwins = d.bool(forKey: "phoneNoteTwins")
+        chosenInbox = preview ? nil : d.string(forKey: "phoneFilesFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
         gmailAccounts = preview ? [] : d.stringArray(forKey: "phoneGmailAccounts") ?? []
         otherGmail = preview ? [] : d.stringArray(forKey: "phoneGmailOthers") ?? []
         guard !preview else {
@@ -337,7 +341,7 @@ final class LinkModel: ObservableObject {
     }
 
     private func tellAboutMac(_ phoneID: String) {
-        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked()]) { a, _ in a }, to: phoneID)
+        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked(), "inbox": Self.name(of: inbox)]) { a, _ in a }, to: phoneID)
     }
 
     // MARK: Notifications
@@ -589,18 +593,55 @@ final class LinkModel: ObservableObject {
         }
     }
 
-    /// Moves a received file to Downloads. The first time, macOS asks whether that's allowed,
+    /// Where files from the phone go. Downloads as long as the chosen folder isn't there, like on a disk that's away.
+    var inbox: URL {
+        guard let chosenInbox, Self.isFolder(chosenInbox) else { return Self.downloads }
+        return chosenInbox
+    }
+
+    /// Nil goes back to Downloads.
+    func setInbox(_ folder: URL?) {
+        chosenInbox = folder?.standardizedFileURL == Self.downloads.standardizedFileURL ? nil : folder
+        AppDefaults.store.set(chosenInbox?.path, forKey: "phoneFilesFolder")
+        for id in online { tellAboutMac(id) }
+    }
+
+    func chooseInbox() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = inbox
+        panel.prompt = "Choose"
+        panel.message = "Choose where files from your phone go"
+        if panel.runModal() == .OK, let folder = panel.url { setInbox(folder) }
+    }
+
+    /// As Finder shows it.
+    nonisolated static func name(of folder: URL) -> String { FileManager.default.displayName(atPath: folder.path) }
+
+    private nonisolated static func isFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    /// Moves a received file to its folder. The first time, macOS asks whether that's allowed,
     /// so it happens off the main thread.
     private func save(_ transfer: LinkTransfer, _ temporary: URL) {
         let server = server
         let phone = phones.first { $0.id == transfer.phoneID }?.name ?? "your phone"
-        let folder = Self.downloads
+        let folder = inbox, downloads = Self.downloads
         Task.detached(priority: .userInitiated) { [weak self] in
             let result = Result { () throws -> URL in
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let target = SyncService.uniqueURL(in: folder, name: transfer.name)
-                try FileManager.default.moveItem(at: temporary, to: target)
-                return target
+                func move(to folder: URL) throws -> URL {
+                    let target = SyncService.uniqueURL(in: folder, name: transfer.name)
+                    try FileManager.default.moveItem(at: temporary, to: target)
+                    return target
+                }
+                // The chosen folder can be read-only or not allowed: better in Downloads than nowhere.
+                if folder != downloads, let saved = try? move(to: folder) { return saved }
+                try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+                return try move(to: downloads)
             }
             switch result {
             case .success(let url):
@@ -614,11 +655,11 @@ final class LinkModel: ObservableObject {
     }
 
     private func saved(_ url: URL, from phone: String) {
-        onLog?("\(url.lastPathComponent) is in Downloads", "arrow.down.doc", false)
+        onLog?("\(url.lastPathComponent) is in \(Self.name(of: url.deletingLastPathComponent()))", "arrow.down.doc", false)
         notifier.showFile(url, from: phone)
     }
 
-    private static var downloads: URL {
+    static var downloads: URL {
         FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
     }
 

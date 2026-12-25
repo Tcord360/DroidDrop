@@ -13,7 +13,7 @@ import java.util.UUID
 
 /**
  * An invisible screen that sends something to the Mac and closes: the clipboard (from the
- * Quick Settings tile or the notification), selected text, or shared text. Android only lets
+ * Quick Settings tile or the notification) or selected text. Android only lets
  * an app read the clipboard while it's in front, which is why this has to be a screen.
  */
 class ClipSendActivity : Activity() {
@@ -21,6 +21,15 @@ class ClipSendActivity : Activity() {
         private const val ACTION_CLIPBOARD = "com.photosync.android.SEND_CLIPBOARD"
         fun sendClipboard(context: Context): Intent = Intent(context, ClipSendActivity::class.java)
             .setAction(ACTION_CLIPBOARD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
+        /** Puts [text] on the Mac's clipboard. Gives what to tell the person. */
+        fun sendText(context: Context, text: String): String {
+            ClipSyncService.send(context, Clip(UUID.randomUUID().toString(), Clip.TEXT, "text/plain", text.toByteArray(), System.currentTimeMillis()))
+            return sendingMessage(ClipPrefs(context))
+        }
+
+        private fun sendingMessage(prefs: ClipPrefs) =
+            if (ClipSyncService.state.value.connected) "Copied to ${prefs.macName}" else "Goes to ${prefs.macName} when it's in reach"
     }
 
     private var handled = false
@@ -35,13 +44,10 @@ class ClipSendActivity : Activity() {
         }
         val text = when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
-            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
             else -> return // the clipboard, once this screen has the focus
         }
         if (text.isNullOrEmpty()) return done("Nothing to send")
-        ClipSyncService.send(applicationContext, Clip(UUID.randomUUID().toString(), Clip.TEXT, "text/plain",
-            text.toString().toByteArray(), System.currentTimeMillis()))
-        done(sendingMessage(prefs))
+        done(sendText(applicationContext, text.toString()))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -57,9 +63,6 @@ class ClipSendActivity : Activity() {
             runOnUiThread { done(if (clip != null) sendingMessage(prefs) else "Couldn't read that, or it's too big") }
         }.start()
     }
-
-    private fun sendingMessage(prefs: ClipPrefs) =
-        if (ClipSyncService.state.value.connected) "Copied to ${prefs.macName}" else "Goes to ${prefs.macName} when it's in reach"
 
     private fun done(message: String) {
         handled = true

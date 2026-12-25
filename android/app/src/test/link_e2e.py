@@ -106,6 +106,9 @@ def type_in(label, text):
     fail(f"'{label}' lost a letter")
 
 
+PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
+
+
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
 
 
@@ -233,8 +236,7 @@ def apps():
 
 def media():
     """What plays on the Mac is this phone's media, also for widget apps; and what plays here goes to the Mac."""
-    apk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
-    subprocess.run(["adb", "install", "-r", "-g", apk], check=True, capture_output=True)
+    subprocess.run(["adb", "install", "-r", "-g", PLAYER], check=True, capture_output=True)
     adb("cmd notification allow_listener test.droiddrop.player/player.Listener")
     adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
     def player(action, extra=""): return adb(f"am start-foreground-service -n test.droiddrop.player/player.PlayerService -a {action} {extra}")
@@ -324,8 +326,13 @@ def media():
 def message_from(number):
     """A text message's notification has something to open, which the shell's own can't have. Gives its key."""
     text = f"Open me, {number}"
-    subprocess.run(["adb", "emu", "sms", "send", number, text], check=True)
-    return wait("a notification to click on", lambda: [m for m in said("note") if text in m["text"]], 60)[-1]["key"]
+    came = lambda: [m for m in said("note") if text in m["text"]]
+    for _ in range(3):  # Google's Messages can lose the first one while it's still setting itself up
+        subprocess.run(["adb", "emu", "sms", "send", number, text], check=True)
+        end = time.time() + 25
+        while time.time() < end and not came(): time.sleep(0.5)
+        if came(): break
+    return wait("a notification to click on", came)[-1]["key"]
 
 
 def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
@@ -505,15 +512,36 @@ def files():
     print("ok  a file from the Mac is in Download/DroidDrop, unchanged")
 
 
+    # With one entry Android sends at once; with more it asks which one.
+    for action, type in (("SEND", "image/jpeg"), ("SEND", "video/mp4"), ("SEND", "application/pdf"), ("SEND", "text/plain"),
+                         ("SEND_MULTIPLE", "image/*"), ("SEND_MULTIPLE", "*/*")):
+        entries = re.findall(rf"{re.escape(PKG)}/[\w.]+", adb(f"cmd package query-activities --components -a android.intent.action.{action} -t '{type}'"))
+        if len(entries) != 1 or "LinkShareActivity" not in entries[0]: fail(f"DroidDrop in the share menu for {action} {type}: {entries}")
+    print("ok  DroidDrop is in the share menu once, for everything")
+
     def share(extra, type="text/plain"):
         adb(f"am start -W -a android.intent.action.SEND -t {type} {extra} -n {PKG}/.link.LinkShareActivity")
 
 
-    adb("screencap -p /sdcard/Pictures/shared.png")
-    adb("content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/shared.png")
-    row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
-        "content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='shared.png'\"")))
-    share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/images/media/{row[0]}", "image/png")
+    def picture(name):
+        adb(f"screencap -p /sdcard/Pictures/{name}")
+        adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/{name}")
+        row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
+            f"content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='{name}'\"")))
+        return f"content://media/external/images/media/{row[0]}"
+
+    # As a person does it: another app's Share button, and then one tap in Android's own menu.
+    subprocess.run(["adb", "install", "-r", PLAYER], check=True, capture_output=True)
+    adb(f"am start -W --grant-read-uri-permission -d {picture('menu.png')} -t image/png -n test.droiddrop.player/player.ShareActivity")
+    time.sleep(3)
+    shot("6-share-menu")
+    tap("DroidDrop", scroll=True, exact=True)  # pulls the menu up when it's further down
+    wait("the picture from the share menu, without another question", lambda: "menu.png" in mac()["files"])
+    want = adb("sha256sum /sdcard/Pictures/menu.png").split(" ")[0]
+    if hashlib.sha256(open(f"{RECEIVED}/menu.png", "rb").read()).hexdigest() != want: fail("the picture from the share menu differs")
+    print("ok  one tap in Android's share menu sends a picture to the Mac")
+
+    share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM {picture('shared.png')}", "image/png")
     wait("the shared file", lambda: "shared.png" in mac()["files"])
     want = adb("sha256sum /sdcard/Pictures/shared.png").split(" ")[0]
     if hashlib.sha256(open(f"{RECEIVED}/shared.png", "rb").read()).hexdigest() != want: fail("the shared file differs")
@@ -1227,6 +1255,7 @@ for part in (battery, notifications, apps, media, alarms, ringing, lock, files, 
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
         adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
+        adb("settings delete secure enabled_accessibility_services")  # or the Mac still controls the phone in the next part
         adb("svc wifi enable; cmd statusbar collapse; input keyevent KEYCODE_BACK")  # out of the Mac's screen, which has no tabs
         try: open_app(); tap("Mac", exact=True)  # where the next part starts
         except SystemExit as e: print(f"after {part.__name__}: {e!r}", flush=True)

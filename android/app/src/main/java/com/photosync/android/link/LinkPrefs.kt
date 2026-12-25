@@ -75,6 +75,9 @@ class LinkPrefs(context: Context) {
         get() = sp.getString("macInfo", null)
         set(v) = sp.edit().putString("macInfo", v).apply()
 
+    /** The name of the folder on the Mac that shared files go to. */
+    val inbox: String get() = MacInfo.parse(macInfo)?.inbox ?: "Downloads"
+
     fun savePairing(mac: PairedMac, port: Int) = sp.edit()
         .putString("macName", mac.name).putInt("port", port)
         .putString("key", Base64.getEncoder().encodeToString(mac.key)).putBoolean("enabled", true).apply()

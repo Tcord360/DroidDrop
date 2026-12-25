@@ -10,10 +10,10 @@ package com.photosync.android
  * if no cover is marked). Other frames can still be sent from Gallery › Share › DroidDrop.
  */
 enum class BurstMode(val label: String, val description: String) {
-    BEST("Best shot only", "The shot your phone picked. Share others with Send to Mac."),
+    BEST("Best shot only", "The shot your phone picked. Share others with DroidDrop."),
     ALL("All shots", "Every frame of a burst goes to Photos."),
     ALBUMS("All shots, album per burst", "Every frame, with each burst in its own album in Photos."),
-    NONE("Don't send bursts", "Bursts stay on the phone. Share the shots you want with Send to Mac.");
+    NONE("Don't send bursts", "Bursts stay on the phone. Share the shots you want with DroidDrop.");
 
     companion object {
         fun from(name: String?) = entries.firstOrNull { it.name == name } ?: BEST

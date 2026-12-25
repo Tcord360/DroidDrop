@@ -348,6 +348,20 @@ try:
     if os.path.exists(os.path.join(DOWNLOADS, name.replace(".bin", " (3).bin"))): fail("a repeated file was saved twice")
     print("ok  files from the phone land in Downloads, never outside it or over another file")
 
+    own = os.path.join(folder, "From my phone"); os.makedirs(own)
+    tell(f"inbox {own}")
+    if expect(w, "mac")[0]["inbox"] != "From my phone": fail("the phone doesn't hear where files go")
+    send_file(w, "own1", name, b"chosen"); expect(w, "file-ok")
+    if open(os.path.join(own, name), "rb").read() != b"chosen": fail("the file isn't in the chosen folder")
+    shutil.rmtree(own)  # as with a disk that's away
+    send_file(w, "own2", "away-" + name, b"away"); expect(w, "file-ok")
+    away = os.path.join(DOWNLOADS, "away-" + name)
+    if os.path.exists(own) or open(away, "rb").read() != b"away": fail("without the chosen folder it should go to Downloads")
+    os.remove(away)
+    tell("inbox")
+    if expect(w, "mac")[0]["inbox"] != "Downloads": fail("back to Downloads")
+    print("ok  files go to the folder chosen on the Mac, and to Downloads while it isn't there")
+
     w.send({"t": "file-begin", "id": "f3", "name": "half.bin", "size": 10})
     w.send({"t": "file-data", "id": "f3"}, b"half")
     w.send({"t": "file-end", "id": "f3"})
