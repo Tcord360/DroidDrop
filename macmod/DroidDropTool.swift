@@ -69,6 +69,7 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
     }
 
     func buildMenu(_ menu: NSMenu) {
+        for phone in model?.link.phones ?? [] { menu.addItem(ModMenu.disabled(model?.link.heading(phone) ?? phone.name)) }
         menu.addItem(ModMenu.disabled(statusText))
         if let model {
             let c = model.pairingCode
@@ -79,7 +80,9 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
         menu.addItem(.separator())
         menu.addItem(ModMenu.item("Show DroidDrop Panel…", target: self, action: #selector(showPanel)))
         for phone in model?.link.phones ?? [] {
-            let item = ModMenu.item("Send Files to \(phone.name)…", target: self, action: #selector(sendFiles))
+            // Files wait until the phone is connected.
+            let title = model?.link.online.contains(phone.id) == true ? "Send Files to \(phone.name)…" : "Send Files to \(phone.name) When Connected…"
+            let item = ModMenu.item(title, target: self, action: #selector(sendFiles))
             item.representedObject = phone.id
             menu.addItem(item)
             if model?.link.online.contains(phone.id) == true {
@@ -93,10 +96,10 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
                 control.representedObject = phone.id
                 menu.addItem(control)
             }
-            // Goes over adb, so it doesn't matter whether the rest is connected.
             if model?.link.mayHaveDex(phone) == true {
                 let dex = ModMenu.item("Samsung DeX from \(phone.name)", target: self, action: #selector(showDex))
                 dex.representedObject = phone.id
+                dex.isEnabled = model?.link.canStartDex(phone) == true
                 menu.addItem(dex)
             }
         }

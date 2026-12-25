@@ -276,6 +276,13 @@ final class LinkModel: ObservableObject {
     /// DeX goes over the connection, or over adb when a phone is on the cable. With the cable turned off here, only adb knows about one.
     func canStartDex(_ phone: LinkedPhone) -> Bool { online.contains(phone.id) || !cable.plugged.isEmpty || !cable.isOn }
 
+    /// For the top of a menu, like "Samsung SM-S721B: not connected".
+    func heading(_ phone: LinkedPhone) -> String {
+        guard online.contains(phone.id) else { return "\(phone.name): not connected" }
+        guard let b = battery[phone.id] else { return "\(phone.name): connected" }
+        return "\(phone.name): \(b.percent)%\(b.charging ? ", charging" : "")"
+    }
+
     // MARK: Messages
 
     private func handle(_ m: LinkMessage, from phone: LinkedPhone) {
