@@ -49,11 +49,25 @@ final class LinkModel: ObservableObject {
             notifier.ownIcons = ownIcons
         }
     }
+    /// Leaves out what this Mac also shows by itself.
+    @Published var hidesTwins: Bool {
+        didSet {
+            guard !isPreview else { return }
+            AppDefaults.store.set(hidesTwins, forKey: "phoneNoteTwins")
+            watchForTwins()
+        }
+    }
+    private var twins = TwinNotes()
+    private let banners = NativeBanners()
+    private(set) var hiddenTwins = 0
+    /// Notifications that wait a moment, because this Mac may show the same one.
+    private var waitingNotes: [String: (note: PhoneNote, phone: LinkedPhone, id: UUID)] = [:]
     @Published var showNotifications: Bool {
         didSet {
             guard !isPreview else { return }
             AppDefaults.store.set(showNotifications, forKey: "phoneNotifications")
             if showNotifications { askForNotifications() } else { notifier.removeAll() }
+            watchForTwins()
         }
     }
 
@@ -62,6 +76,8 @@ final class LinkModel: ObservableObject {
 
     /// Opens a website; the tests put something else here.
     var openPage: (_ url: URL, _ inBrowser: Bool) -> Void = { NoteLink.open($0, inBrowser: $1) }
+    /// Opens an app on this Mac, at a link when there is one.
+    var openApp: (_ app: URL, _ link: URL?, _ done: @escaping @MainActor (Bool) -> Void) -> Void = { MacApps.open($0, $1, done: $2) }
 
     let server: LinkServer?
     let storage: PhoneStorage
@@ -80,7 +96,7 @@ final class LinkModel: ObservableObject {
     let cable: Cable
     let calendars: CalendarSync
     private let isPreview: Bool
-    private let notifier: PhoneNotifier
+    let notifier: PhoneNotifier
     private let panels = LinkPanels()
     private let folder: URL
     private var phonesURL: URL { folder.appendingPathComponent("linked-phones.json") }
@@ -103,6 +119,7 @@ final class LinkModel: ObservableObject {
         noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
         gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
         ownIcons = d.bool(forKey: "phoneNoteIcons")
+        hidesTwins = d.bool(forKey: "phoneNoteTwins")
         gmailAccounts = preview ? [] : d.stringArray(forKey: "phoneGmailAccounts") ?? []
         otherGmail = preview ? [] : d.stringArray(forKey: "phoneGmailOthers") ?? []
         guard !preview else {
@@ -168,6 +185,7 @@ final class LinkModel: ObservableObject {
         notifier.ownIcons = ownIcons
         notifier.apps.askIcon = { [weak self] package, phone in self?.server?.send(["t": "icon-ask", "pkg": package], to: phone) }
         notifier.start()
+        watchForTwins()
         alarms.send = { [weak self] m, phone in self?.server?.send(m, to: phone) }
         let panel = AlarmPanel(alarms)
         alarms.show = { panel.show($0) }
@@ -286,7 +304,7 @@ final class LinkModel: ObservableObject {
             guard showNotifications, let note = PhoneNote(m), !mutedApps.contains(where: { $0.id == note.package }),
                   !alarms.isKnownMissed(note) else { return }
             noticeMailbox(of: note.link)
-            notifier.show(note, from: phone, severalPhones: phones.count > 1)
+            showUnlessTwin(note, from: phone)
         case "app-icon":
             guard let package = m.header["pkg"] as? String else { return }
             notifier.apps.iconCame(package, m.payload)
@@ -294,7 +312,10 @@ final class LinkModel: ObservableObject {
         case "apps": appsChanged(PhoneApp.list(m), on: phone)
         case "cal-state", "cal-changed", "cal-answer": calendars.heard(m, from: phone)
         case "note-gone":
-            if let key = m.header["key"] as? String { notifier.remove(key: key, phoneID: phone.id) }
+            if let key = m.header["key"] as? String {
+                waitingNotes[phone.id + key] = nil
+                notifier.remove(key: key, phoneID: phone.id)
+            }
         default: break // from a newer phone app
         }
     }
@@ -324,6 +345,11 @@ final class LinkModel: ObservableObject {
     /// A click on a notification.
     func open(_ note: NoteLink, from phoneID: String) {
         let onPhone = noteOpening == .phone || (note.isGmail && gmailOpening == .phone)
+        if noteOpening == .webApp, !onPhone, let app = MacApps.installed(for: note.package) {
+            return openApp(app, note.appLink) { [weak self] worked in
+                if !worked, let url = note.url { self?.openPage(url, false) }
+            }
+        }
         if !onPhone, let url = note.url {
             if note.isGmail, gmailOpening == .mail {
                 noticeMailbox(of: note)
@@ -334,6 +360,53 @@ final class LinkModel: ObservableObject {
         }
         guard let phone = phones.first(where: { $0.id == phoneID }) else { return }
         phoneScreen.start(phone, opening: note)
+    }
+
+    // MARK: Notifications that come in twice
+
+    var canSeeTwins: Bool { isPreview || NativeBanners.isAllowed }
+
+    private func watchForTwins() {
+        guard hidesTwins, showNotifications else {
+            banners.stop()
+            waitingNotes.values.forEach { showNow($0.note, from: $0.phone) }
+            waitingNotes = [:]
+            return
+        }
+        banners.contents = { [weak self] in self?.saw($0) }
+        banners.start(every: 2) // macOS tells about most of them at once
+    }
+
+    private func saw(_ shown: [TwinNotes.Banner]) {
+        for b in shown where twins.saw(b) {
+            for (key, w) in waitingNotes where TwinNotes.isSame(b, app: w.note.app, title: w.note.title, text: w.note.text) {
+                waitingNotes[key] = nil
+                hiddenTwins += 1
+            }
+        }
+    }
+
+    private func showUnlessTwin(_ note: PhoneNote, from phone: LinkedPhone) {
+        guard hidesTwins, !note.title.isEmpty else { return showNow(note, from: phone) }
+        banners.start(every: 2) // in case macOS has only just allowed it
+        guard NativeBanners.isAllowed else { return showNow(note, from: phone) }
+        if twins.hasTwin(app: note.app, title: note.title, text: note.text) { return hiddenTwins += 1 }
+        // Only what the Mac can also have waits: its own app is running, or it's a site that can send notifications.
+        guard MacApps.isRunning(for: note.package) || note.link.hasKnownSite else { return showNow(note, from: phone) }
+        let key = phone.id + note.key, id = UUID()
+        waitingNotes[key] = (note, phone, id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + TwinNotes.patience) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let w = self.waitingNotes[key], w.id == id else { return }
+                self.waitingNotes[key] = nil
+                self.showNow(w.note, from: w.phone)
+            }
+        }
+    }
+
+    private func showNow(_ note: PhoneNote, from phone: LinkedPhone) {
+        twins.shown(title: note.title.isEmpty ? note.app : note.title, text: note.text)
+        notifier.show(note, from: phone, severalPhones: phones.count > 1)
     }
 
     // MARK: Connected Gmail
