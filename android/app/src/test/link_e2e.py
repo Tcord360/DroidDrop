@@ -457,6 +457,7 @@ def alarms():
     set_alarm("Realstop")
     id = rings("Realstop", 150)
     tell(t="alarm-dismiss", id=id); stops(id)
+    adb("pm clear com.google.android.deskclock")  # or the snoozed one rings again ten minutes on, over a later part
     print("ok  the phone's real clock app")
 
 
@@ -554,6 +555,89 @@ def files():
     time.sleep(2)
     if adb(f"run-as {PKG} ls files/outbox").strip(): fail("sent files are still in the outbox")
     print("ok  reconnects by itself and sends what was waiting")
+
+
+def sending():
+    """How far a file is, and what happens with one for a Mac that's away."""
+    def notice(text): return text in adb("dumpsys notification --noredact")
+    def outbox(): return adb(f"run-as {PKG} ls files/outbox").split()
+    def texts(): return mac()["files"].count("Shared text.txt")
+    def share_text(text): adb(f"am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT {text} -n {PKG}/.link.LinkShareActivity")
+    def away():
+        post("/away", b"on")
+        time.sleep(3)  # the phone has to notice too
+
+    before = mac()
+    # A video: the app may read those itself. From adb, the right to read along with the share doesn't reach other files.
+    adb("dd if=/dev/urandom of=/sdcard/Movies/big.mp4 bs=1000000 count=40 2>/dev/null; content call --uri content://media/ --method scan_file --arg /sdcard/Movies/big.mp4")
+    row = wait("the file in the library", lambda: re.findall(r"_id=(\d+)", adb(
+        "content query --uri content://media/external/video/media --projection _id:_display_name --where \"_display_name='big.mp4'\"")))
+    post("/slow", b"1.5")
+    adb(f"am start -W -a android.intent.action.SEND -t video/mp4 --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/video/media/{row[0]} -n {PKG}/.link.LinkShareActivity")
+    wait("the notification with the time left", lambda: re.search(r"MB of 40 MB · .* left", adb("dumpsys notification --noredact")))
+    if not notice("Sending big.mp4"): fail("the notification doesn't name the file")
+    adb("cmd statusbar expand-notifications")
+    time.sleep(2)
+    shot("6-sending-notification")
+    adb("cmd statusbar collapse")
+    open_app()
+    for _ in range(4): adb("input swipe 500 700 500 1600 200")
+    wait("the progress in the app", lambda: find("MB of 40 MB · ") is not None and find("Sending big.mp4") is not None, 60)
+    shot("6-sending-app")
+    print("ok  the notification and the app say how far a file is and how long it takes")
+
+    tap("Cancel", exact=True)
+    wait("nothing left to send", lambda: not outbox())
+    post("/slow", b"0")
+    wait("the notification to go", lambda: not notice("Sending big.mp4"))
+    time.sleep(3)
+    now = mac()
+    if "big.mp4" in now["files"] or now["connects"] != before["connects"]: fail("cancelling didn't just stop the file")
+    adb("rm /sdcard/Movies/big.mp4")
+    print("ok  Cancel stops a file halfway")
+
+    n = texts()
+    away()
+    share_text("held")
+    wait("the question about a Mac that's away", lambda: find("Test Mac isn't connected") is not None)
+    shot("6-away")
+    tap("Send automatically")
+    tap("OK", exact=True)
+    time.sleep(2)
+    if notice("Waiting for Test Mac"): fail("the phone says a file goes that shouldn't")
+    post("/away", b"off")
+    wait("the phone to be back", lambda: mac()["online"], 120)
+    time.sleep(4)
+    if texts() != n: fail("it went without being asked")
+    open_app()
+    for _ in range(4): adb("input swipe 500 700 500 1600 200")
+    wait("the waiting file in the app", lambda: find("Waits until you send it") is not None)
+    shot("6-held")
+    tap("Send now", exact=True)
+    wait("the file that was held", lambda: texts() == n + 1)
+    if open(f"{RECEIVED}/Shared text.txt").read() != "held": fail("wrong text")
+    print("ok  with the switch off, a file waits until it's sent by hand")
+
+    away()
+    share_text("later")
+    wait("the question again", lambda: find("Test Mac isn't connected") is not None)
+    tap("Send automatically")  # it remembered that it was off
+    tap("OK", exact=True)
+    wait("the notification about the waiting file", lambda: notice("Waiting for Test Mac"))
+    post("/away", b"off")
+    wait("the file by itself", lambda: texts() == n + 2, 120)
+    if open(f"{RECEIVED}/Shared text.txt").read() != "later": fail("wrong text")
+    wait("an empty outbox", lambda: not outbox())
+    print("ok  with the switch on, it goes by itself when the Mac is back")
+
+    away()
+    share_text("never")
+    wait("the question once more", lambda: find("Test Mac isn't connected") is not None)
+    tap("Don't send", exact=True)
+    wait("the file to be gone", lambda: not outbox())
+    post("/away", b"off")
+    wait("the phone to be back again", lambda: mac()["online"], 120)
+    print("ok  Don't send drops it")
 
 
 def storage():
@@ -1249,13 +1333,14 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, lock, files, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
+for part in (battery, notifications, apps, media, alarms, ringing, lock, files, sending, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
         adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
         adb("settings delete secure enabled_accessibility_services")  # or the Mac still controls the phone in the next part
+        post("/away", b"off"); post("/slow", b"0")
         adb("svc wifi enable; cmd statusbar collapse; input keyevent KEYCODE_BACK")  # out of the Mac's screen, which has no tabs
         try: open_app(); tap("Mac", exact=True)  # where the next part starts
         except SystemExit as e: print(f"after {part.__name__}: {e!r}", flush=True)
