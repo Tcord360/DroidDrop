@@ -4,5 +4,7 @@
         <!-- For src/test/dex_e2e.py. Not in the app people get, which is the release build. -->
         <activity android:name="com.photosync.android.dex.DexTestPage" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+        <!-- For src/test/link_e2e.py. -->
+        <receiver android:name="com.photosync.android.cable.TestRadio" android:exported="true" />
     </application>
 </manifest>

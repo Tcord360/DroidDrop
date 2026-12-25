@@ -8,6 +8,7 @@
 // "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture",
+// "near <port>" (like "cable", for Bluetooth), "slow send|wait|cancel" (the answer about files that take long by Bluetooth), "anyway",
 // "unlock", "lock-real" (locks this Mac, not just for the phone).
 // It accepts every pairing request.
 
@@ -81,6 +82,7 @@ MainActor.assumeIsolated {
     link.onLog = { text, _, isError in print(isError ? "ERROR" : "LOG", text) }
 
     link.cable.port = { [server = link.server!] in $0 == "link" ? server.port : $0 == "echo" ? UInt16(ProcessInfo.processInfo.environment["ECHO_PORT"] ?? "") : nil }
+    link.bluetooth.port = { [server = link.server!] in $0 == "link" || $0 == "photos" ? server.port : nil }
     link.cable.token = { $0 == Cable.hash(ofToken: "secret") ? "secret" : nil }
 
     // Not for real: a locked Mac can't do the rest of the tests. "lock-real" does it.
@@ -247,6 +249,14 @@ MainActor.assumeIsolated {
             let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(parts[1])!, using: .tcp)
             c.start(queue: .global())
             link.cable.use(test: StreamCarrier(c))
+        case "near":
+            let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(parts[1])!, using: .tcp)
+            c.start(queue: .global())
+            link.bluetooth.use(StreamCarrier(c))
+        case "slow":
+            let answer: LinkModel.SlowAnswer = parts[1] == "send" ? .send : parts[1] == "wait" ? .wait : .cancel
+            link.askSlow = { files, size, _ in print("ASKED", files.count, size, Bluetooth.time(for: size)); return answer }
+        case "anyway": link.transfers.filter(link.waitsForWifi).forEach(link.sendAnyway)
         case "screen-look": Task { print("SCREEN", await ScreenPermission.look(for: nil)) }
         case "screen-asks": Task { print("SCREEN", await ScreenPermission.set(asks: parts[1] == "yes", on: "R5CX")) }
         case "cable-state": print("CABLE", link.cable.serials)

@@ -18,13 +18,15 @@ import java.util.concurrent.TimeUnit
  * Many connections over one cable. Each starts at a port of this phone that only this phone can reach, has
  * a name, and ends at DroidDrop on the Mac (CableMux.swift). README.md describes the protocol.
  *
- * [greeting] adds to what the Mac hears first. [onMac] gets the Mac's answer, or null when it's gone.
+ * [greeting] adds to what the Mac hears first. [onMac] gets the Mac's answer, or null when it's gone. [slow] is for
+ * Bluetooth: it keeps little waiting, says less by itself, and ends when nothing uses it any more.
  */
 class CableMux(
     private val input: InputStream,
     private val output: OutputStream,
     private val greeting: (session: String) -> JSONObject,
     private val onMac: (JSONObject?) -> Unit,
+    private val slow: Boolean = false,
 ) {
     companion object {
         const val HELLO = 0; const val PING = 1; const val PONG = 2; const val OPEN = 3; const val DATA = 4
@@ -35,6 +37,8 @@ class CableMux(
         const val WINDOW = 512 * 1024
         val MAGIC = "DroidDrop cable\n".toByteArray()
         private const val SILENCE_NS = 20_000_000_000L
+        private const val SLOW_SILENCE_NS = 45_000_000_000L
+        private const val UNUSED_NS = 15_000_000_000L
 
         fun frame(kind: Int, stream: Int = 0, payload: ByteArray = ByteArray(0), at: Int = 0, n: Int = payload.size): ByteArray =
             ByteBuffer.allocate(HEADER + n).put(kind.toByte()).putInt(stream).putShort(n.toShort()).put(payload, at, n).array()
@@ -61,6 +65,11 @@ class CableMux(
     private var isUp = false
     private var ended = false
     @Volatile private var lastHeard = System.nanoTime()
+    private var lastUsed = System.nanoTime()
+    /** Called once, when it ends. Set before [run]. */
+    @Volatile var onEnd: () -> Unit = {}
+    /** Whether something goes over it right now. */
+    val isUsed: Boolean get() = synchronized(lock) { streams.isNotEmpty() }
     private val threads = Executors.newCachedThreadPool { r -> Thread(r, "cable").apply { isDaemon = true } }
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "cable-timer").apply { isDaemon = true } }
 
@@ -68,7 +77,7 @@ class CableMux(
     fun run() {
         startOver()
         threads.execute(::write)
-        timer.scheduleWithFixedDelay(::tick, 2, 2, TimeUnit.SECONDS)
+        (if (slow) 8L else 2L).let { timer.scheduleWithFixedDelay(::tick, it, it, TimeUnit.SECONDS) }
         try { read() } catch (_: IOException) {} finally { end() }
     }
 
@@ -78,6 +87,7 @@ class CableMux(
         timer.shutdownNow()
         lost()
         threads.shutdown()
+        onEnd()
     }
 
     /** Introduces this phone again, for example when it has another Mac's token now. */
@@ -112,7 +122,13 @@ class CableMux(
     }
 
     private fun tick() {
-        val quiet = System.nanoTime() - lastHeard > SILENCE_NS
+        val now = System.nanoTime()
+        val quiet = now - lastHeard > if (slow) SLOW_SILENCE_NS else SILENCE_NS
+        val unused = synchronized(lock) {
+            if (streams.isNotEmpty()) lastUsed = now
+            slow && now - lastUsed > UNUSED_NS
+        }
+        if (slow && (quiet || unused)) return end() // finding the Mac again starts a new one
         synchronized(lock) {
             if (ended) return
             // Not the greeting's own answer: a Mac app that starts later has to hear it too.
@@ -264,7 +280,7 @@ class CableMux(
             val from = s.socket.getInputStream()
             val buffer = ByteArray(64 * 1024)
             while (true) {
-                synchronized(lock) { while (s.waiting > 128 * 1024 && streams[s.id] === s) lock.wait() }
+                synchronized(lock) { while (s.waiting > (if (slow) 16 else 128) * 1024 && streams[s.id] === s) lock.wait() }
                 val n = from.read(buffer)
                 synchronized(lock) {
                     if (streams[s.id] !== s) return

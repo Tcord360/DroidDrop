@@ -85,13 +85,15 @@ final class DroidDropTool: NSObject, MacModPlugin, NSPopoverDelegate {
             let item = ModMenu.item(title, target: self, action: #selector(sendFiles))
             item.representedObject = phone.id
             menu.addItem(item)
-            if model?.link.online.contains(phone.id) == true {
+            if model?.link.isFast(phone) == true {
                 let storage = ModMenu.item("Open \(phone.name)'s Storage", target: self, action: #selector(openStorage))
                 storage.representedObject = phone.id
                 menu.addItem(storage)
                 let screen = ModMenu.item("Show \(phone.name)'s Screen", target: self, action: #selector(showScreen))
                 screen.representedObject = phone.id
                 menu.addItem(screen)
+            }
+            if model?.link.online.contains(phone.id) == true {
                 let control = ModMenu.item("Control \(phone.name)", target: self, action: #selector(controlPhone))
                 control.representedObject = phone.id
                 menu.addItem(control)

@@ -195,6 +195,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
 
     private func add(_ item: PhoneMenuItem, _ phone: LinkedPhone?, to menu: NSMenu) {
         let online = phone.map { link.online.contains($0.id) } ?? true
+        let fast = phone.map(link.isFast) ?? true // more than Bluetooth
         let symbol = item.symbol
         switch item {
         case .battery:
@@ -212,7 +213,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         case .storage:
             guard let phone else { return }
             let opening = link.storage.states[phone.id] == .opening
-            menu.addItem(row(opening ? "Opening Phone Storage…" : "Open Phone Storage", symbol, enabled: online && !opening) { [link] in
+            menu.addItem(row(opening ? "Opening Phone Storage…" : "Open Phone Storage", symbol, enabled: fast && !opening) { [link] in
                 link.storage.open(phone)
             })
             if link.storage.isOpen(phone.id) {
@@ -220,10 +221,10 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             }
         case .camera:
             guard let phone else { return }
-            menu.addItem(row("Open Camera Photos", symbol, enabled: online) { [link] in link.storage.open(phone, camera: true) })
+            menu.addItem(row("Open Camera Photos", symbol, enabled: fast) { [link] in link.storage.open(phone, camera: true) })
         case .screen:
             guard let phone else { return }
-            menu.addItem(row("Show Phone Screen", symbol, enabled: online) { [link] in link.phoneScreen.start(phone) })
+            menu.addItem(row("Show Phone Screen", symbol, enabled: fast) { [link] in link.phoneScreen.start(phone) })
         case .dex:
             guard let phone, link.mayHaveDex(phone) else { return }
             menu.addItem(row("DeX on This Mac", symbol, enabled: link.canStartDex(phone)) { [link] in link.dexScreen.start(phone) })

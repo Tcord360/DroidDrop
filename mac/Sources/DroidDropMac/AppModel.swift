@@ -238,7 +238,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.handle(event) }
         }
         self.service = service
-        link.cable.port = { [weak service, weak server = link.server] name in
+        let doors: @Sendable (String) -> UInt16? = { [weak service, weak server = link.server] name in
             switch name {
             case "photos": return service?.port
             case "link": return server?.port
@@ -246,12 +246,15 @@ final class AppModel: ObservableObject {
             default: return nil
             }
         }
+        link.cable.port = doors
+        link.bluetooth.port = doors
         link.server?.steadyPort = { [weak service] name in name == "photos" ? service?.port : nil }
         link.cable.token = { [store] hash in store.allDevices().first { Cable.hash(ofToken: $0.token) == hash }?.token }
         applySleepSettings()
         if sleepSyncEnabled && SleepHelper.needsUpdate { installSleepHelper() }
         service.start()
         link.cable.start()
+        link.bluetooth.start()
         clip.startOrStop()
         refresh(scanDisk: true)
         startImports() // anything left over from last time

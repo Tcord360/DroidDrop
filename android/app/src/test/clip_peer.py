@@ -113,14 +113,14 @@ class Phone:
         w.sock.close()
         self.key = key
 
-    def connect(self, key=None, tunnel=None):
+    def connect(self, key=None, tunnel=None, way=None):
         w = self._connect()
         n_p = os.urandom(16)
         w.write_plain({"t": "hello", "v": 1, "id": self.id, "n": b64(n_p)})
         m = w.read_plain()
         if m["t"] == "error": raise PermissionError(m["code"])
         w.secure(key or self.key, n_p, unb64(m["n"]))
-        w.send({"t": "ready", "name": self.name, **({"tunnel": tunnel} if tunnel else {})})
+        w.send({"t": "ready", "name": self.name, **({"tunnel": tunnel} if tunnel else {}), **({"way": way} if way else {})})
         assert w.recv()[0]["t"] == "ready"
         return w
 

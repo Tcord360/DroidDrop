@@ -17,6 +17,7 @@ import com.photosync.android.MacClient
 import com.photosync.android.Prefs
 import com.photosync.android.R
 import com.photosync.android.UnauthorizedException
+import com.photosync.android.cable.Bluetooth
 import com.photosync.android.cable.Cable
 import com.photosync.android.calendar.CalendarLink
 import com.photosync.android.clip.ClipLink
@@ -64,6 +65,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         SwitchItem(R.drawable.sym_sync, "Connection", when {
             !on -> "Off"
             state.connected && state.cable -> "Connected with a cable"
+            state.connected && state.bluetooth -> "Connected by Bluetooth. Photos, screens and storage wait for something faster."
             state.connected -> "Connected"
             else -> "Looking for your Mac…"
         }, on) {
@@ -74,8 +76,9 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             state.problem?.let { Detail(it, error = true) }
             state.event?.let { Detail(it) }
         }
+        if (Bluetooth.isSupported) BluetoothOption(prefs, info, connected = on && state.connected)
     }
-    ControlCard(connected = on && state.connected, dex = info?.dex == true)
+    ControlCard(connected = on && state.connected, bluetooth = state.bluetooth, dex = info?.dex == true)
     Group("Phone and Mac") {
         SwitchItem(R.drawable.sym_notifications, "Notifications on your Mac",
             if (allowed) "Close them or reply from the Mac" else "Allow access to see and answer them there",
@@ -95,9 +98,10 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         CalendarOption(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
             info != null && info.files == null -> "Update DroidDrop on your Mac to open them here"
+            state.connected && state.bluetooth -> TOO_SLOW
             state.connected -> "Open, change and download them. They're in Android's Files app too."
             else -> "Works once your Mac is connected"
-        }, onClick = if (state.connected && info?.files != null) ({ context.startActivity(Intent(context, MacFilesActivity::class.java)) }) else null)
+        }, onClick = if (state.connected && !state.bluetooth && info?.files != null) ({ context.startActivity(Intent(context, MacFilesActivity::class.java)) }) else null)
         Item(R.drawable.sym_download, "Files", "Share a file and choose DroidDrop: it goes straight to ${info?.inbox ?: prefs.inbox} on your Mac, where you can choose another folder. Files from your Mac arrive in Download, in the DroidDrop folder.")
         Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DroidDrop on your Mac and it rings, even on silent")
         Item(R.drawable.sym_link_off, "Disconnect Phone and Mac", onClick = { disconnect = true })
@@ -123,6 +127,36 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             }) { Text("App info") }
         },
     )
+}
+
+/** What's too much for Bluetooth says this. */
+const val TOO_SLOW = "Too much for Bluetooth. It works with Wi-Fi, a hotspot or a cable."
+
+@Composable
+private fun BluetoothOption(prefs: LinkPrefs, info: MacInfo?, connected: Boolean) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(prefs.bluetooth) }
+    var allowed by remember { mutableStateOf(Bluetooth.isAllowed(context)) }
+    fun turn(value: Boolean) { on = value; prefs.bluetooth = value; LinkService.bluetoothChanged(context) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = Bluetooth.isAllowed(context)
+        // After two times "no", Android doesn't ask any more: then it's only in the app's settings.
+        if (allowed) turn(true) else context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    }
+    SwitchItem(R.drawable.sym_bluetooth, "Bluetooth as a backup", when {
+        !allowed || !on -> "For notifications, copied text and small files when there's no Wi-Fi, hotspot or cable"
+        !Bluetooth.radio.isOn(context) -> "Turn on Bluetooth on this phone"
+        info == null -> "It starts once your Mac is connected"
+        info.bluetooth == null -> "Update DroidDrop on your Mac first"
+        info.bluetooth == "on" -> "Ready for when there's no Wi-Fi, hotspot or cable"
+        prefs.bluetoothUntold && !connected -> "It starts once your Mac is connected"
+        info.bluetooth == "off" -> "Turned off on your Mac, in DroidDrop's settings under Phone"
+        info.bluetooth == "denied" -> "Your Mac has to allow it: System Settings › Privacy & Security › Bluetooth"
+        info.bluetooth == "unpowered" -> "Turn on Bluetooth on your Mac"
+        info.bluetooth == "missing" -> "Update MacMod's on your Mac first"
+        info.bluetooth == "none" -> "Your Mac can't do this"
+        else -> "Look at your Mac: it asks whether DroidDrop may use Bluetooth"
+    }, allowed && on) { if (allowed || !it) turn(it) else ask.launch(Bluetooth.PERMISSIONS) }
 }
 
 /** Locks the Mac with one tap. */

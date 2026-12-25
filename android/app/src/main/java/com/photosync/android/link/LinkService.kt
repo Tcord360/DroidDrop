@@ -27,10 +27,12 @@ import com.photosync.android.MacClient
 import com.photosync.android.MainActivity
 import com.photosync.android.Prefs
 import com.photosync.android.R
+import com.photosync.android.cable.Bluetooth
 import com.photosync.android.cable.Cable
 import com.photosync.android.calendar.CalendarLink
 import com.photosync.android.clip.ClipLink
 import com.photosync.android.clip.ClipMessage
+import com.photosync.android.clip.ClipSyncService
 import com.photosync.android.clip.RefusedException
 import com.photosync.android.control.MacControl
 import com.photosync.android.control.MacScreen
@@ -45,6 +47,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,7 +55,7 @@ import java.util.concurrent.TimeUnit
  * It's Clipboard sync's connection (ClipLink) to another port, with other messages; README.md lists them.
  */
 class LinkService : Service() {
-    data class State(val connected: Boolean = false, val cable: Boolean = false, val problem: String? = null, val event: String? = null)
+    data class State(val connected: Boolean = false, val cable: Boolean = false, val bluetooth: Boolean = false, val problem: String? = null, val event: String? = null)
 
     companion object {
         private const val CHANNEL = "link"
@@ -61,6 +64,8 @@ class LinkService : Service() {
         private const val RING_NOTIFICATION = 79
         private const val STOP_RINGING = "com.photosync.android.STOP_RINGING"
         private const val TAG = "Link"
+        /** Seconds between looking for something better than Bluetooth after a change; a network can take a while. */
+        private val SEEK_AGAIN = longArrayOf(10, 30)
 
         val state = MutableStateFlow(State())
         /** About the paired Mac, once it answered since the app started. */
@@ -120,6 +125,12 @@ class LinkService : Service() {
         /** The person changed whether the Mac may open the storage, or came back from Android's settings. */
         fun storageChanged() { running?.sendStorage() }
 
+        /** The person changed whether Bluetooth may be used, or allowed it. */
+        fun bluetoothChanged(context: Context) {
+            if (!LinkPrefs(context).bluetooth) ClipSyncService.leaveBluetooth()
+            running?.bluetoothChanged()
+        }
+
         /** The person changed whether the Mac may merge the calendars. */
         fun calendarsChanged() { running?.calendars?.tell() }
 
@@ -149,8 +160,14 @@ class LinkService : Service() {
     @Volatile private var wired = false
     /** [link] goes on by itself when the cable comes in or out. */
     @Volatile private var steady = false
-    /** A connection over the cable that takes over from the one over Wi-Fi. */
-    @Volatile private var successor: ClipLink? = null
+    /** [link] goes over Bluetooth, until there's something better. */
+    @Volatile private var near = false
+    /** A connection over the cable that takes over from the one over Wi-Fi, or either one from Bluetooth. */
+    @Volatile private var successor: Way? = null
+    private class Way(val link: ClipLink, val wired: Boolean = false, val steady: Boolean = false, val near: Boolean = false)
+    /** Looks for something better than Bluetooth. */
+    private val seeker = Executors.newSingleThreadScheduledExecutor()
+    private var seeking: ScheduledFuture<*>? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
     @Volatile private var lastStatus = ""
@@ -203,6 +220,7 @@ class LinkService : Service() {
         unregisterReceiver(battery)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         timer.shutdownNow()
+        seeker.shutdownNow()
         files.shutdownNow()
         sender.shutdown()
         worker?.interrupt()
@@ -211,7 +229,7 @@ class LinkService : Service() {
         calendars.close()
         val open = link
         val dex = dexTunnel
-        Thread { open?.close(); successor?.close(); dex?.close(); closeTunnels() }.start() // closing touches the network
+        Thread { open?.close(); successor?.link?.close(); dex?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
 
@@ -232,14 +250,16 @@ class LinkService : Service() {
             val asked = System.currentTimeMillis()
             timer.execute { ping() }
             Cable.networkChanged()
+            if (near) seek(1, *SEEK_AGAIN)
             // Generous, because a big file on its way can hold up the answer.
-            timer.schedule({ if (lastHeard < asked) link?.close() }, 10, TimeUnit.SECONDS)
+            timer.schedule({ if (lastHeard < asked) link?.close() }, if (near) 20 else 10, TimeUnit.SECONDS)
         }
     }
 
     private fun cableChanged() {
         wake.offer(Unit)
         if (steady && link != null) update { it.copy(cable = Cable.isUp) }
+        else if (near) seek(0, *SEEK_AGAIN)
         else if (Cable.isUp) runCatching { timer.execute(::moveToCable) }
     }
 
@@ -249,16 +269,39 @@ class LinkService : Service() {
      */
     private fun moveToCable() {
         val old = link ?: return
-        if (stopped || wired || steady || !Cable.isUp) return
+        if (stopped || wired || steady || near || !Cable.isUp) return
         val key = prefs.key ?: return
         // A file starts over on another connection: let it finish first.
         if (awaiting.isNotEmpty() || receiver.isBusy) { timer.schedule(::moveToCable, 3, TimeUnit.SECONDS); return }
         val next = runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.getOrNull()
             ?: return timer.schedule(::moveToCable, 3, TimeUnit.SECONDS).run {}
-        val late = synchronized(tunnels) { (link !== old || stopped).also { if (!it) successor = next } }
+        val late = synchronized(tunnels) { (link !== old || stopped).also { if (!it) successor = Way(next, wired = true) } }
         if (late) return next.close()
         // Usually the Mac already did.
         timer.schedule({ old.close() }, 2, TimeUnit.SECONDS)
+    }
+
+    /** While it goes over Bluetooth: looks for something better after so many seconds, and again after each of [then]. */
+    private fun seek(seconds: Long, vararg then: Long) {
+        runCatching {
+            synchronized(seeker) {
+                seeking?.cancel(false)
+                seeking = seeker.schedule({ if (!leaveBluetooth()) seek(then.firstOrNull() ?: 120, *then.drop(1).toLongArray()) }, seconds, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    /** Goes on over Wi-Fi, a hotspot or the cable, if one of them leads to the Mac. A file starts over there, which is still faster. */
+    private fun leaveBluetooth(): Boolean {
+        val old = link ?: return true
+        if (stopped || !near) return true
+        val better = Reach().run { known() ?: around() } ?: return false
+        val late = synchronized(tunnels) { (link !== old || stopped).also { if (!it) successor = better } }
+        if (late) { better.link.close(); return true }
+        Log.i(TAG, "Leaves Bluetooth")
+        runCatching { timer.schedule({ old.close() }, 2, TimeUnit.SECONDS) }
+        ClipSyncService.leaveBluetooth()
+        return true
     }
 
     private fun ping() = post(JSONObject().put("t", "ping"))
@@ -285,19 +328,23 @@ class LinkService : Service() {
         while (!stopped) {
             val moved = successor
             successor = null
-            val open = if (moved != null) moved.also { wired = true; steady = false } else connect(search = attempt != 1)
-            if (open != null) {
+            val way = moved ?: connect(search = attempt != 1)
+            if (way != null) {
+                val open = way.link
+                wired = way.wired; steady = way.steady; near = way.near
                 attempt = 0
                 awaiting.clear()
                 link = open
                 lastHeard = System.currentTimeMillis()
-                update { it.copy(connected = true, cable = wired || steady && Cable.isUp, problem = null) }
+                update { it.copy(connected = true, cable = wired || steady && Cable.isUp, bluetooth = near, problem = null) }
+                if (near) seek(2, *SEEK_AGAIN)
                 lastStatus = ""
                 lastStorage = ""
                 sendStatus()
                 sendStorage()
                 calendars.tell()
                 sendDex()
+                sendBluetooth()
                 askAboutMac()
                 if (moved == null) MediaLink.connected(this)
                 Alarms.tellAll(this)
@@ -308,17 +355,17 @@ class LinkService : Service() {
                 } catch (e: Exception) {
                     Log.i(TAG, "Disconnected: $e")
                 } finally {
-                    synchronized(tunnels) { link = successor }
+                    synchronized(tunnels) { link = successor?.link }
                     open.close()
                     receiver.reset()
                     if (link == null) lost()
                 }
-                if (link != null && !stopped) continue // it moved to the cable
+                if (link != null && !stopped) continue // it moved to the cable, or away from Bluetooth
             }
             if (stopped) break
             try {
                 // The Mac joins this phone's hotspot some time after it starts, and nothing says when.
-                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else 180L
+                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else if (Bluetooth.isReady(this)) 90L else 180L
                 if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)].coerceAtMost(most), TimeUnit.SECONDS) != null) attempt = 0 else attempt++
             } catch (_: InterruptedException) { break }
         }
@@ -331,34 +378,54 @@ class LinkService : Service() {
         MacControl.lost()
         MediaLink.lost()
         main.post { ringer.stop() } // nobody could stop it from the Mac any more
-        if (!stopped) update { it.copy(connected = false, cable = false) }
+        if (!stopped) update { it.copy(connected = false, cable = false, bluetooth = false) }
     }
 
-    /** Tries the cable, then the address that worked last, asks the Mac for its current port, then looks around the network. */
-    private fun connect(search: Boolean): ClipLink? {
-        val key = prefs.key ?: return null
-        val photos = Prefs(this)
+    /** Tries the ways that worked before, then Bluetooth, then looks around the network. */
+    private fun connect(search: Boolean): Way? {
+        val reach = Reach()
+        reach.known()?.let { return it }
+        // Before looking around, which takes longer. When that would have worked too, it moves there soon after.
+        if (!stopped) Bluetooth.connect(this) { reach.link(Bluetooth.LINK) }?.let { return Way(it, near = true) }
+        if (search) reach.around()?.let { return it }
+        if (!stopped) update {
+            it.copy(connected = false, problem = if (reach.refused) "Your Mac doesn't know this phone any more. Disconnect and connect again." else null)
+        }
+        return null
+    }
+
+    /** One try to get to the Mac over the cable or a network. */
+    private inner class Reach {
+        private val key = prefs.key
+        private val photos = Prefs(this@LinkService)
+        /** The Mac doesn't know this phone. */
         var refused = false
-        fun attempt(host: String, port: Int): ClipLink? = try {
-            ClipLink.connect(host, port, prefs.phoneId, prefs.phoneName, key)
-        } catch (e: RefusedException) {
+            private set
+
+        fun link(host: String, port: Int = 0) = ClipLink.connect(host, port, prefs.phoneId, prefs.phoneName, key ?: throw IOException("Not paired"))
+
+        private fun attempt(host: String, port: Int = 0): ClipLink? = try { link(host, port) } catch (e: RefusedException) {
             refused = refused || e.code == "unknown-phone"; null
         } catch (e: Exception) { null }
 
-        wired = false
-        steady = true
-        attempt(Cable.STEADY, 0)?.let { return it }
-        steady = false
-        if (Cable.isUp) runCatching { ClipLink.connect(Cable.LINK, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
-        val host = photos.host?.takeIf { it != Cable.HOST && !LocalScan.isElsewhere(this, it) }
-        if (host != null) {
-            attempt(host, prefs.port)?.let { return it }
+        /** Tries the cable, then the address that worked last, and asks the Mac for its current port. */
+        fun known(): Way? {
+            if (key == null) return null
+            attempt(Cable.STEADY)?.let { return Way(it, steady = true) }
+            if (Cable.isUp) runCatching { link(Cable.LINK) }.onSuccess { return Way(it, wired = true) }
+            val host = photos.host?.takeIf { it != Cable.HOST && !LocalScan.isElsewhere(this@LinkService, it) } ?: return null
+            attempt(host, prefs.port)?.let { return Way(it) }
             val port = linkPort(host, photos.port)
-            if (port != null && port != prefs.port) attempt(host, port)?.let { prefs.savePort(port); return it }
+            if (port != null && port != prefs.port) attempt(host, port)?.let { prefs.savePort(port); return Way(it) }
+            return null
         }
-        val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()
-        Log.i(TAG, "Not at the last address. Looking around: ${search && canReach}, hotspot: ${LocalScan.hotspotPrefixes(this)}")
-        if (search && canReach && !stopped && !refused) {
+
+        /** Looks around the network. */
+        fun around(): Way? {
+            val hotspots = LocalScan.hotspotPrefixes(this@LinkService)
+            val canReach = LocalScan.onWifi(this@LinkService) || hotspots.isNotEmpty()
+            Log.i(TAG, "Not at the last address. Looking around: $canReach, hotspot: $hotspots")
+            if (!canReach || stopped || refused || key == null) return null
             val macs = runCatching { runBlocking { Discovery(this@LinkService).discover() } }.getOrDefault(emptyList())
                 .sortedByDescending { it.serviceName == photos.serviceName }
             for (mac in macs) {
@@ -367,15 +434,12 @@ class LinkService : Service() {
                     // It has the paired key, so this really is our Mac: photos can use the address too.
                     prefs.savePort(port); photos.host = mac.host; photos.port = mac.port
                     // Now that it's found, a connection that stays when the cable comes in or out.
-                    attempt(Cable.STEADY, 0)?.let { better -> steady = true; it.close(); return better }
-                    return it
+                    attempt(Cable.STEADY)?.let { better -> it.close(); return Way(better, steady = true) }
+                    return Way(it)
                 }
             }
+            return null
         }
-        if (!stopped) update {
-            it.copy(connected = false, problem = if (refused) "Your Mac doesn't know this phone any more. Disconnect and connect again." else null)
-        }
-        return null
     }
 
     private fun linkPort(host: String, port: Int): Int? = runCatching { MacClient(host, port).pingInfo().linkPort }.getOrNull()
@@ -435,6 +499,20 @@ class LinkService : Service() {
                 update { it.copy(event = if (m.type == "file-ok") "Your file is in ${prefs.inbox} on your Mac" else "A file didn't arrive. $error") }
             }
         }
+    }
+
+    // ---- Bluetooth ----
+
+    private fun bluetoothChanged() {
+        sendBluetooth()
+        if (near && !prefs.bluetooth) link?.close() else wake.offer(Unit)
+    }
+
+    /** The Mac takes part from when it's turned on here. Only the choice itself is told, so the Mac can still turn it off. */
+    private fun sendBluetooth() {
+        if (link == null || !prefs.bluetoothUntold) return
+        prefs.bluetoothUntold = false
+        post(JSONObject().put("t", "bluetooth").put("on", prefs.bluetooth))
     }
 
     /** Made when it's its turn, so several changes in a row all end with the latest. */
@@ -592,7 +670,7 @@ class LinkService : Service() {
     private fun update(change: (State) -> State) {
         var before: State
         do { before = state.value } while (!state.compareAndSet(before, change(before)))
-        if (before.connected != state.value.connected) main.post {
+        if (before.connected != state.value.connected || before.bluetooth != state.value.bluetooth) main.post {
             if (!stopped) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
         }
     }
@@ -600,7 +678,7 @@ class LinkService : Service() {
     private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_link)
         .setContentTitle("Phone and Mac")
-        .setContentText(if (state.value.connected) "Connected to ${prefs.macName}${if (state.value.cable) " with a cable" else ""}" else "Looking for ${prefs.macName}")
+        .setContentText(if (state.value.connected) "Connected to ${prefs.macName}${if (state.value.cable) " with a cable" else if (state.value.bluetooth) " by Bluetooth" else ""}" else "Looking for ${prefs.macName}")
         .setOngoing(true).setShowWhen(false).setSilent(true)
         .setPriority(NotificationCompat.PRIORITY_MIN)
         .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),

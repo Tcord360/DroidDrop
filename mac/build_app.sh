@@ -57,6 +57,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>DroidDrop connects to your Android phone over Bluetooth when there's no Wi-Fi, hotspot or cable, if you turn that on.</string>
     <key>NSBonjourServices</key>
     <array><string>_photosync._tcp</string><string>_macclip._tcp</string></array>
 </dict>

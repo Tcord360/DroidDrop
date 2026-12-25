@@ -99,6 +99,9 @@ final class CableMux: @unchecked Sendable {
     var onEnd: (() -> Void)?
 
     private let carrier: CableCarrier
+    /// Bluetooth: little is sent ahead, so that something small never waits long, and it ends when nothing uses it any more.
+    private let slow: Bool
+    private var lastUsed = DispatchTime.now()
     private let queue = DispatchQueue(label: "droiddrop.cable", qos: .userInitiated)
     private var buffer = Data()
     private var session: String?
@@ -129,13 +132,16 @@ final class CableMux: @unchecked Sendable {
         init(_ id: UInt32, _ connection: NWConnection) { self.id = id; self.connection = connection }
     }
 
-    init(_ carrier: CableCarrier) { self.carrier = carrier }
+    init(_ carrier: CableCarrier, slow: Bool = false) { self.carrier = carrier; self.slow = slow }
+
+    /// What goes to the carrier in one go, at most.
+    private var batchSize: Int { slow ? CableFrame.largest : CableFrame.largest * 4 }
 
     func start() {
         carrier.start(received: { [weak self] data in self?.queue.async { self?.received(data) } },
                       ended: { [weak self] in self?.queue.async { self?.finish() } })
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.schedule(deadline: .now() + 5, repeating: slow ? 10 : 5)
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
         queue.async { self.timer = timer }
@@ -153,10 +159,17 @@ final class CableMux: @unchecked Sendable {
     }
 
     private func tick() {
+        if slow {
+            // Finding each other again starts a new one.
+            if !streams.isEmpty { lastUsed = .now() }
+            if since(lastUsed) > 60 || since(lastHeard) > 45 { return finish() }
+        }
         guard session != nil else { return }
-        if Double(DispatchTime.now().uptimeNanoseconds - lastHeard.uptimeNanoseconds) > 20e9 { return endSession() }
+        if !slow, since(lastHeard) > 20 { return endSession() }
         say(.ping)
     }
+
+    private func since(_ then: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - then.uptimeNanoseconds) / 1e9 }
 
     private func endSession() {
         guard session != nil else { return }
@@ -195,7 +208,7 @@ final class CableMux: @unchecked Sendable {
 
     /// The phone thinks they're still talking, but this app started later or gave up on it.
     private func askAgain() {
-        guard Double(DispatchTime.now().uptimeNanoseconds - askedAgain.uptimeNanoseconds) > 1e9 else { return }
+        guard since(askedAgain) > 1 else { return }
         askedAgain = .now()
         say(.again)
     }
@@ -244,7 +257,7 @@ final class CableMux: @unchecked Sendable {
     }
 
     private func open(_ id: UInt32, _ name: String) {
-        guard session != nil, streams[id] == nil, streams.count < 200, let port = port?(name), let p = NWEndpoint.Port(rawValue: port)
+        guard session != nil, streams[id] == nil, streams.count < (slow ? 8 : 200), let port = port?(name), let p = NWEndpoint.Port(rawValue: port)
         else { return say(.reset, id) }
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
@@ -272,9 +285,9 @@ final class CableMux: @unchecked Sendable {
     // MARK: To the phone
 
     private func read(_ s: Stream) {
-        guard !s.isReading, !s.readAll, s.waiting < 128 * 1024 else { return }
+        guard !s.isReading, !s.readAll, s.waiting < (slow ? 16 : 128) * 1024 else { return }
         s.isReading = true
-        s.connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self, weak s] data, _, isComplete, error in
+        s.connection.receive(minimumIncompleteLength: 1, maximumLength: (slow ? 16 : 64) * 1024) { [weak self, weak s] data, _, isComplete, error in
             guard let self, let s, self.streams[s.id] === s else { return }
             s.isReading = false
             if let data {
@@ -317,11 +330,11 @@ final class CableMux: @unchecked Sendable {
         }
         guard control.isEmpty else { return batch }
         var tried = 0
-        while tried < turns.count, CableFrame.largest * 4 - batch.count > CableFrame.header {
+        while tried < turns.count, batchSize - batch.count > CableFrame.header {
             let id = turns.removeFirst()
             guard let s = streams[id] else { continue }
             turns.append(id)
-            let n = min(s.waiting, s.credit, CableFrame.largest - CableFrame.header, CableFrame.largest * 4 - batch.count - CableFrame.header)
+            let n = min(s.waiting, s.credit, CableFrame.largest - CableFrame.header, batchSize - batch.count - CableFrame.header)
             if n > 0 {
                 batch.append(CableFrame.make(.data, id, s.outgoing[s.sent..<s.sent + n]))
                 s.sent += n
@@ -329,7 +342,7 @@ final class CableMux: @unchecked Sendable {
                 tried = 0
                 read(s)
             } else { tried += 1 }
-            if s.waiting == 0, s.readAll, !s.saidEnd, CableFrame.largest * 4 - batch.count >= CableFrame.header {
+            if s.waiting == 0, s.readAll, !s.saidEnd, batchSize - batch.count >= CableFrame.header {
                 s.saidEnd = true
                 batch.append(CableFrame.make(.end, id))
                 closeIfDone(s)
