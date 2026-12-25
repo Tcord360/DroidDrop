@@ -43,9 +43,6 @@ enum UIRenderer {
                 VibrationTap(at: $0.0, strength: .init(rawValue: $0.1)!)
             }) { _ in }.background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance, to: outputDir.appendingPathComponent("pattern-\(name).png"))
-            render(MediaPanel(activity: model.link.phoneMedia.activity).background(Color(nsColor: .windowBackgroundColor)),
-                   appearance: appearance,
-                   to: outputDir.appendingPathComponent("media-\(name).png"))
             let calendars: [(String, AnyView)] = [("choose", AnyView(CalendarChooser(sync: model.link.calendars, choice: model.link.calendars.choice!))),
                                                   ("preview", AnyView(CalendarPreview(sync: model.link.calendars))),
                                                   ("review", AnyView(CalendarReviews(sync: model.link.calendars)))]
