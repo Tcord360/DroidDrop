@@ -245,7 +245,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText("Files go over the cable or your Wi-Fi, encrypted. A file on the phone that you delete in Finder is gone at once, not in the Trash.")
         }
-        MediaSettings(mac: link.macMedia, phone: link.phoneMedia, activity: link.phoneMedia.activity)
+        MediaSettings(mac: link.macMedia, phone: link.phoneMedia)
         FilesSettings(files: link.macFiles)
         ControlSettings(mac: link.macControl, phone: link.phoneControl)
         PointerKeysSettings()

@@ -21,10 +21,8 @@ cp helper/droiddrop-sleephelper.sh "$APP/Contents/Resources/"
 xcrun -sdk macosx swiftc -O -swift-version 5 -target "$BUILD_ARCH-apple-macos13.0" NoteApp/main.swift -o "$APP/Contents/Resources/NoteApp"
 # What adds a display for the phone (ExtraDisplay.swift).
 PhoneDisplay/build.sh "$APP/Contents/Resources" "$BUILD_ARCH"
-# What reads what's playing on this Mac (MacMedia.swift), and shows a Live Activity (MediaActivity.swift).
+# What reads what's playing on this Mac (MacMedia.swift).
 MediaRemoteAdapter/build.sh "$APP/Contents/Resources" "$BUILD_ARCH"
-LIVE="LiveActivity/build/DroidDrop Now Playing.app"
-if [ -d "$LIVE" ]; then cp -R "$LIVE" "$APP/Contents/Resources/"; else echo "Without the Live Activity: LiveActivity/build.sh makes it, with Xcode 27.3 or newer"; fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

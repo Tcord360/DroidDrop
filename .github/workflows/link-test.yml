@@ -95,6 +95,10 @@ jobs:
           launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
           sleep 3
           "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/icon_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/icons" screens-icons
+      # Also here, because the Apple silicon Macs above often have no place.
+      - name: Media both ways
+        if: always()
+        run: '"$RUNNER_TEMP/venv/bin/python" mac/Tests/link/media_test.py mac/.build/linktest "$RUNNER_TEMP/media"'
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens-icons, path: screens-icons, if-no-files-found: ignore }

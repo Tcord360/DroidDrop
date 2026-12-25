@@ -75,7 +75,7 @@ struct MediaTrack: Equatable {
 }
 
 enum MediaPicture {
-    /// A JPEG of at most `side` pixels, to send to a phone or keep in a Live Activity.
+    /// A JPEG of at most `side` pixels, to send to a phone.
     static func small(_ data: Data, side: Int, quality: Double = 0.8) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [

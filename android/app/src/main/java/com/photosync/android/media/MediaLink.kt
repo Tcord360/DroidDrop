@@ -35,7 +35,10 @@ object MediaLink {
 
     fun handle(context: Context, m: ClipMessage) = main.post {
         when (m.type) {
-            "media" -> if (LinkPrefs(context).macMedia) MacMedia.heard(context.applicationContext, m)
+            "media" -> if (LinkPrefs(context).macMedia) {
+                MacMedia.heard(context.applicationContext, m)
+                PhoneMedia.macChanged()
+            }
             "media-ask" -> PhoneMedia.asked(m.header.optBoolean("on"))
             "media-do" -> PhoneMedia.run(m.header.optString("do"), m.header.optLong("pos", -1))
         }
