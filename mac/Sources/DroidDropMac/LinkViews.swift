@@ -47,7 +47,7 @@ struct LinkSection: View {
                         Button("Connect") { cable.connect() }.glassButton().controlSize(.small)
                     }
                 }
-                if link.notificationsDenied && link.showNotifications && !link.phones.isEmpty {
+                if link.notificationsDenied && (link.showNotifications || link.notifiesOnConnect) && !link.phones.isEmpty {
                     Divider().padding(.leading, 46)
                     CardRow(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Notifications are off",
                             subtitle: "Allow them in System Settings") {
@@ -149,7 +149,11 @@ struct LinkSettings: View {
                 Text("Show the phone's notifications")
                 Text("Closing one here also clears it on the phone. Messages have a Reply button.")
             }
-            if link.notificationsDenied && link.showNotifications {
+            Toggle(isOn: $link.notifiesOnConnect) {
+                Text("Notify when the phone connects")
+                Text("Also in the phone's menu bar icon.")
+            }
+            if link.notificationsDenied && (link.showNotifications || link.notifiesOnConnect) {
                 HStack {
                     Label("macOS doesn't allow them yet", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     Spacer()

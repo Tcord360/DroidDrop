@@ -157,6 +157,21 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    private func connectedIdentifier(_ phoneID: String) -> String { "\(Self.prefix)connected.\(phoneID)" }
+
+    func showConnected(_ phone: LinkedPhone) {
+        let content = UNMutableNotificationContent()
+        content.title = "\(phone.name) connected"
+        content.body = "DroidDrop can reach your phone now."
+        content.sound = .default
+        // One per phone: a later one takes the place of the one before.
+        center?.add(UNNotificationRequest(identifier: connectedIdentifier(phone.id), content: content, trigger: nil))
+    }
+
+    func removeConnected(_ phoneIDs: [String]) {
+        center?.removeDeliveredNotifications(withIdentifiers: phoneIDs.map(connectedIdentifier))
+    }
+
     func showFile(_ url: URL, from phone: String) {
         let content = UNMutableNotificationContent()
         content.title = url.lastPathComponent
