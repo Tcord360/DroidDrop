@@ -71,6 +71,16 @@ final class LinkModel: ObservableObject {
         }
     }
 
+    /// A notification on this Mac each time a phone connects.
+    @Published var notifiesOnConnect: Bool {
+        didSet {
+            guard !isPreview else { return }
+            AppDefaults.store.set(notifiesOnConnect, forKey: "phoneConnectNotice")
+            if notifiesOnConnect { askForNotifications() } else { notifier.removeConnected(phones.map(\.id)) }
+        }
+    }
+    private var connectNotices = ConnectNotices()
+
     /// Where files from the phone go, when it isn't Downloads.
     @Published private(set) var chosenInbox: URL?
 
@@ -123,6 +133,7 @@ final class LinkModel: ObservableObject {
         let d = AppDefaults.store
         d.register(defaults: ["phoneNotifications": true])
         showNotifications = d.bool(forKey: "phoneNotifications")
+        notifiesOnConnect = d.bool(forKey: "phoneConnectNotice")
         noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
         gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
         ownIcons = d.bool(forKey: "phoneNoteIcons")
@@ -222,6 +233,11 @@ final class LinkModel: ObservableObject {
 
     private func onlineChanged(_ ids: Set<String>) {
         for id in ids.subtracting(online) { server?.send(["t": "apps-ask"], to: id) }
+        // Kept up to date while it's off, too: a phone that is already here isn't news when it's turned on.
+        let news = connectNotices.news(online: ids, at: Date())
+        if notifiesOnConnect {
+            for phone in phones where news.contains(phone.id) { notifier.showConnected(phone) }
+        }
         online = ids
         ringing.formIntersection(ids)
         storage.onlineChanged(ids, phones: phones)
@@ -348,12 +364,12 @@ final class LinkModel: ObservableObject {
 
     private func askForNotifications() {
         guard !phones.isEmpty else { return }
-        if showNotifications { notifier.requestAccess() }
+        if showNotifications || notifiesOnConnect { notifier.requestAccess() }
     }
 
     /// The person may have changed it in System Settings.
     func recheckNotifications() {
-        if showNotifications && !phones.isEmpty { notifier.checkAccess() }
+        if (showNotifications || notifiesOnConnect) && !phones.isEmpty { notifier.checkAccess() }
     }
 
     func openNotificationSettings() {

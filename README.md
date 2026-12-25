@@ -93,6 +93,7 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **What plays on the phone, on the Mac.** See and control it in the Mac menu, and in macOS's own media player: Now Playing in Control Center and the menu bar (from macOS 27.3 on a Live Activity), with the media keys. macOS has one place there, so what plays on the Mac itself goes first. Turn it off in Settings › Phone. When the phone only repeats what the Mac plays, like Spotify does on all your devices, it isn't shown. The phone needs access to notifications for this, because that's how Android lets one app control another's media.
 - **One calendar.** Turn on **Merge the Mac's and the phone's calendars** in Settings › Calendar on the Mac, and **Calendars on your Mac** on the phone. Events from Apple's calendars then also show on the phone, and Google's on the Mac, without signing in to Google. You choose which calendars take part and where copies go, and see what will happen before anything does. See [Merging calendars](#merging-calendars) for the rules.
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
+- **A notification when the phone connects**, if you turn it on in the phone icon's menu (*Notify When Phone Connects*) or in Settings › Phone. A connection that drops and is back within a minute stays quiet.
 
 ## Merging calendars
 

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What can be in the phone icon's menu. The raw values are saved, so don't rename them.
 enum PhoneMenuItem: String, CaseIterable, Identifiable {
-    case battery, sendFiles, storage, camera, screen, dex, control, ring, notifications, downloads, settings
+    case battery, sendFiles, storage, camera, screen, dex, control, ring, notifications, connectNotice, downloads, settings
     var id: String { rawValue }
 
     var title: String {
@@ -18,6 +18,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .control: return "Control Phone"
         case .ring: return "Ring Phone"
         case .notifications: return "Phone Notifications"
+        case .connectNotice: return "Connection Notification"
         case .downloads: return "Files from the Phone"
         case .settings: return "Settings"
         }
@@ -34,6 +35,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"
+        case .connectNotice: return "Tells you when the phone connects, if turned on"
         case .downloads: return "Opens the folder they arrive in"
         case .settings: return "DroidDrop's settings"
         }
@@ -50,6 +52,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .control: return "cursorarrow.rays"
         case .ring: return "bell.and.waves.left.and.right"
         case .notifications: return "bell.badge"
+        case .connectNotice: return "antenna.radiowaves.left.and.right"
         case .downloads: return "arrow.down.doc"
         case .settings: return "gearshape"
         }
@@ -59,7 +62,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
     var isPerPhone: Bool {
         switch self {
         case .battery, .sendFiles, .storage, .camera, .screen, .dex, .control, .ring: return true
-        case .notifications, .downloads, .settings: return false
+        case .notifications, .connectNotice, .downloads, .settings: return false
         }
     }
 }
@@ -239,6 +242,10 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         case .notifications:
             let row = row("Show Phone Notifications", symbol) { [link] in link.showNotifications.toggle() }
             row.state = link.showNotifications ? .on : .off
+            menu.addItem(row)
+        case .connectNotice:
+            let row = row("Notify When Phone Connects", symbol) { [link] in link.notifiesOnConnect.toggle() }
+            row.state = link.notifiesOnConnect ? .on : .off
             menu.addItem(row)
         case .downloads:
             menu.addItem(row("Open \(LinkModel.name(of: link.inbox))", symbol) { [link] in
