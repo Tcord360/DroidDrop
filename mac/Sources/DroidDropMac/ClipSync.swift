@@ -175,8 +175,20 @@ final class ClipSync: ObservableObject {
         let change = pasteboard.changeCount
         guard change != lastChange else { return }
         lastChange = change
-        guard sendToPhone, !phones.isEmpty else { return }
-        sendCurrent()
+        sendCopied(change, tries: 20)
+    }
+
+    /// Apps empty the clipboard first, which counts as the change, and then fill it: the text, and that it's a password.
+    private func sendCopied(_ change: Int, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            MainActor.assumeIsolated {
+                // Something newer has its own turn, also when it came from the phone.
+                guard let self, self.lastChange == change, self.pasteboard.changeCount == change,
+                      self.sendToPhone, !self.phones.isEmpty else { return }
+                if tries > 0, self.pasteboard.types?.isEmpty ?? true { return self.sendCopied(change, tries: tries - 1) }
+                self.sendCurrent()
+            }
+        }
     }
 
     /// Sends what's on the clipboard now, for the menu's "Send Clipboard Now".

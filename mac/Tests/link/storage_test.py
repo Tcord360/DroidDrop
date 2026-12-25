@@ -81,7 +81,7 @@ try:
     wait("the phone", lambda: state("online=1"), 60)
     time.sleep(1)
     m = menu()
-    for text in ("Test Phone (off)", "Send Files…", "Open Phone Storage", "Open Camera Photos", "Ring Phone", "DroidDrop Settings…"):
+    for text in ("Test Phone: connected (off)", "Send Files…", "Open Phone Storage", "Open Camera Photos", "Ring Phone", "DroidDrop Settings…"):
         if text not in m: fail(f"'{text}' is missing from the menu: {m}")
     mac.tell("menu-off ring"); mac.tell("menu-up storage")
     m = menu()

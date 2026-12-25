@@ -1168,7 +1168,8 @@ def hotspot():
     except SystemExit:
         print(adb("logcat -d -s Link:V | tail -15"), adb("ip -4 addr; dumpsys connectivity | grep NetworkAgentInfo | cut -c1-300"))
         raise
-    if "192.168.77.5" not in adb(f"run-as {PKG} cat shared_prefs/photosync.xml"): fail("it isn't connected over the hotspot")
+    # The Mac sees the connection a moment before the phone has saved the address.
+    wait("the phone to remember the hotspot's address", lambda: "192.168.77.5" in adb(f"run-as {PKG} cat shared_prefs/photosync.xml"), 15)
     print(f"ok  finds the Mac on its hotspot without Wi-Fi, {time.time() - start:.0f} s after it joined")
     adb("svc wifi enable"); time.sleep(8)
 

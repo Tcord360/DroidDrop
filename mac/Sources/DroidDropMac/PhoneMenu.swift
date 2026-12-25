@@ -183,7 +183,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
                 let own = NSMenu()
                 own.autoenablesItems = false
                 for item in items where item.isPerPhone && item != .battery { add(item, phone, to: own) }
-                let row = NSMenuItem(title: heading(phone), action: nil, keyEquivalent: "")
+                let row = NSMenuItem(title: link.heading(phone), action: nil, keyEquivalent: "")
                 if own.items.isEmpty { row.isEnabled = false } else { row.submenu = own }
                 menu.addItem(row)
             }
@@ -201,7 +201,7 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             guard let phone else { return }
             let first = menu.items.isEmpty
             if !first { menu.addItem(.separator()) }
-            let row = NSMenuItem(title: heading(phone), action: nil, keyEquivalent: "")
+            let row = NSMenuItem(title: link.heading(phone), action: nil, keyEquivalent: "")
             row.isEnabled = false
             menu.addItem(row)
             menu.addItem(.separator())
@@ -247,12 +247,6 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
         case .settings:
             menu.addItem(row("DroidDrop Settings…", symbol) { [weak self] in self?.openSettings?(false) })
         }
-    }
-
-    private func heading(_ phone: LinkedPhone) -> String {
-        guard link.online.contains(phone.id) else { return "\(phone.name): not connected" }
-        guard let b = link.battery[phone.id] else { return phone.name }
-        return "\(phone.name): \(b.percent)%\(b.charging ? ", charging" : "")"
     }
 
     private func row(_ title: String, _ symbol: String?, enabled: Bool = true, _ action: @escaping () -> Void) -> NSMenuItem {
