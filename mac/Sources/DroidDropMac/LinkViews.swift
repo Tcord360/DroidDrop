@@ -270,12 +270,20 @@ struct LinkSettings: View {
             }
         }
         Section {
-            Label {
-                Text("Files from the phone go to your **Downloads** folder: share them from any app and choose **Mac Downloads**.")
-            } icon: {
-                Image(systemName: "arrow.down.doc").foregroundStyle(.blue)
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if link.chosenInbox != nil { Button("Use Downloads") { link.setInbox(nil) } }
+                    Button("Choose…") { link.chooseInbox() }
+                }
+                .fixedSize()
+            } label: {
+                Text("Save files from the phone in \(LinkModel.name(of: link.chosenInbox ?? LinkModel.downloads))")
+                if let chosen = link.chosenInbox {
+                    Text(link.inbox == chosen ? (chosen.path as NSString).abbreviatingWithTildeInPath : "This folder isn't there now, so files go to Downloads.")
+                }
             }
-            .font(.callout)
+        } footer: {
+            FooterText("Share files from any app on the phone and choose DroidDrop. They're sent right away.")
         }
     }
 }

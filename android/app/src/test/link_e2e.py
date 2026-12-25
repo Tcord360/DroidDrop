@@ -505,6 +505,13 @@ def files():
     print("ok  a file from the Mac is in Download/DroidDrop, unchanged")
 
 
+    # With one entry Android sends at once; with more it asks which one.
+    for action, type in (("SEND", "image/jpeg"), ("SEND", "video/mp4"), ("SEND", "application/pdf"), ("SEND", "text/plain"),
+                         ("SEND_MULTIPLE", "image/*"), ("SEND_MULTIPLE", "*/*")):
+        entries = re.findall(rf"{re.escape(PKG)}/[\w.]+", adb(f"cmd package query-activities --components -a android.intent.action.{action} -t '{type}'"))
+        if len(entries) != 1 or "LinkShareActivity" not in entries[0]: fail(f"DroidDrop in the share menu for {action} {type}: {entries}")
+    print("ok  DroidDrop is in the share menu once, for everything")
+
     def share(extra, type="text/plain"):
         adb(f"am start -W -a android.intent.action.SEND -t {type} {extra} -n {PKG}/.link.LinkShareActivity")
 

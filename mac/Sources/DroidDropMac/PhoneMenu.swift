@@ -18,7 +18,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .control: return "Control Phone"
         case .ring: return "Ring Phone"
         case .notifications: return "Phone Notifications"
-        case .downloads: return "Open Downloads"
+        case .downloads: return "Files from the Phone"
         case .settings: return "Settings"
         }
     }
@@ -34,7 +34,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
         case .notifications: return "Turns them on or off on this Mac"
-        case .downloads: return "Where files from the phone arrive"
+        case .downloads: return "Opens the folder they arrive in"
         case .settings: return "DroidDrop's settings"
         }
     }
@@ -241,8 +241,8 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             row.state = link.showNotifications ? .on : .off
             menu.addItem(row)
         case .downloads:
-            menu.addItem(row("Open Downloads", symbol) {
-                NSWorkspace.shared.open(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0])
+            menu.addItem(row("Open \(LinkModel.name(of: link.inbox))", symbol) { [link] in
+                NSWorkspace.shared.open(link.inbox)
             })
         case .settings:
             menu.addItem(row("DroidDrop Settings…", symbol) { [weak self] in self?.openSettings?(false) })

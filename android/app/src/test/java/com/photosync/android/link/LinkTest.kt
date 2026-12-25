@@ -88,6 +88,8 @@ class LinkTest {
         assertTrue(mac.isLaptop)
         assertEquals("2 TB", MacInfo.size(2_000_000_000_000))
         val empty = MacInfo.parse("{}")!!
+        assertEquals("Downloads", empty.inbox)
+        assertEquals("From my phone", MacInfo.parse("""{"inbox":"From my phone"}""")!!.inbox)
         assertTrue(empty.model == null && empty.memory == null && empty.screens.isEmpty() && empty.disk == 0L)
         assertEquals(null, MacInfo.parse("not json"))
     }

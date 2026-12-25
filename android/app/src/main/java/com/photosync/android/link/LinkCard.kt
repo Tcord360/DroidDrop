@@ -98,7 +98,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             state.connected -> "Open, change and download them. They're in Android's Files app too."
             else -> "Works once your Mac is connected"
         }, onClick = if (state.connected && info?.files != null) ({ context.startActivity(Intent(context, MacFilesActivity::class.java)) }) else null)
-        Item(R.drawable.sym_download, "Files", "Share a file and choose Mac Downloads. Files from your Mac arrive in Download, in the DroidDrop folder.")
+        Item(R.drawable.sym_download, "Files", "Share a file and choose DroidDrop: it goes straight to ${info?.inbox ?: prefs.inbox} on your Mac, where you can choose another folder. Files from your Mac arrive in Download, in the DroidDrop folder.")
         Item(R.drawable.sym_ring_volume, "Find this phone", "Click the bell in DroidDrop on your Mac and it rings, even on silent")
         Item(R.drawable.sym_link_off, "Disconnect Phone and Mac", onClick = { disconnect = true })
     }
