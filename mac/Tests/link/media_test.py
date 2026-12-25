@@ -73,6 +73,8 @@ try:
     player = subprocess.Popen([programs + "/Player.app/Contents/MacOS/Player", heard_by_player])
     h, p = expect(w, "media", lambda h: h["on"])
     if not p: h, p = expect(w, "media", lambda h: h.get("art"))
+    # macOS may first report the player as paused, just before it says that it plays.
+    if not h["playing"]: h = expect(w, "media", lambda h: h["on"] and h["playing"])[0]
     print("    ", h, len(p))
     print("     macOS:", json.dumps(system())[:3000])
     if (h["title"], h["artist"], h["playing"], h["dur"], h["pkg"]) != ("Song 1", "Test Band", True, 200_000, "test.droiddrop.player"): fail(f"wrong song: {h}")
