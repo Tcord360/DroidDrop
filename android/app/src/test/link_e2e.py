@@ -466,7 +466,7 @@ def lock():
     open_app()
     tap("Mac", exact=True)
     to_top()
-    tap("Lock your Mac", scroll=True, exact=True)
+    tap("Lock your Mac", exact=True)  # without scrolling
     wait("the Mac to be asked", lambda: said("mac-lock"))
     wait("the phone to show it", lambda: find("Your Mac is locked", exact=True) is not None)
     shot("5-locked")

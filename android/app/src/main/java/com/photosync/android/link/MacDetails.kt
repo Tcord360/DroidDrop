@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 
 /** The paired Mac at the top of its tab: what it is, and what's in it. [info] is null until the Mac has told. */
 @Composable
-fun MacDetails(name: String, info: MacInfo?, connected: Boolean) {
+fun MacDetails(name: String, info: MacInfo?, connected: Boolean, action: @Composable () -> Unit) {
     // A Mac with an older DroidDrop never answers.
     var silent by remember { mutableStateOf(false) }
     LaunchedEffect(connected, info == null) { silent = false; if (connected && info == null) { delay(4_000); silent = true } }
@@ -38,6 +38,7 @@ fun MacDetails(name: String, info: MacInfo?, connected: Boolean) {
                 }
             }
         }
+        action()
         if (info == null) return@Column
 
         val facts = buildList {

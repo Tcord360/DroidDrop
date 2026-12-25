@@ -57,7 +57,9 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     val info = live ?: saved
     LaunchedEffect(state.connected) { if (state.connected) LinkService.askAboutMac() }
 
-    MacDetails(prefs.macName, info, connected = state.connected)
+    MacDetails(prefs.macName, info, connected = state.connected) {
+        Group { LockItem(connected = on && state.connected, info) } // up here, so it never takes scrolling
+    }
     Group {
         SwitchItem(R.drawable.sym_sync, "Connection", when {
             !on -> "Off"
@@ -68,7 +70,6 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
             on = it; prefs.enabled = it
             if (it) LinkService.startIfOn(context) else LinkService.stop(context)
         }
-        LockItem(connected = on && state.connected, info)
         if (state.problem != null || state.event != null) Block {
             state.problem?.let { Detail(it, error = true) }
             state.event?.let { Detail(it) }
