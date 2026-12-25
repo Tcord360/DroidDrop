@@ -28,7 +28,19 @@ def start_mac(name):
     return m
 
 
+def what_mounting_does():
+    """Where macOS's own disk programs are, for when a disk doesn't come."""
+    listed = subprocess.run(["ps", "-axo", "pid,stat,etime,command"], capture_output=True, text=True).stdout.splitlines()
+    for line in listed:
+        if "webdav" not in line: continue
+        print("---", line)
+        try: r = subprocess.run(["sudo", "-n", "sample", line.split()[0], "1", "-mayDie"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired): continue
+        print(r.stdout[:3000])
+
+
 def fail(what):
+    if "disk" in what: mac.tell("state"); what_mounting_does()
     print("--- mount ---", subprocess.run("mount", capture_output=True, text=True).stdout)
     for p in programs: print("---", p.log.name, "---\n" + p.said()[-4000:])
     raise SystemExit("FAILED: " + what)
