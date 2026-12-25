@@ -326,8 +326,13 @@ def media():
 def message_from(number):
     """A text message's notification has something to open, which the shell's own can't have. Gives its key."""
     text = f"Open me, {number}"
-    subprocess.run(["adb", "emu", "sms", "send", number, text], check=True)
-    return wait("a notification to click on", lambda: [m for m in said("note") if text in m["text"]], 60)[-1]["key"]
+    came = lambda: [m for m in said("note") if text in m["text"]]
+    for _ in range(3):  # Google's Messages can lose the first one while it's still setting itself up
+        subprocess.run(["adb", "emu", "sms", "send", number, text], check=True)
+        end = time.time() + 25
+        while time.time() < end and not came(): time.sleep(0.5)
+        if came(): break
+    return wait("a notification to click on", came)[-1]["key"]
 
 
 def in_front(): return adb("dumpsys activity activities | grep -i topResumedActivity")
@@ -1250,6 +1255,7 @@ for part in (battery, notifications, apps, media, alarms, ringing, lock, files, 
         failed.append(part.__name__)
         print(f"{part.__name__}: {e!r}", flush=True)
         adb("cmd connectivity airplane-mode disable")  # the cable's part may have stopped without a network
+        adb("settings delete secure enabled_accessibility_services")  # or the Mac still controls the phone in the next part
         adb("svc wifi enable; cmd statusbar collapse; input keyevent KEYCODE_BACK")  # out of the Mac's screen, which has no tabs
         try: open_app(); tap("Mac", exact=True)  # where the next part starts
         except SystemExit as e: print(f"after {part.__name__}: {e!r}", flush=True)
