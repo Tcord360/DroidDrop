@@ -40,6 +40,8 @@ object Bluetooth {
     val PERMISSIONS = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
     /** About what Bluetooth carries between a phone and a Mac, in bytes per second. */
     const val SPEED = 40_000L
+    /** Files up to this size together just go. More takes long enough to ask first. */
+    const val SMALL_FILE = 1_000_000L
     private const val TAG = "Bluetooth"
 
     interface Carrier : AutoCloseable { val input: InputStream; val output: OutputStream }

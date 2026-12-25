@@ -98,6 +98,51 @@ class LinkTest {
         assertNull(pick("com.shop.thing", "thing.app.link", "*.thing.com"))
     }
 
+    @Test fun saysHowFarFilesAreAndHowLongItTakes() {
+        var now = 1_000L
+        val count = SendCount { now }
+        assertNull(count.progress())
+        count.add("a", "a.mp4", 40_000_000)
+        assertEquals("Sending a.mp4", count.progress()!!.title)
+        assertEquals("the speed isn't known yet", "0 bytes of 40 MB", count.progress()!!.detail)
+        for (i in 1..10) { now += 200; count.moved("a", i * 1_000_000L) } // 5 MB a second
+        assertEquals(25, count.progress()!!.percent)
+        assertEquals("10 MB of 40 MB · 10 seconds left", count.progress()!!.detail)
+        for (i in 11..20) { now += 1_000; count.moved("a", i * 1_000_000L) } // it gets slower
+        assertEquals("20 MB of 40 MB · 20 seconds left", count.progress()!!.detail)
+
+        count.add("b", "b.jpg", 20_000_000)
+        assertEquals("Sending file 1 of 2", count.progress()!!.title)
+        assertEquals("20 MB of 60 MB · 40 seconds left", count.progress()!!.detail)
+        now += 1_000; count.moved("a", 0) // starts over on another connection
+        assertEquals(0, count.progress()!!.percent)
+        assertTrue("never a negative speed", count.progress()!!.speed >= 0)
+        count.moved("a", 40_000_000); count.done("a")
+        count.moved("b", 20_000_000)
+        assertEquals("Sending file 2 of 2", count.progress()!!.title)
+        assertEquals("60 MB of 60 MB · almost done", count.progress()!!.detail)
+        count.done("b")
+        assertNull(count.progress())
+
+        count.add("c", "c", 5); count.add("d", "d", 5)
+        count.drop("c")
+        assertEquals("Sending d", count.progress()!!.title)
+        count.drop("d")
+        assertNull(count.progress())
+        count.add("e", "empty", 0)
+        assertEquals(100, count.progress()!!.percent)
+    }
+
+    @Test fun writesTimesAndSizes() {
+        val times = mapOf(0L to "a few seconds", 6L to "10 seconds", 55L to "55 seconds", 56L to "1 minute", 100L to "2 minutes",
+            3_569L to "59 minutes", 3_570L to "1 hour", 3_900L to "1 hour 5 minutes", 7_260L to "2 hours 1 minute")
+        for ((seconds, text) in times) assertEquals(text, SendTime.text(seconds))
+        assertNull(SendTime.left(10, 0.0))
+        assertEquals("25 minutes", SendTime.left(60_000_000, 40_000.0))
+        val sizes = mapOf(5L to "5 bytes", 1_000L to "1 KB", 999_600L to "1 MB", 3_240_000L to "3.2 MB", 40_100_000L to "40 MB", 1_500_000_000L to "1.5 GB")
+        for ((bytes, text) in sizes) assertEquals(text, SendTime.size(bytes))
+    }
+
     @Test fun readsWhatTheMacSaysAboutItself() {
         val mac = MacInfo.parse("""{"t":"mac","model":"MacBook Air (13-inch, M3, 2024)","memory":17179869184,"disk":494384795648,
             "free":212700000000,"screens":[{"builtin":true,"inches":13.6,"width":2560,"height":1664},{"name":"TV","width":1920,"height":1080}]}""")!!

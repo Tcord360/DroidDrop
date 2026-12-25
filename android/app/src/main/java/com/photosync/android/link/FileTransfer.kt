@@ -8,14 +8,15 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * Sends one file in pieces over the connection. The other side answers "file-ok" or "file-error". With [pace], it goes in
- * small pieces and waits for the other side, so on a slow connection the rest doesn't end up behind the whole file.
+ * Sends one file in pieces over the connection. The other side answers "file-ok" or "file-error".
+ * Once [stop] says so it ends early, and the other side refuses what it got. With [pace], it goes in small pieces and
+ * waits for the other side, so on a slow connection the rest doesn't end up behind the whole file.
  */
-fun ClipLink.sendFile(id: String, name: String, size: Long, input: InputStream, pace: Pace? = null, onProgress: (Long) -> Unit = {}) {
+fun ClipLink.sendFile(id: String, name: String, size: Long, input: InputStream, onProgress: (Long) -> Unit = {}, stop: () -> Boolean = { false }, pace: Pace? = null) {
     send(JSONObject().put("t", "file-begin").put("id", id).put("name", name).put("size", size).apply { if (pace != null) put("ack", true) })
     val buffer = ByteArray(if (pace != null) Pace.PIECE else FileReceiver.CHUNK)
     var sent = 0L
-    while (sent < size) {
+    while (sent < size && !stop()) {
         val n = input.read(buffer, 0, minOf(buffer.size.toLong(), size - sent).toInt())
         if (n < 0) break // shorter than it was: the Mac sees that it's incomplete
         send(JSONObject().put("t", "file-data").put("id", id), if (n == buffer.size) buffer else buffer.copyOf(n))

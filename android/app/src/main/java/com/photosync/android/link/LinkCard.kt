@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.photosync.android.Discovery
@@ -58,6 +59,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
     val info = live ?: saved
     LaunchedEffect(state.connected) { if (state.connected) LinkService.askAboutMac() }
 
+    FilesToMac(connected = on && state.connected, prefs)
     MacDetails(prefs.macName, info, connected = state.connected) {
         Group { LockItem(connected = on && state.connected, info) } // up here, so it never takes scrolling
     }
@@ -157,6 +159,47 @@ private fun BluetoothOption(prefs: LinkPrefs, info: MacInfo?, connected: Boolean
         info.bluetooth == "none" -> "Your Mac can't do this"
         else -> "Look at your Mac: it asks whether DroidDrop may use Bluetooth"
     }, allowed && on) { if (allowed || !it) turn(it) else ask.launch(Bluetooth.PERMISSIONS) }
+}
+
+/** Files on their way to the Mac, and files that wait for it. Not there when there are none. */
+@Composable
+private fun FilesToMac(connected: Boolean, prefs: LinkPrefs) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val progress by Sending.progress.collectAsState()
+    val version by Outbox.version.collectAsState()
+    val bluetooth = connected && LinkService.state.collectAsState().value.bluetooth
+    val items by produceState(emptyList<Outbox.Item>(), version) { value = withContext(Dispatchers.IO) { Outbox.items(context) } }
+    fun change(what: () -> Unit) { scope.launch(Dispatchers.IO) { what() } }
+    val now = progress
+    if (now != null && connected) Group("Files to your Mac") {
+        Block {
+            Text(now.title, style = MaterialTheme.typography.bodyLarge)
+            LinearProgressIndicator(progress = { now.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            Detail(now.detail)
+            FilledTonalButton(onClick = { change { LinkService.cancelSending(context) } }) { Text("Cancel") }
+        }
+    } else if (items.isNotEmpty()) Group("Files to your Mac") {
+        val ids = items.map { it.id }
+        val auto = items.all { it.auto }
+        val size = items.sumOf { it.size }
+        // Too large to just go over Bluetooth: sending it now takes "anyway".
+        val waitsForWifi = bluetooth && items.any { !it.slow }
+        SwitchItem(R.drawable.sym_upload, if (waitsForWifi) "Send with Wi-Fi" else "Send when ${prefs.macName} is back",
+            "${Outbox.describe(items)} · ${SendTime.size(size)}. " + when {
+                waitsForWifi -> "Waits for Wi-Fi, a hotspot or a cable. By Bluetooth it takes about ${SendTime.left(size, Bluetooth.SPEED.toDouble())}."
+                auto -> "Goes by itself."
+                else -> "Waits until you send it."
+            }, auto) { on ->
+            change { LinkService.sendLater(context, ids, on) }
+        }
+        Block {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = connected, onClick = { change { if (waitsForWifi) Outbox.setSlow(context, ids); LinkService.sendFiles(context, ids) } }) { Text(if (waitsForWifi) "Send anyway" else "Send now") }
+                TextButton(onClick = { change { LinkService.cancelFiles(context, ids) } }) { Text("Don't send") }
+            }
+        }
+    }
 }
 
 /** Locks the Mac with one tap. */

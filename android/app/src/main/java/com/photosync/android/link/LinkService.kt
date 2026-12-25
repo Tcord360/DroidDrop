@@ -66,6 +66,8 @@ class LinkService : Service() {
         private const val TAG = "Link"
         /** Seconds between looking for something better than Bluetooth after a change; a network can take a while. */
         private val SEEK_AGAIN = longArrayOf(10, 30)
+        const val CANCEL_FILES = "com.photosync.android.CANCEL_FILES"
+        const val SEND_LATER = "com.photosync.android.SEND_LATER"
 
         val state = MutableStateFlow(State())
         /** About the paired Mac, once it answered since the app started. */
@@ -134,11 +136,50 @@ class LinkService : Service() {
         /** The person changed whether the Mac may merge the calendars. */
         fun calendarsChanged() { running?.calendars?.tell() }
 
-        /** Something new is in the outbox. */
-        fun sendFiles(context: Context) {
+        /** Files that go on this connection or the next one, also when they don't go by themselves. */
+        private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        /** Being sent, but not any more. */
+        private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        /** Were on their way when the connection was lost, and don't go again by themselves. */
+        private val unsent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        /** Something new is in the outbox, or the person wants to send [ids] now. */
+        fun sendFiles(context: Context, ids: Collection<String> = emptyList()) {
+            asked += ids
+            unsent -= ids.toSet()
             val service = running
-            if (service != null) service.wakeFileSender() else startIfOn(context)
+            if (service != null) service.wakeFileSender(isNew = true) else startIfOn(context)
         }
+
+        /** The person chose whether [ids] go by themselves when the Mac is back. */
+        fun sendLater(context: Context, ids: Collection<String>, on: Boolean) {
+            LinkPrefs(context).sendLater = on
+            Outbox.setAuto(context, ids, on)
+            hold(ids)
+            sendFiles(context)
+        }
+
+        /** [ids] only go when they go by themselves. */
+        fun hold(ids: Collection<String>) { asked -= ids.toSet(); unsent -= ids.toSet() }
+
+        /** These don't go to the Mac after all. */
+        fun cancelFiles(context: Context, ids: Collection<String>) {
+            hold(ids)
+            val service = running
+            for (id in ids) {
+                if (service != null && id in service.awaiting) cancelled += id
+                Outbox.remove(context, id)
+                Sending.drop(id)
+            }
+            service?.filesChanged()
+        }
+
+        /** Stops what's being sent. Files that wait for the person stay. */
+        fun cancelSending(context: Context) = cancelFiles(context, Outbox.items(context).filter { mayGo(it) || it.id in unsent }.map { it.id })
+
+        /** Whether [item] may go over the connection there is now. */
+        private fun mayGo(item: Outbox.Item) = (item.auto || item.id in asked) && (item.slow || running?.near != true)
     }
 
     private lateinit var prefs: LinkPrefs
@@ -171,6 +212,7 @@ class LinkService : Service() {
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
     @Volatile private var lastStatus = ""
+    private lateinit var notice: SendNotice
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -178,6 +220,7 @@ class LinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = LinkPrefs(this)
+        notice = SendNotice(this)
         ringer = Ringer(this) { on -> ringingChanged(on) }
         awake = PhoneStorage.Awake(this)
         calendars = CalendarLink(this, awake::busy) { header, payload -> post(header) { payload } }
@@ -208,6 +251,9 @@ class LinkService : Service() {
         }
         if (!prefs.isPaired || !prefs.enabled) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == STOP_RINGING) ringer.stop()
+        // Not on the thread that sends files: that one is busy with the file to stop.
+        if (intent?.action == CANCEL_FILES) timer.execute { runCatching { cancelSending(this) } }
+        if (intent?.action == SEND_LATER) timer.execute { runCatching { sendLater(this, unsent.toList(), true) } }
         if (worker == null) worker = Thread({ run() }, "link").apply { isDaemon = true; start() } else kick()
         return START_STICKY
     }
@@ -229,6 +275,7 @@ class LinkService : Service() {
         calendars.close()
         val open = link
         val dex = dexTunnel
+        filesChanged()
         Thread { open?.close(); successor?.link?.close(); dex?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
@@ -363,6 +410,7 @@ class LinkService : Service() {
                 if (link != null && !stopped) continue // it moved to the cable, or away from Bluetooth
             }
             if (stopped) break
+            filesChanged()
             try {
                 // The Mac joins this phone's hotspot some time after it starts, and nothing says when.
                 val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else if (Bluetooth.isReady(this)) 90L else 180L
@@ -377,6 +425,11 @@ class LinkService : Service() {
         PhoneControlService.lost()
         MacControl.lost()
         MediaLink.lost()
+        unsent += asked
+        asked.clear()
+        cancelled.clear()
+        Sending.clear()
+        near = false
         main.post { ringer.stop() } // nobody could stop it from the Mac any more
         if (!stopped) update { it.copy(connected = false, cable = false, bluetooth = false) }
     }
@@ -491,11 +544,17 @@ class LinkService : Service() {
                 post(answer)
                 if (answer.optString("t") == "file-ok") update { it.copy(event = "Got a file from your Mac") }
             }
+            "file-got" -> pace?.heard(m)
             "file-ok", "file-error" -> {
                 val id = m.header.optString("id")
                 awaiting.remove(id)
+                asked.remove(id)
                 Outbox.remove(this, id)
+                if (cancelled.remove(id)) return
                 val error = m.header.optString("error")
+                if (m.type == "file-error") notice.problem = error
+                Sending.done(id)
+                if (Sending.progress.value == null) notice.sent()
                 update { it.copy(event = if (m.type == "file-ok") "Your file is in ${prefs.inbox} on your Mac" else "A file didn't arrive. $error") }
             }
         }
@@ -520,24 +579,58 @@ class LinkService : Service() {
 
     // ---- Files to the Mac ----
 
-    private fun wakeFileSender() {
-        if (link == null) return kick()
-        runCatching { files.execute { sendWaitingFiles() } }
+    /** For the file that's going over Bluetooth. */
+    @Volatile private var pace: Pace? = null
+
+    private fun wakeFileSender(isNew: Boolean = false) {
+        if (link == null) { filesChanged(); return kick() }
+        // Counted right away, so files that are added while others are being sent are part of the total.
+        val going = Outbox.items(this).filter { mayGo(it) && it.id !in awaiting }
+        if (going.isEmpty()) return filesChanged()
+        Sending.add(going)
+        val check = isNew && awaiting.isEmpty()
+        runCatching {
+            files.execute {
+                if (check) checkMac()
+                sendFiles(going)
+            }
+        }
     }
 
-    private fun sendWaitingFiles() {
+    /** The notification, when nothing is being sent: what goes once the Mac is back. */
+    private fun filesChanged() {
+        if (Sending.progress.value != null) return
+        val items = if (link == null && !stopped) Outbox.items(this) else emptyList()
+        notice.waiting(items.filter { it.auto }, unsent = items.filter { !it.auto && it.id in unsent })
+    }
+
+    /**
+     * A Mac can go to sleep without saying so. Asked before the file goes, because the answer would
+     * come after all of it on a slow connection; without one the file waits for the next connection.
+     */
+    private fun checkMac() {
         val open = link ?: return
-        for (item in Outbox.items(this)) {
+        val start = System.currentTimeMillis()
+        runCatching {
+            timer.schedule({ if (link === open && lastHeard < start) open.close() }, if (near) 20 else 6, TimeUnit.SECONDS)
+            open.send(JSONObject().put("t", "ping"))
+        }
+    }
+
+    private fun sendFiles(items: List<Outbox.Item>) {
+        val open = link ?: return
+        for (item in items) {
             if (stopped || link !== open) return
-            if (!awaiting.add(item.id)) continue
+            if (item.id in awaiting) continue
+            if (!mayGo(item) || !item.file.exists()) { Sending.drop(item.id); continue } // changed meanwhile
+            awaiting += item.id
             try {
-                var percent = -1
-                val size = item.file.length()
+                update { it.copy(event = null) }
                 item.file.inputStream().use { input ->
-                    open.sendFile(item.id, item.name, size, input) { sent ->
-                        val now = if (size > 0) (sent * 100 / size).toInt() else 100
-                        if (now / 5 != percent / 5) { percent = now; update { it.copy(event = "Sending ${item.name} · $now%") } }
-                    }
+                    open.sendFile(item.id, item.name, item.size, input, onProgress = { sent ->
+                        Sending.moved(item.id, sent)
+                        notice.sending()
+                    }, stop = { item.id in cancelled }, pace = if (near) Pace(item.id) { link === open && !stopped }.also { pace = it } else null)
                 }
             } catch (e: Exception) {
                 // Still in the outbox; it goes again on the next connection.

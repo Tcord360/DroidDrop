@@ -5,6 +5,8 @@
 
 The control port answers GET with everything the phone said. POST /send sends the JSON in the body
 as a message, POST /file?<name> sends the body as a file, POST /drop loses the connection.
+POST /slow with a number of seconds takes that long for every piece of a file from the phone. POST /away with on or off
+is a Mac that's asleep or awake again.
 The phone sees the folder <folder>-home as the Mac's files; POST /files with on, off or ask changes whether it may.
 Port 8770 is the phone's storage: WebDAV, passed on to the phone like LinkServer does. Port 8771 is DeX over the phone's own
 connection: {"size": ...} first, then what DexServer says and hears. --phone <id>:<key> is a phone that's paired already.
@@ -37,6 +39,7 @@ class LinkMac(Mac):
         self.waiting, self.seen, self.connects, self.way = {}, 0, 0, None
         self.steady = SteadyMac({"link": port, "photos": 8765}, lambda phone: self.phones.get(phone), port)
         self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
+        self.slow, self.away = 0, False
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/Documents")
         threading.Thread(target=self._storage, args=(socket.create_server(("127.0.0.1", 8770)),), daemon=True).start()
@@ -49,6 +52,15 @@ class LinkMac(Mac):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 path, _, query = self.path.partition("?")
+                if path == "/away":
+                    mac.away = body == b"on"
+                    live = mac.live
+                    if mac.away: mac.live = None
+                    if mac.away and live: live.sock.shutdown(socket.SHUT_RDWR)
+                    return self._reply({"ok": True})
+                if path == "/slow":
+                    mac.slow = float(body)
+                    return self._reply({"ok": True})
                 if not mac.live: return self._reply({"ok": False})
                 if path == "/drop": mac.live.sock.shutdown(socket.SHUT_RDWR)
                 elif path == "/files":
@@ -218,6 +230,7 @@ class LinkMac(Mac):
         finally: client.close()
 
     def _session(self, w, m):
+        if self.away: return
         key = self.phones.get(m["id"])
         if not key: return w.write_plain({"t": "error", "code": "unknown-phone"})
         n_m = os.urandom(16)
@@ -242,18 +255,19 @@ class LinkMac(Mac):
             if t == "mac-lock": w.send(dict(ABOUT, files=self.may, locked=True))
             if t == "mac-ask": w.send(dict(ABOUT, files=self.may)); continue
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
-            elif t == "file-data": 
+            elif t == "file-data":
                 begin, data = incoming[h["id"]]
                 data.extend(p)
                 if begin.get("ack"): w.send({"t": "file-got", "id": h["id"], "got": len(data)})
-                continue
+                time.sleep(self.slow); continue
             elif t == "file-got": continue
             elif t == "file-end":
                 begin, data = incoming.pop(h["id"])
-                assert len(data) == begin["size"], "incomplete file"
-                open(os.path.join(self.folder, os.path.basename(begin["name"])), "wb").write(data)
-                self.files.append(begin["name"])
-                w.send({"t": "file-ok", "id": h["id"]})
+                if len(data) == begin["size"]:
+                    open(os.path.join(self.folder, os.path.basename(begin["name"])), "wb").write(data)
+                    self.files.append(begin["name"])
+                    w.send({"t": "file-ok", "id": h["id"]})
+                else: w.send({"t": "file-error", "id": h["id"], "error": "The file arrived incomplete"})
             self.messages.append(dict(h, payload=p.decode() if t == "cal-answer" else len(p)))
             print(h, len(p), flush=True)
 
