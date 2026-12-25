@@ -457,6 +457,7 @@ def alarms():
     set_alarm("Realstop")
     id = rings("Realstop", 150)
     tell(t="alarm-dismiss", id=id); stops(id)
+    adb("pm clear com.google.android.deskclock")  # or the snoozed one rings again ten minutes on, over a later part
     print("ok  the phone's real clock app")
 
 
