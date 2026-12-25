@@ -19,6 +19,8 @@ class MacInfo(json: JSONObject) {
     val files: String? = json.text("files")
     /** Whether this phone can start DeX there. False for an older DroidDrop. */
     val dex: Boolean = json.optBoolean("dex")
+    /** Whether it's locked. Null for an older DroidDrop, which can't be locked from here. */
+    val locked: Boolean? = if (json.has("locked")) json.optBoolean("locked") else null
     val isLaptop: Boolean = model?.startsWith("MacBook") == true
     val screens: List<Screen> = json.optJSONArray("screens")?.let { list ->
         (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { s ->

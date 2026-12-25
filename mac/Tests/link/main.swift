@@ -7,7 +7,8 @@
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "displays", "paint <width>",
 // "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
-// "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture".
+// "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture",
+// "unlock", "lock-real" (locks this Mac, not just for the phone).
 // It accepts every pairing request.
 
 import AppKit
@@ -91,6 +92,15 @@ MainActor.assumeIsolated {
 
     link.cable.port = { [server = link.server!] in $0 == "link" ? server.port : $0 == "echo" ? UInt16(ProcessInfo.processInfo.environment["ECHO_PORT"] ?? "") : nil }
     link.cable.token = { $0 == Cable.hash(ofToken: "secret") ? "secret" : nil }
+
+    // Not for real: a locked Mac can't do the rest of the tests. "lock-real" does it.
+    var locked = false
+    func pretend(_ on: Bool) {
+        locked = on
+        DistributedNotificationCenter.default().post(name: Notification.Name(on ? "com.apple.screenIsLocked" : "com.apple.screenIsUnlocked"), object: nil)
+    }
+    link.isLocked = { locked }
+    link.lockMac = { pretend(true) }
 
     MacApps.find = { _ in nil } // whatever is on this Mac
     link.openApp = { app, page, done in
@@ -266,6 +276,10 @@ MainActor.assumeIsolated {
             default: print("CALENDAR", "\(link.calendars.state)".prefix(while: { $0 != "(" }), calendars.titles.joined(separator: ","), link.calendars.plan.reviews.count,
                            calendars.list.map(\.name).joined(separator: ","))
             }
+        case "unlock": pretend(false)
+        case "lock-real":
+            MacLock.lock()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { print("LOCKED", MacLock.isLocked) }
         case "forget": link.deviceRemoved("device")
         case "state":
             print("STATE port=\(link.server!.port ?? 0) phones=\(link.phones.count) online=\(link.online.count)",

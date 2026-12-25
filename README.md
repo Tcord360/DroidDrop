@@ -81,6 +81,7 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **Find my phone.** Click the bell in the Mac menu, and the phone rings at full volume, even on silent. It stops after a minute, or when you tap it.
 - **Battery.** The Mac menu shows how full the phone is.
 - **The phone's storage in Finder.** Click the disk next to your phone in the Mac menu. The first time, the phone asks for access to all files. Turn on **Open the phone's storage automatically** in Settings › Phone to have it there whenever the phone is connected. It disappears about 20 seconds after the phone does. What you delete there is gone at once, not in the Trash. An SD card shows up as a second folder (Android 11 or newer).
+- **Lock your Mac.** In the phone's Mac tab, tap **Lock your Mac**. It locks right away, like Lock Screen in the Apple menu.
 - **The phone as trackpad and keyboard.** In the phone's Mac tab, tap **Trackpad and keyboard**. Tap to click, two fingers to right-click or scroll, tap-then-hold to drag, three fingers for Mission Control and spaces. macOS has to allow DroidDrop (or MacMod's) to control the Mac; it shows the steps the first time. Turn it off in Settings › Phone.
 - **The Mac's trackpad and keyboard on the phone.** Click the pointer next to your phone in the Mac menu, or **Control Phone**. A pointer appears on the phone; Esc or a right-click is Back, ⌘H is Home, ⌘R shows recent apps. Press ⌘Esc to get your Mac's pointer back; Settings can change those keys, and ⌃ and ⌘ together always works too. Android asks for this in Accessibility the first time. Typing needs Android 13 or newer.
 - **The phone's screen on the Mac.** Click the pointer next to your phone in the Mac menu and choose **Show Phone Screen**. Android asks on the phone each time whether the screen may be shown. Click to tap, drag to swipe, and type with the window in front.
@@ -172,7 +173,8 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
 | `storage` | phone | `on` (the person's choice), `allowed` (by Android), `camera` (the camera's folder) |
 | `mac-ask` | phone | asks for the Mac's details |
-| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height`; `files`: `on`, `off`, or `ask` when nobody at the Mac chose yet; `dex` when the phone can send `dex-start`. Also sent when that changes |
+| `mac-lock` | phone | locks the Mac |
+| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height`; `files`: `on`, `off`, or `ask` when nobody at the Mac chose yet; `dex` when the phone can send `dex-start`; `locked`. Also sent when that changes |
 | `files-ask` | phone | shows the question about its files on the Mac |
 | `storage-ask` | Mac | shows the question about access to all files on the phone |
 | `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |

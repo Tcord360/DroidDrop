@@ -64,6 +64,12 @@ jobs:
           git fetch -q --depth 1 origin a70e648d45987069cb4581ec9c68c2406558398c && git worktree add -q "$RUNNER_TEMP/before" FETCH_HEAD
           (cd "$RUNNER_TEMP/before/mac" && ./build_app.sh)
           mac/Tests/link/update_test.sh "$RUNNER_TEMP/before/mac/PhotoSync.app"
+      # Last, because nobody can unlock it here.
+      - name: Lock this Mac for real
+        if: always()
+        run: |
+          (echo lock-real; sleep 8) | mac/.build/linktest/linktest "$RUNNER_TEMP/lock" | tee lock.log
+          grep -q "LOCKED true" lock.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

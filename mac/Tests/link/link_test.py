@@ -188,7 +188,13 @@ try:
     if about["memory"] != int(real("hw.memsize")) or about["chip"] != real("machdep.cpu.brand_string"): fail("wrong memory or chip")
     if not about["model"] or not about["system"].startswith("macOS "): fail("no model or system")
     if not 0 < about["free"] <= about["disk"]: fail("wrong storage")
+    if about["locked"]: fail("it says this Mac is locked")
     print("ok  tells the phone about this Mac")
+    w.send({"t": "mac-lock"})
+    if not expect(w, "mac")[0]["locked"]: fail("the phone doesn't hear that the Mac is locked")
+    tell("unlock")
+    if expect(w, "mac")[0]["locked"]: fail("the phone doesn't hear that the Mac is unlocked")
+    print("ok  the phone locks this Mac")
     print("ok  battery, and unknown messages do no harm")
 
     # ---- Which apps send notifications, and what a click opens ----

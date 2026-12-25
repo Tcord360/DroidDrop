@@ -79,6 +79,10 @@ final class LinkModel: ObservableObject {
     /// Opens an app on this Mac, at a link when there is one.
     var openApp: (_ app: URL, _ link: URL?, _ done: @escaping @MainActor (Bool) -> Void) -> Void = { MacApps.open($0, $1, done: $2) }
 
+    /// The tests put something else here, too.
+    var lockMac: () -> Void = MacLock.lock
+    var isLocked: () -> Bool = { MacLock.isLocked }
+
     let server: LinkServer?
     let storage: PhoneStorage
     /// The phone as this Mac's trackpad and keyboard, and the other way around.
@@ -170,6 +174,10 @@ final class LinkModel: ObservableObject {
             guard let self else { return }
             for id in self.online { self.tellAboutMac(id) }
             self.panels.closeFiles()
+        }
+        MacLock.watch { [weak self] in
+            guard let self else { return }
+            for id in self.online { self.tellAboutMac(id) }
         }
         macFiles.ask = { [weak self] phone in self?.panels.askFiles(phone: phone) { self?.macFiles.decide($0) } }
         macMedia.onChange = { [weak self] in self?.phoneMedia.macPlays = self?.macMedia.track?.playing == true }
@@ -303,6 +311,7 @@ final class LinkModel: ObservableObject {
         case "mac-screen-start", "mac-screen-stop", "mac-screen-next": macScreen.handle(m, from: phone)
         case "media": phoneMedia.handle(m, from: phone)
         case "media-ask", "media-do": macMedia.handle(m, from: phone)
+        case "mac-lock": lockMac()
         case "mac-ask":
             tellAboutMac(phone.id)
         case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
@@ -328,7 +337,7 @@ final class LinkModel: ObservableObject {
     }
 
     private func tellAboutMac(_ phoneID: String) {
-        server?.send(MacInfo.message().merging(["files": macFiles.state]) { a, _ in a }, to: phoneID)
+        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked()]) { a, _ in a }, to: phoneID)
     }
 
     // MARK: Notifications
