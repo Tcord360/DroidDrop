@@ -106,6 +106,9 @@ def type_in(label, text):
     fail(f"'{label}' lost a letter")
 
 
+PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
+
+
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
 
 
@@ -233,8 +236,7 @@ def apps():
 
 def media():
     """What plays on the Mac is this phone's media, also for widget apps; and what plays here goes to the Mac."""
-    apk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
-    subprocess.run(["adb", "install", "-r", "-g", apk], check=True, capture_output=True)
+    subprocess.run(["adb", "install", "-r", "-g", PLAYER], check=True, capture_output=True)
     adb("cmd notification allow_listener test.droiddrop.player/player.Listener")
     adb(f"cmd notification allow_listener {PKG}/{PKG}.link.PhoneNotifications")
     def player(action, extra=""): return adb(f"am start-foreground-service -n test.droiddrop.player/player.PlayerService -a {action} {extra}")
@@ -516,11 +518,25 @@ def files():
         adb(f"am start -W -a android.intent.action.SEND -t {type} {extra} -n {PKG}/.link.LinkShareActivity")
 
 
-    adb("screencap -p /sdcard/Pictures/shared.png")
-    adb("content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/shared.png")
-    row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
-        "content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='shared.png'\"")))
-    share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/images/media/{row[0]}", "image/png")
+    def picture(name):
+        adb(f"screencap -p /sdcard/Pictures/{name}")
+        adb(f"content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/{name}")
+        row = wait("the picture in the media library", lambda: re.findall(r"_id=(\d+)", adb(
+            f"content query --uri content://media/external/images/media --projection _id:_display_name --where \"_display_name='{name}'\"")))
+        return f"content://media/external/images/media/{row[0]}"
+
+    # As a person does it: another app's Share button, and then one tap in Android's own menu.
+    subprocess.run(["adb", "install", "-r", PLAYER], check=True, capture_output=True)
+    adb(f"am start -W --grant-read-uri-permission -d {picture('menu.png')} -t image/png -n test.droiddrop.player/player.ShareActivity")
+    time.sleep(3)
+    shot("6-share-menu")
+    tap("DroidDrop", scroll=True, exact=True)  # pulls the menu up when it's further down
+    wait("the picture from the share menu, without another question", lambda: "menu.png" in mac()["files"])
+    want = adb("sha256sum /sdcard/Pictures/menu.png").split(" ")[0]
+    if hashlib.sha256(open(f"{RECEIVED}/menu.png", "rb").read()).hexdigest() != want: fail("the picture from the share menu differs")
+    print("ok  one tap in Android's share menu sends a picture to the Mac")
+
+    share(f"--grant-read-uri-permission --eu android.intent.extra.STREAM {picture('shared.png')}", "image/png")
     wait("the shared file", lambda: "shared.png" in mac()["files"])
     want = adb("sha256sum /sdcard/Pictures/shared.png").split(" ")[0]
     if hashlib.sha256(open(f"{RECEIVED}/shared.png", "rb").read()).hexdigest() != want: fail("the shared file differs")
