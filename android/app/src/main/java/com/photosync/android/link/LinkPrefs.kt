@@ -42,6 +42,11 @@ class LinkPrefs(context: Context) {
         get() = sp.getString("clock", null)
         set(v) = sp.edit().putString("clock", v).apply()
 
+    /** Whether a file for a Mac that's away goes by itself once it's back: what the person chose last. */
+    var sendLater: Boolean
+        get() = sp.getBoolean("sendLater", true)
+        set(v) = sp.edit().putBoolean("sendLater", v).apply()
+
     /** Which apps' notifications go to the Mac. */
     var noteChoice: NoteChoice
         get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())

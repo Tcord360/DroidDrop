@@ -2,6 +2,7 @@ package com.photosync.android
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -51,6 +52,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private const val MAC_TAB = "macTab"
+        /** Opens the app on the Mac tab. */
+        fun macTab(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(MAC_TAB, true)
+        private fun startTab(activity: ComponentActivity) = if (activity.intent.getBooleanExtra(MAC_TAB, false)) Tab.MAC else Tab.PHOTOS
+    }
+
     override fun onResume() {
         super.onResume()
         PhoneScreen.appOpened(this)
@@ -65,7 +74,7 @@ class MainActivity : ComponentActivity() {
         LinkService.startIfOn(this)
         enableEdgeToEdge()
         Updater.seen(this)
-        setContent { DroidDropTheme { App() } }
+        setContent { DroidDropTheme { App(startTab(this)) } }
     }
 }
 
@@ -91,7 +100,7 @@ private enum class Tab(val label: String, val title: String, @DrawableRes val ic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App() {
+private fun App(start: Tab) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
@@ -107,7 +116,7 @@ private fun App() {
     var partial by remember { mutableStateOf(hasPartialAccess()) }
     var refresh by remember { mutableIntStateOf(0) } // bump to re-read prefs
     var resumed by remember { mutableIntStateOf(0) } // counts the times the app came to the front
-    var tab by rememberSaveable { mutableStateOf(Tab.PHOTOS) }
+    var tab by rememberSaveable { mutableStateOf(start) }
     var lastResult by remember { mutableStateOf(prefs.lastResult) }
     // The sync runs in the background and writes its result to preferences; listen for it,
     // so the status line updates even after a sync that's over in a split second.
