@@ -155,6 +155,15 @@ def battery():
     wait("a new battery level", lambda: said("status", battery=42, charging=False))
     adb("dumpsys battery reset")
     print("ok  battery level and charging")
+    shown = lambda id: f"|{PKG}|{id}|" in adb("cmd notification list")  # 41: low, 42: charged
+    tell(t="mac-battery", battery=18, charging=False)
+    wait("a notification that the Mac's battery is low", lambda: shown(41))
+    tell(t="mac-battery", battery=100, charging=True)
+    wait("a notification that the Mac is full", lambda: shown(42))
+    wait("the low battery notification gone after plugging in", lambda: not shown(41))
+    tell(t="mac-battery", battery=60, charging=False)
+    wait("no notification once it's unplugged", lambda: not shown(42))
+    print("ok  notifications about the Mac's battery")
 
 
 def notifications():

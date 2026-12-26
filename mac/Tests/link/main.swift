@@ -271,6 +271,9 @@ MainActor.assumeIsolated {
             default: print("CALENDAR", "\(link.calendars.state)".prefix(while: { $0 != "(" }), calendars.titles.joined(separator: ","), link.calendars.plan.reviews.count,
                            calendars.list.map(\.name).joined(separator: ","))
             }
+        case "macbattery":
+            let words = parts[1].split(separator: " ").compactMap { Int($0) }
+            link.macPowerChanged(MacBattery.Level(percent: words[0], charging: words[1] == 1))
         case "unlock": pretend(false)
         case "lock-real":
             MacLock.lock()
@@ -283,6 +286,7 @@ MainActor.assumeIsolated {
         default: break
         }
     }
+    link.batteryAlerted = { print("ALERT", $0 == .low ? "low" : "high", $1) }
     Thread.detachNewThread {
         while let line = readLine() { DispatchQueue.main.async { MainActor.assumeIsolated { run(line) } } }
         exit(0)

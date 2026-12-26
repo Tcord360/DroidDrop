@@ -179,6 +179,15 @@ try:
     wait("online", lambda: state("online=1"))
     w.send({"t": "status", "battery": 57, "charging": True})
     wait("the battery level", lambda: state("battery=57,true"))
+    for percent, charging in ((19, False), (18, False), (100, True)):
+        w.send({"t": "status", "battery": percent, "charging": charging})
+    wait("the alert for a low battery", lambda: "ALERT low 19" in output())
+    wait("the alert for a full one", lambda: "ALERT high 100" in output())
+    if "ALERT low 18" in output(): fail("it said twice that the battery is low")
+    tell("macbattery 15 0")
+    level = expect(w, "mac-battery")[0]
+    if level["battery"] != 15 or level["charging"]: fail(f"wrong Mac battery: {level}")
+    print("ok  battery alerts, and the phone hears this Mac's battery")
     w.send({"t": "note", "key": "k", "pkg": "org.example", "app": "Example", "title": "Hi", "text": "there", "reply": True})
     w.send({"t": "something-new"})
     w.send({"t": "mac-ask"})

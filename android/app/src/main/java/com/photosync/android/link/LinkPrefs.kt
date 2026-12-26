@@ -47,6 +47,18 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("sendLater", true)
         set(v) = sp.edit().putBoolean("sendLater", v).apply()
 
+    /** A notification here when the Mac's battery is down to this level, or has charged to that one. 0 is off. */
+    var macLowAlert: Int
+        get() = sp.getInt("macLowAlert", 20)
+        set(v) = sp.edit().putInt("macLowAlert", v).apply()
+    var macHighAlert: Int
+        get() = sp.getInt("macHighAlert", 100)
+        set(v) = sp.edit().putInt("macHighAlert", v).apply()
+    /** What was said about it, also before this app restarted. */
+    var macBatterySaid: BatteryAlerts
+        get() = BatteryAlerts(sp.getInt("macLowSaid", 0), sp.getInt("macHighSaid", 0))
+        set(v) = sp.edit().putInt("macLowSaid", v.lowSaid).putInt("macHighSaid", v.highSaid).apply()
+
     /** Which apps' notifications go to the Mac. */
     var noteChoice: NoteChoice
         get() = NoteChoice(sp.getBoolean("notesFromNewApps", true), sp.getStringSet("notesExceptions", null)?.toSet() ?: emptySet())
@@ -98,5 +110,6 @@ class LinkPrefs(context: Context) {
 
     fun savePort(port: Int) = sp.edit().putInt("port", port).apply()
 
-    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").remove("macInfo").remove("bluetooth").remove("bluetoothUntold").apply()
+    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").remove("macInfo").remove("bluetooth").remove("bluetoothUntold")
+        .remove("macLowSaid").remove("macHighSaid").apply()
 }

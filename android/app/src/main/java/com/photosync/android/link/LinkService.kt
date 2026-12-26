@@ -94,6 +94,7 @@ class LinkService : Service() {
         fun forget(context: Context) {
             stop(context)
             MacEdits.giveUpAll(context)
+            MacBatteryNotice(context).clear()
             LinkPrefs(context).forgetMac()
             MacDocuments.rootsChanged(context)
             mac.value = null
@@ -527,6 +528,7 @@ class LinkService : Service() {
                 }
             }
             "media", "media-ask", "media-do" -> MediaLink.handle(applicationContext, m)
+            "mac-battery" -> MacBatteryNotice(this).heard(m.header.optInt("battery", -1), m.header.optBoolean("charging"))
             "ping" -> post(JSONObject().put("t", "pong"))
             "storage-open" -> openStorage(m.header.optString("id"), m.header.optString("base"))
             "storage-ask" -> askForStorage()
