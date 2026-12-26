@@ -83,6 +83,19 @@ final class LinkModel: ObservableObject {
     }
     private var connectNotices = ConnectNotices()
 
+    /// A notification when a phone's battery is down to this level, or has charged to that one. 0 is off.
+    @Published var phoneLowAlert: Int {
+        didSet { batteryAlertsChanged("phoneLowAlert", phoneLowAlert, .low) }
+    }
+    @Published var phoneHighAlert: Int {
+        didSet { batteryAlertsChanged("phoneHighAlert", phoneHighAlert, .high) }
+    }
+    private var batteryAlerts: [String: BatteryAlerts] = [:]
+    /// The tests listen here.
+    var batteryAlerted: ((_ alert: BatteryAlerts.Alert, _ percent: Int) -> Void)?
+    /// This Mac's battery, as the phones were last told.
+    private var macPower: MacBattery.Level?
+
     /// Where files from the phone go, when it isn't Downloads.
     @Published private(set) var chosenInbox: URL?
 
@@ -136,9 +149,11 @@ final class LinkModel: ObservableObject {
         calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
                                  access: { macCalendars == nil ? MacCalendarAccess.state : .allowed }) { calendarMessages.server?.send($0, to: $1) }
         let d = AppDefaults.store
-        d.register(defaults: ["phoneNotifications": true])
+        d.register(defaults: ["phoneNotifications": true, "phoneLowAlert": 20, "phoneHighAlert": 100])
         showNotifications = d.bool(forKey: "phoneNotifications")
         notifiesOnConnect = d.bool(forKey: "phoneConnectNotice")
+        phoneLowAlert = d.integer(forKey: "phoneLowAlert")
+        phoneHighAlert = d.integer(forKey: "phoneHighAlert")
         noteOpening = d.string(forKey: "phoneNoteOpening").flatMap { NoteOpening(rawValue: $0) } ?? .webApp
         gmailOpening = d.string(forKey: "phoneGmailOpening").flatMap { GmailOpening(rawValue: $0) } ?? .search
         ownIcons = d.bool(forKey: "phoneNoteIcons")
@@ -234,6 +249,8 @@ final class LinkModel: ObservableObject {
             guard let self else { return }
             for id in self.online { self.tellAboutMac(id) }
         }
+        macPower = MacBattery.read()
+        MacBattery.watch { [weak self] in self?.macPowerChanged(MacBattery.read()) }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
@@ -246,7 +263,10 @@ final class LinkModel: ObservableObject {
     private func onlineChanged(_ ids: Set<String>, _ slow: Set<String>) {
         let fast = ids.subtracting(slow)
         near = slow
-        for id in ids.subtracting(online) { server?.send(["t": "apps-ask"], to: id) }
+        for id in ids.subtracting(online) {
+            server?.send(["t": "apps-ask"], to: id)
+            tellMacPower(id)
+        }
         // Kept up to date while it's off, too: a phone that is already here isn't news when it's turned on.
         let news = connectNotices.news(online: ids, at: Date())
         if notifiesOnConnect {
@@ -295,6 +315,9 @@ final class LinkModel: ObservableObject {
         calendars.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
+        batteryAlerts[phone.id] = nil
+        notifier.removeBattery(.low, [phone.id])
+        notifier.removeBattery(.high, [phone.id])
         apps[phone.id] = nil
         transfers.removeAll { $0.phoneID == phone.id }
         savePhones()
@@ -326,13 +349,44 @@ final class LinkModel: ObservableObject {
         return "\(phone.name): \(b.percent)%\(b.charging ? ", charging" : "")\(way)"
     }
 
+    // MARK: Batteries
+
+    private func checkBattery(_ phone: LinkedPhone, percent: Int, charging: Bool) {
+        // What no longer applies goes away: plugged in, or taken off the charger.
+        notifier.removeBattery(charging ? .low : .high, [phone.id])
+        guard let alert = batteryAlerts[phone.id, default: BatteryAlerts()]
+            .news(percent: percent, charging: charging, low: phoneLowAlert, high: phoneHighAlert) else { return }
+        notifier.showBattery(alert, percent: percent, of: phone)
+        batteryAlerted?(alert, percent)
+    }
+
+    private func batteryAlertsChanged(_ key: String, _ level: Int, _ alert: BatteryAlerts.Alert) {
+        guard !isPreview else { return }
+        AppDefaults.store.set(level, forKey: key)
+        if level > 0 { askForNotifications() }
+        notifier.removeBattery(alert, phones.map(\.id))
+    }
+
+    func macPowerChanged(_ level: MacBattery.Level?) {
+        guard level != macPower else { return }
+        macPower = level
+        for id in online { tellMacPower(id) }
+    }
+
+    private func tellMacPower(_ phoneID: String) {
+        guard let macPower else { return }
+        server?.send(["t": "mac-battery", "battery": macPower.percent, "charging": macPower.charging], to: phoneID)
+    }
+
     // MARK: Messages
 
     private func handle(_ m: LinkMessage, from phone: LinkedPhone) {
         switch m.type {
         case "status":
             guard let percent = m.header["battery"] as? Int, (0...100).contains(percent) else { return }
-            battery[phone.id] = PhoneBattery(percent: percent, charging: m.header["charging"] as? Bool ?? false)
+            let charging = m.header["charging"] as? Bool ?? false
+            battery[phone.id] = PhoneBattery(percent: percent, charging: charging)
+            checkBattery(phone, percent: percent, charging: charging)
             cable.phoneCharges()
         case "dex-state": dexScreen.phoneSaid(m, from: phone)
         case "dex-start": if mayHaveDex(phone) { dexScreen.start(phone) }
@@ -381,14 +435,16 @@ final class LinkModel: ObservableObject {
 
     // MARK: Notifications
 
+    var wantsNotifications: Bool { showNotifications || notifiesOnConnect || phoneLowAlert > 0 || phoneHighAlert > 0 }
+
     private func askForNotifications() {
         guard !phones.isEmpty else { return }
-        if showNotifications || notifiesOnConnect { notifier.requestAccess() }
+        if wantsNotifications { notifier.requestAccess() }
     }
 
     /// The person may have changed it in System Settings.
     func recheckNotifications() {
-        if (showNotifications || notifiesOnConnect) && !phones.isEmpty { notifier.checkAccess() }
+        if wantsNotifications && !phones.isEmpty { notifier.checkAccess() }
     }
 
     func openNotificationSettings() {

@@ -98,6 +98,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         if (AlarmPresser.isNeeded && allowed && alarms) AlarmButtonsOption()
         StorageOption(prefs)
         CalendarOption(prefs)
+        if (info?.isLaptop == true) MacBatteryOptions(prefs)
         Item(R.drawable.sym_folder, "Your Mac's files", when {
             info != null && info.files == null -> "Update DroidDrop on your Mac to open them here"
             state.connected && state.bluetooth -> TOO_SLOW
@@ -249,6 +250,25 @@ private fun AlarmButtonsOption() {
             }) { Text("App info") }
         },
     )
+}
+
+/** Notifications here about the Mac's battery. The ones about this phone's are chosen on the Mac. */
+@Composable
+private fun MacBatteryOptions(prefs: LinkPrefs) {
+    var low by remember { mutableStateOf(prefs.macLowAlert) }
+    var high by remember { mutableStateOf(prefs.macHighAlert) }
+    var choosingLow by remember { mutableStateOf(false) }
+    var choosingHigh by remember { mutableStateOf(false) }
+    fun lowLabel(level: Int) = if (level == 0) "Never" else "At $level% or less"
+    fun highLabel(level: Int) = when (level) { 0 -> "Never"; 100 -> "When it's full"; else -> "At $level%" }
+
+    Item(R.drawable.sym_notifications, "Mac battery low", lowLabel(low), onClick = { choosingLow = true })
+    Item(R.drawable.sym_bolt, "Mac charged", highLabel(high), onClick = { choosingHigh = true })
+
+    if (choosingLow) ChoiceDialog("Mac battery low", listOf(0, 5, 10, 15, 20, 25, 30, 40, 50).map { Choice(it, lowLabel(it)) }, low,
+        onDismiss = { choosingLow = false }) { low = it; prefs.macLowAlert = it; choosingLow = false }
+    if (choosingHigh) ChoiceDialog("Mac charged", listOf(0, 50, 60, 70, 75, 80, 85, 90, 95, 100).map { Choice(it, highLabel(it)) }, high,
+        onDismiss = { choosingHigh = false }) { high = it; prefs.macHighAlert = it; choosingHigh = false }
 }
 
 @Composable

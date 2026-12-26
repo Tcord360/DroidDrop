@@ -172,6 +172,28 @@ final class PhoneNotifier: NSObject, UNUserNotificationCenterDelegate {
         center?.removeDeliveredNotifications(withIdentifiers: phoneIDs.map(connectedIdentifier))
     }
 
+    private func batteryIdentifier(_ alert: BatteryAlerts.Alert, _ phoneID: String) -> String {
+        "\(Self.prefix)battery.\(alert == .low ? "low" : "high").\(phoneID)"
+    }
+
+    func showBattery(_ alert: BatteryAlerts.Alert, percent: Int, of phone: LinkedPhone) {
+        let content = UNMutableNotificationContent()
+        switch alert {
+        case .low:
+            content.title = "\(phone.name): battery at \(percent)%"
+            content.body = "Time to charge it."
+        case .high:
+            content.title = percent >= 100 ? "\(phone.name) is fully charged" : "\(phone.name) is charged to \(percent)%"
+            content.body = "You can take it off the charger."
+        }
+        content.sound = .default
+        center?.add(UNNotificationRequest(identifier: batteryIdentifier(alert, phone.id), content: content, trigger: nil))
+    }
+
+    func removeBattery(_ alert: BatteryAlerts.Alert, _ phoneIDs: [String]) {
+        center?.removeDeliveredNotifications(withIdentifiers: phoneIDs.map { batteryIdentifier(alert, $0) })
+    }
+
     func showFile(_ url: URL, from phone: String) {
         let content = UNMutableNotificationContent()
         content.title = url.lastPathComponent
