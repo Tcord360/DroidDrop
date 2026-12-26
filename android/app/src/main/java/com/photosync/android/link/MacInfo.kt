@@ -19,6 +19,8 @@ class MacInfo(json: JSONObject) {
     val files: String? = json.text("files")
     /** Whether this phone can start DeX there. False for an older DroidDrop. */
     val dex: Boolean = json.optBoolean("dex")
+    /** Whether it can be reached over Bluetooth: "on", "off", or what's in the way. Null for an older DroidDrop. */
+    val bluetooth: String? = json.text("bluetooth")
     /** Whether it's locked. Null for an older DroidDrop, which can't be locked from here. */
     val locked: Boolean? = if (json.has("locked")) json.optBoolean("locked") else null
     /** The folder there that shared files go to. An older DroidDrop always uses Downloads. */

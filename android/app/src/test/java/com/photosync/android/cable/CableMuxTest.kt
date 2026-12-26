@@ -52,11 +52,11 @@ class CableMuxTest {
         override fun read(b: ByteArray, off: Int, len: Int) = from.read(b, off, minOf(len, 1 + (Math.random() * CableMux.LARGEST).toInt()))
     }
 
-    private fun plugIn() {
+    private fun plugIn(slow: Boolean = false) {
         val cable = Socket("127.0.0.1", cablePort)
         val m = CableMux(Pieces(cable.getInputStream()), cable.getOutputStream(),
             { JSONObject().put("phone", "p").put("name", "Test").put("paired", Cable.hash("secret")) },
-            { a -> answers.add(if (a == null) "gone" else if (a.optString("proof") == Cable.proof("secret", a.getString("session"))) "ours" else "other") })
+            { a -> answers.add(if (a == null) "gone" else if (a.optString("proof") == Cable.proof("secret", a.getString("session"))) "ours" else "other") }, slow)
         mux = m
         thread(isDaemon = true) { m.run() }
         assertEquals("ours", answers.poll(10, TimeUnit.SECONDS))
@@ -110,6 +110,23 @@ class CableMuxTest {
         plugIn()
         assertEquals(port, doors.port("echo"))
         roundTrip(100_000)
+    }
+
+    @Test fun byBluetoothItEndsWhenNothingUsesIt() {
+        mac.outputStream.run { write("out\n".toByteArray()); flush() }
+        assertEquals("gone", answers.poll(5, TimeUnit.SECONDS))
+        mac.outputStream.run { write("in\n".toByteArray()); flush() }
+        plugIn(slow = true)
+        val over = java.util.concurrent.CountDownLatch(1)
+        mux!!.onEnd = { over.countDown() }
+        roundTrip(300_000)
+        assertTrue(over.await(40, TimeUnit.SECONDS))
+    }
+
+    @Test fun findsTheChannelInWhatAMacAnnounces() {
+        assertEquals(193, Bluetooth.channel(java.util.UUID.fromString("D201DD09-7A5E-4B0C-9D1F-6C1B5A3E00C1")))
+        assertNull(Bluetooth.channel(java.util.UUID.fromString("D201DD09-7A5E-4B0C-9D1F-6C1B5A3E0000")))
+        assertNull(Bluetooth.channel(java.util.UUID.fromString("D201DD09-7A5E-4B0C-9D1F-6C1B5A4E00C1")))
     }
 
     @Test fun startsOverOnTheSameCable() {

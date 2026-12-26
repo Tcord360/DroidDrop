@@ -34,6 +34,8 @@ struct LinkTransfer: Identifiable, Equatable {
     let toPhone: Bool
     var moved: Int64 = 0
     var state = State.waiting
+    /// Whether it may go over Bluetooth. Otherwise it waits for something faster.
+    var mayBeSlow = true
 }
 
 /// Something that has a connection of its own, like video. Called on the server's queue.
@@ -49,9 +51,11 @@ final class LinkServer: @unchecked Sendable {
     /// Largest message accepted once a phone has proven who it is.
     static let maxFrame = 4 * 1024 * 1024
     static let chunkSize = 512 * 1024
+    /// Over Bluetooth, files go in small pieces with little underway, so a notification doesn't end up behind a whole file.
+    static let slowChunk = 16 * 1024, slowUnderway: Int64 = 48 * 1024
 
     // Set before start(); called on the main queue.
-    var onOnline: ((Set<String>) -> Void)?
+    var onOnline: ((_ online: Set<String>, _ byBluetooth: Set<String>) -> Void)?
     var onPairRequest: ((LinkRequest?) -> Void)?
     var onPaired: ((LinkedPhone) -> Void)?
     var onMessage: ((LinkMessage, LinkedPhone) -> Void)?
@@ -158,14 +162,24 @@ final class LinkServer: @unchecked Sendable {
         }
     }
 
-    /// Queues a file. It goes as soon as the phone is connected.
-    func sendFile(_ url: URL, to phoneID: String) {
+    /// Queues a file. It goes as soon as the phone is connected, over Bluetooth only with `mayBeSlow`.
+    func sendFile(_ url: URL, to phoneID: String, mayBeSlow: Bool = true) {
         queue.async {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             let transfer = LinkTransfer(id: UUID().uuidString, phoneID: phoneID, name: url.lastPathComponent,
-                                        size: Int64(size), toPhone: true)
+                                        size: Int64(size), toPhone: true, mayBeSlow: mayBeSlow)
             self.outbox[phoneID, default: []].append(Outgoing(url: url, transfer: transfer))
             self.report(transfer)
+            self.sendNextFile(to: phoneID)
+        }
+    }
+
+    /// The person doesn't want to wait for something faster after all.
+    func sendAnyway(_ transferID: String, to phoneID: String) {
+        queue.async {
+            guard let i = self.outbox[phoneID]?.firstIndex(where: { $0.transfer.id == transferID }) else { return }
+            self.outbox[phoneID]![i].transfer.mayBeSlow = true
+            self.report(self.outbox[phoneID]![i].transfer)
             self.sendNextFile(to: phoneID)
         }
     }
@@ -473,6 +487,7 @@ final class LinkServer: @unchecked Sendable {
             // One connection per phone: a new one replaces what's left of the old one.
             // It may have moved to or from the cable; what has a connection of its own, like video, just goes on.
             for old in Array(links.values) where old.isLive && old.phoneID == phone.id { drop(old, replaced: true) }
+            link.isSlow = ready.header["way"] as? String == "bluetooth"
             link.stage = .live(phone)
             link.touch()
             reportOnline()
@@ -503,6 +518,7 @@ final class LinkServer: @unchecked Sendable {
             case "file-begin": beginFile(m, from: phone, link)
             case "file-data": fileData(m, link)
             case "file-end": endFile(m, link)
+            case "file-got": fileGot(m, link)
             case "file-ok": finishOutgoing(m.header["id"] as? String, phone.id, error: nil)
             case "file-error":
                 finishOutgoing(m.header["id"] as? String, phone.id,
@@ -564,7 +580,7 @@ final class LinkServer: @unchecked Sendable {
         guard let handle = try? FileHandle(forWritingTo: url) else {
             return answerFile(id, error: "The Mac can't write to its disk", over: link)
         }
-        link.incoming[id] = Incoming(handle: handle, url: url, transfer: transfer)
+        link.incoming[id] = Incoming(handle: handle, url: url, transfer: transfer, tells: m.header["ack"] as? Bool == true)
         report(transfer)
     }
 
@@ -578,6 +594,7 @@ final class LinkServer: @unchecked Sendable {
         file.transfer.moved += Int64(m.payload.count)
         link.incoming[id] = file
         report(file.transfer)
+        if file.tells { send(LinkMessage(["t": "file-got", "id": id, "got": file.transfer.moved]), over: link) }
     }
 
     private func endFile(_ m: LinkMessage, _ link: Link) {
@@ -607,7 +624,11 @@ final class LinkServer: @unchecked Sendable {
     // MARK: Files to the phone
 
     private func sendNextFile(to phoneID: String) {
-        guard let link = live(phoneID), let next = outbox[phoneID]?.first, next.transfer.state == .waiting else { return }
+        guard let link = live(phoneID), let queued = outbox[phoneID], queued.first?.transfer.state != .moving,
+              let i = queued.firstIndex(where: { $0.transfer.state == .waiting && ($0.transfer.mayBeSlow || !link.isSlow) }) else { return }
+        // The one that's underway is always the first.
+        let next = outbox[phoneID]!.remove(at: i)
+        outbox[phoneID]!.insert(next, at: 0)
         guard let handle = try? FileHandle(forReadingFrom: next.url) else {
             return finishOutgoing(next.transfer.id, phoneID, error: "The file can't be read any more")
         }
@@ -615,9 +636,13 @@ final class LinkServer: @unchecked Sendable {
         let size = Int64((try? handle.seekToEnd()) ?? 0)
         try? handle.seek(toOffset: 0)
         outbox[phoneID]![0].transfer = LinkTransfer(id: next.transfer.id, phoneID: phoneID, name: next.transfer.name,
-                                                    size: size, toPhone: true, state: .moving)
+                                                    size: size, toPhone: true, state: .moving, mayBeSlow: next.transfer.mayBeSlow)
         report(outbox[phoneID]![0].transfer)
-        send(LinkMessage(["t": "file-begin", "id": next.transfer.id, "name": next.transfer.name, "size": size]), over: link)
+        var begin: [String: Any] = ["t": "file-begin", "id": next.transfer.id, "name": next.transfer.name, "size": size]
+        if link.isSlow { begin["ack"] = true }
+        link.fileGot = 0
+        link.goOn = nil
+        send(LinkMessage(begin), over: link)
         sendChunk(of: next.transfer.id, from: handle, left: size, over: link, to: phoneID)
     }
 
@@ -625,7 +650,7 @@ final class LinkServer: @unchecked Sendable {
     private func sendChunk(of id: String, from handle: FileHandle, left: Int64, over link: Link, to phoneID: String) {
         guard links[link.id] != nil, outbox[phoneID]?.first?.transfer.id == id else { return }
         guard left > 0 else { return send(LinkMessage(["t": "file-end", "id": id]), over: link) }
-        guard let data = try? handle.read(upToCount: Int(min(Int64(Self.chunkSize), left))), !data.isEmpty else {
+        guard let data = try? handle.read(upToCount: Int(min(Int64(link.isSlow ? Self.slowChunk : Self.chunkSize), left))), !data.isEmpty else {
             // Shorter than it was: the phone sees that it's incomplete and says so.
             return send(LinkMessage(["t": "file-end", "id": id]), over: link)
         }
@@ -633,8 +658,20 @@ final class LinkServer: @unchecked Sendable {
             guard let self, let link, self.outbox[phoneID]?.first?.transfer.id == id else { return }
             self.outbox[phoneID]![0].transfer.moved += Int64(data.count)
             self.report(self.outbox[phoneID]![0].transfer)
-            self.sendChunk(of: id, from: handle, left: left - Int64(data.count), over: link, to: phoneID)
+            let next = { [weak self, weak link] in
+                guard let self, let link else { return }
+                self.sendChunk(of: id, from: handle, left: left - Int64(data.count), over: link, to: phoneID)
+            }
+            link.fileSent = self.outbox[phoneID]![0].transfer.moved
+            if link.isSlow, link.fileSent - link.fileGot > Self.slowUnderway { link.goOn = next } else { next() }
         }
+    }
+
+    private func fileGot(_ m: LinkMessage, _ link: Link) {
+        link.fileGot = max(link.fileGot, (m.header["got"] as? NSNumber)?.int64Value ?? 0)
+        guard let next = link.goOn, link.fileSent - link.fileGot <= Self.slowUnderway else { return }
+        link.goOn = nil
+        next()
     }
 
     private func finishOutgoing(_ id: String?, _ phoneID: String, error: String?) {
@@ -682,8 +719,9 @@ final class LinkServer: @unchecked Sendable {
     }
 
     private func reportOnline() {
-        let ids = Set(links.values.filter(\.isLive).compactMap(\.phoneID))
-        DispatchQueue.main.async { self.onOnline?(ids) }
+        let live = links.values.filter(\.isLive)
+        let ids = Set(live.compactMap(\.phoneID)), slow = Set(live.filter(\.isSlow).compactMap(\.phoneID))
+        DispatchQueue.main.async { self.onOnline?(ids, slow) }
     }
 
     private func reportPairRequest() {
@@ -702,6 +740,8 @@ final class LinkServer: @unchecked Sendable {
         let handle: FileHandle
         let url: URL
         var transfer: LinkTransfer
+        /// The phone waits to hear how much arrived.
+        let tells: Bool
     }
 
     private struct Outgoing {
@@ -744,6 +784,12 @@ final class LinkServer: @unchecked Sendable {
         var incoming: [String: Incoming] = [:]
         /// When it was last asked whether it's still there.
         var asked = Date.distantPast
+        /// It goes over Bluetooth.
+        var isSlow = false
+        /// Of the file that's going to the phone: what's sent, what arrived, and what to do once enough did.
+        var fileSent: Int64 = 0
+        var fileGot: Int64 = 0
+        var goOn: (() -> Void)?
         /// Its last piece is still on its way to macOS.
         var isBusy = false
 

@@ -87,6 +87,10 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
         /** The port on this phone for that, or null when the Mac's app is too old for it. */
         @Volatile var steadyPort: (name: String) -> Int? = { null }
 
+        /** The same over Bluetooth, once that's connected (Bluetooth.kt). */
+        const val BLUETOOTH = "bluetooth:"
+        @Volatile var bluetoothPort: (name: String) -> Int? = { null }
+
         private fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
         private fun JSONObject.bytes(key: String): ByteArray = Base64.getDecoder().decode(getString(key))
 
@@ -96,6 +100,7 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
                 val address = when {
                     host.startsWith(CABLE) -> InetSocketAddress("127.0.0.1", cablePort(host.removePrefix(CABLE)) ?: throw IOException("The cable isn't connected"))
                     host.startsWith(STEADY) -> InetSocketAddress("127.0.0.1", steadyPort(host.removePrefix(STEADY)) ?: throw IOException("The Mac can't do that yet"))
+                    host.startsWith(BLUETOOTH) -> InetSocketAddress("127.0.0.1", bluetoothPort(host.removePrefix(BLUETOOTH)) ?: throw IOException("No Bluetooth"))
                     else -> InetSocketAddress(host, port)
                 }
                 socket.connect(address, 4_000)
@@ -141,7 +146,8 @@ class ClipLink private constructor(private val socket: Socket) : AutoCloseable {
                 val phoneNonce = ClipCrypto.randomBytes(16)
                 link.sendPlain(JSONObject().put("t", "hello").put("v", 1).put("id", phoneId).put("n", b64(phoneNonce)))
                 link.channel = ClipChannel(key, phoneNonce, link.readPlain().bytes("n"))
-                link.send(JSONObject().put("t", "ready").put("name", phoneName).putOpt("tunnel", tunnel))
+                link.send(JSONObject().put("t", "ready").put("name", phoneName).putOpt("tunnel", tunnel)
+                    .putOpt("way", if (host.startsWith(BLUETOOTH)) "bluetooth" else null)) // so the Mac leaves out what's too much for it
                 if (link.receive().type != "ready") throw IOException("Not the paired Mac")
                 link.socket.soTimeout = if (tunnel == null) READ_TIMEOUT_MS else 0
                 return link

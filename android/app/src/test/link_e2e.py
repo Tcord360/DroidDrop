@@ -1292,6 +1292,75 @@ def cable():
     adb("dumpsys battery reset")
 
 
+def bluetooth():
+    """An emulator has no Mac nearby. In the debug build, a socket stands in for Bluetooth (TestRadio.kt), and adb leads it here."""
+    import cable_peer, socket
+    door = socket.create_server(("127.0.0.1", 9100))
+    def serve():
+        while True: cable_peer.Cable(door.accept()[0], {"link": 8768})
+    threading.Thread(target=serve, daemon=True).start()
+    subprocess.run(["adb", "reverse", "tcp:9100", "tcp:9100"], check=True, capture_output=True)
+    def radio(port): adb(f"am broadcast -n {PKG}/.cable.TestRadio --ei port {port}")
+    for p in ("BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"): adb(f"pm grant {PKG} android.permission.{p}")
+    open_app(); tap("Mac", exact=True)
+    wait("the phone to be connected", lambda: mac()["online"])
+    radio(9100)
+    to_top()
+    tap("Bluetooth as a backup", scroll=True, exact=True)
+    wait("the Mac to hear that Bluetooth is on", lambda: said("bluetooth", on=True))
+    wait("the app to say it's ready", lambda: find("Ready for when there's no Wi-Fi") is not None)
+    shot("25-bluetooth")
+    if mac()["way"]: fail("it uses Bluetooth while there's a network")
+
+    adb("cmd connectivity airplane-mode enable")
+    start = time.time()
+    wait("the connection by Bluetooth", lambda: mac()["online"] and mac()["way"] == "bluetooth", 90)
+    print(f"    {time.time() - start:.0f} s after the network was gone")
+    adb("dumpsys battery unplug; dumpsys battery set level 77")
+    wait("the battery level by Bluetooth", lambda: said("status", battery=77))
+    adb("cmd notification post -t Bea near1 'No Wi-Fi here'")
+    wait("a notification by Bluetooth", lambda: said("note", title="Bea"))
+    wait("the app to say how it's connected", lambda: find("Connected by Bluetooth") is not None)
+    shot("26-by-bluetooth")
+    data = os.urandom(200_000)
+    n = len(said("file-ok"))
+    post("/file?near.bin", data)
+    wait("the phone to confirm the file", lambda: len(said("file-ok")) > n)
+    if adb("sha256sum /sdcard/Download/DroidDrop/near.bin").split(" ")[0] != hashlib.sha256(data).hexdigest(): fail("the file differs")
+    find_scrolling("Too much for Bluetooth")
+    shot("27-too-slow")
+    print("ok  goes on by Bluetooth without any network")
+
+    def share_video(name, size):
+        adb(f"dd if=/dev/urandom of=/sdcard/Movies/{name} bs={size} count=1 2>/dev/null; content call --uri content://media/ --method scan_file --arg /sdcard/Movies/{name}")
+        row = wait("the file in the library", lambda: re.findall(r"_id=(\d+)", adb(
+            f"content query --uri content://media/external/video/media --projection _id:_display_name --where \"_display_name='{name}'\"")))
+        adb(f"am start -W -a android.intent.action.SEND -t video/mp4 --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/video/media/{row[0]} -n {PKG}/.link.LinkShareActivity")
+        wait("the question about Bluetooth", lambda: find("Send by Bluetooth?") is not None)
+    share_video("waits.mp4", 3_000_000)
+    shot("28-ask")
+    tap("Wait for Wi-Fi", exact=True)
+    time.sleep(5)
+    if "waits.mp4" in mac()["files"]: fail("it went by Bluetooth though it should wait")
+    share_video("anyway.mp4", 1_200_000)
+    tap("Send anyway", exact=True)
+    wait("the file that goes anyway", lambda: "anyway.mp4" in mac()["files"], 90)
+    if "waits.mp4" in mac()["files"]: fail("the waiting file went along")
+    print("ok  a large file asks first over Bluetooth")
+
+    adb("cmd connectivity airplane-mode disable")
+    wait("the phone to go back to the network", lambda: mac()["online"] and not mac()["way"], 90)
+    wait("the file that waited", lambda: "waits.mp4" in mac()["files"], 90)
+    adb("rm /sdcard/Movies/waits.mp4 /sdcard/Movies/anyway.mp4")
+    to_top(); find_scrolling("Connection")
+    wait("the app to say so", lambda: find("Connected by Bluetooth") is None)
+    adb("dumpsys battery set level 78")
+    wait("the battery level over the network", lambda: said("status", battery=78))
+    adb("dumpsys battery reset")
+    radio(0)
+    print("ok  and back over the network by itself")
+
+
 def hotspot():
     """This phone is only on mobile data, and the Mac joins its hotspot a while after that started."""
     def root(command):
@@ -1333,7 +1402,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, lock, files, sending, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, hotspot, update):
+for part in (battery, notifications, apps, media, alarms, ringing, lock, files, sending, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, bluetooth, hotspot, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

@@ -61,7 +61,7 @@ enum UIRenderer {
     }
 
     enum Scenario: String, CaseIterable {
-        case idle, busy, fresh
+        case idle, busy, fresh, bluetooth
     }
 
     private static func render<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {
@@ -120,8 +120,9 @@ extension AppModel {
                                     settings: "{}", lastAddress: "192.168.1.50", lastSeen: now.addingTimeInterval(-240))]
         }
         if scenario != .fresh { link.loadPreviewData(busy: scenario == .busy) }
+        if scenario == .bluetooth { link.loadPreviewDataByBluetooth() }
         switch scenario {
-        case .idle:
+        case .idle, .bluetooth:
             counts = Store.Counts(total: 5640, pending: 0, imported: 5640, failed: 0, removable: 0)
             onMacCount = 0; onMacBytes = 0
             activity = [

@@ -75,6 +75,15 @@ class LinkPrefs(context: Context) {
         get() = sp.getBoolean("phoneMedia", true)
         set(v) = sp.edit().putBoolean("phoneMedia", v).apply()
 
+    /** Bluetooth when there's no other way to the Mac. Android has to allow it too (Bluetooth.kt). */
+    var bluetooth: Boolean
+        get() = sp.getBoolean("bluetooth", false)
+        set(v) = sp.edit().putBoolean("bluetooth", v).putBoolean("bluetoothUntold", true).apply()
+    /** Whether the Mac still has to hear about that choice. */
+    var bluetoothUntold: Boolean
+        get() = sp.getBoolean("bluetoothUntold", false)
+        set(v) = sp.edit().putBoolean("bluetoothUntold", v).apply()
+
     /** The last "mac" message, so the Mac's details are there when it's away too. */
     var macInfo: String?
         get() = sp.getString("macInfo", null)
@@ -89,5 +98,5 @@ class LinkPrefs(context: Context) {
 
     fun savePort(port: Int) = sp.edit().putInt("port", port).apply()
 
-    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").remove("macInfo").apply()
+    fun forgetMac() = sp.edit().remove("macName").remove("port").remove("key").remove("macInfo").remove("bluetooth").remove("bluetoothUntold").apply()
 }

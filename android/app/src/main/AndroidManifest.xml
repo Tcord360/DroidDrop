@@ -10,6 +10,12 @@
     <!-- The cable to the Mac (com.photosync.android.cable) -->
     <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
 
+    <!-- Bluetooth to the Mac when there's no other way: only asked for once the person turns that on (cable/Bluetooth.kt) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
     <!-- Photo library access -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

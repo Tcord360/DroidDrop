@@ -105,10 +105,11 @@ private fun Screen(extra: (() -> MacScreen.Extra)?, onClose: () -> Unit, onFull:
     if (extra != null) LaunchedEffect(Unit) { hint() }
 
     // The first time, the activity and the picture's view ask by themselves.
-    var wasConnected by remember { mutableStateOf(link.connected) }
-    LaunchedEffect(link.connected) {
-        if (link.connected && !wasConnected) { MacControl.start(); picture?.restart() }
-        wasConnected = link.connected
+    val connected = link.connected && !link.bluetooth
+    var wasConnected by remember { mutableStateOf(connected) }
+    LaunchedEffect(connected) {
+        if (connected && !wasConnected) { MacControl.start(); picture?.restart() }
+        wasConnected = connected
     }
     LaunchedEffect(screen.width == 0, screen.problem) {
         slow = false
@@ -127,6 +128,7 @@ private fun Screen(extra: (() -> MacScreen.Extra)?, onClose: () -> Unit, onFull:
 
     val problem = when {
         !link.connected -> "Looking for $mac…"
+        link.bluetooth -> "Only connected by Bluetooth now. The picture comes back with Wi-Fi, a hotspot or a cable."
         screen.problem == MacScreen.Problem.OFF -> "Turned off on your Mac. In DroidDrop there, open Settings › Phone and turn on \"Let the phone control this Mac\"."
         screen.problem == MacScreen.Problem.NOT_ALLOWED -> "Your Mac has to allow this first. Follow the steps in the window on your Mac."
         screen.problem == MacScreen.Problem.FAILED -> "The picture stopped."
@@ -153,7 +155,7 @@ private fun Screen(extra: (() -> MacScreen.Extra)?, onClose: () -> Unit, onFull:
                 Modifier.fillMaxSize(), update = { it.points = screen.points; it.show(screen.width, screen.height) })
             if (problem != null) Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(problem, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
-                if (link.connected && screen.problem != null) Button(onClick = { picture?.restart() }) { Text("Try again") }
+                if (connected && screen.problem != null) Button(onClick = { picture?.restart() }) { Text("Try again") }
             }
         }
         if (!full && problem == null && control == MacControl.Answer.NOT_ALLOWED)

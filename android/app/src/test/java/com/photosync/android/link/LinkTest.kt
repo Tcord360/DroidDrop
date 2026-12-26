@@ -35,6 +35,25 @@ class LinkTest {
         assertEquals(1, made.size)
     }
 
+    @Test fun aSlowConnectionHearsHowMuchArrived() {
+        val r = FileReceiver { Memory() }
+        r.handle(ClipMessage(JSONObject().put("t", "file-begin").put("id", "1").put("name", "a").put("size", 5).put("ack", true), ByteArray(0)))
+        val answer = r.handle(m("file-data", "hel".toByteArray()))!!
+        assertEquals("file-got 3", "${answer.getString("t")} ${answer.getLong("got")}")
+
+        var connected = true
+        val pace = Pace("1") { connected }
+        pace.await(Pace.UNDERWAY.toLong()) // that much may be underway
+        val waits = kotlin.concurrent.thread { pace.await(Pace.UNDERWAY + 5L) }
+        Thread.sleep(200); assertTrue(waits.isAlive)
+        pace.heard(ClipMessage(JSONObject().put("id", "2").put("got", 100), ByteArray(0)))
+        Thread.sleep(200); assertTrue("another file", waits.isAlive)
+        pace.heard(ClipMessage(JSONObject().put("id", "1").put("got", 5), ByteArray(0)))
+        waits.join(2_000); assertFalse(waits.isAlive)
+        connected = false
+        assertThrows(java.io.IOException::class.java) { pace.await(1_000_000) }
+    }
+
     @Test fun incompleteFilesAreThrownAway() {
         val made = ArrayList<Memory>()
         val r = FileReceiver { Memory().also(made::add) }

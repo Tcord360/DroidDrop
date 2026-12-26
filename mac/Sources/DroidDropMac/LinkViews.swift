@@ -61,6 +61,7 @@ struct LinkSection: View {
     private func row(_ phone: LinkedPhone) -> some View {
         let online = link.online.contains(phone.id)
         let ringing = link.ringing.contains(phone.id)
+        let fast = link.isFast(phone)
         return CardRow(symbol: batterySymbol(phone), tint: online ? .green : .secondary, title: phone.name, subtitle: subtitle(phone)) {
             HStack(spacing: 6) {
                 Button { link.toggleRinging(phone) } label: {
@@ -70,8 +71,8 @@ struct LinkSection: View {
                 .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
                 Menu {
-                    Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone) }
-                    if link.mayHaveDex(phone) { Button("DeX on This Mac", systemImage: "display") { link.dexScreen.start(phone) } }
+                    Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone) }.disabled(!fast)
+                    if link.mayHaveDex(phone) { Button("DeX on This Mac", systemImage: "display") { link.dexScreen.start(phone) }.disabled(!link.canStartDex(phone)) }
                     Button("Control Phone", systemImage: "cursorarrow.rays") { link.phoneControl.start(phone) }
                 } label: {
                     Image(systemName: "cursorarrow.rays").frame(width: 18, height: 16)
@@ -84,8 +85,8 @@ struct LinkSection: View {
                 Button { storage.open(phone) } label: {
                     Image(systemName: storage.isOpen(phone.id) ? "externaldrive.fill" : "externaldrive").frame(width: 18, height: 16)
                 }
-                .disabled(!online || storage.states[phone.id] == .opening)
-                .help("Show \(phone.name)'s files in Finder")
+                .disabled(!fast || storage.states[phone.id] == .opening)
+                .help(online && !fast ? "Its storage is too much for Bluetooth. It works with Wi-Fi, a hotspot or a cable." : "Show \(phone.name)'s files in Finder")
                 .accessibilityLabel("Open phone storage")
                 Button { link.showSendWindow(for: phone) } label: {
                     Image(systemName: "paperplane").frame(width: 18, height: 16)
@@ -102,9 +103,10 @@ struct LinkSection: View {
         guard link.online.contains(phone.id) else { return "Not connected right now" }
         if link.ringing.contains(phone.id) { return "Ringing…" }
         let wired = cable.serials[phone.id] != nil
-        guard let b = link.battery[phone.id] else { return wired ? "Connected by cable" : "Connected" }
+        let near = link.near.contains(phone.id)
+        guard let b = link.battery[phone.id] else { return wired ? "Connected by cable" : near ? "Connected by Bluetooth" : "Connected" }
         if storage.states[phone.id] == .opening { return "Opening its storage…" }
-        return "\(b.percent)%\(b.charging ? " · charging" : "")\(wired ? " · by cable" : "")"
+        return "\(b.percent)%\(b.charging ? " · charging" : "")\(wired ? " · by cable" : near ? " · by Bluetooth" : "")"
     }
 
     private func batterySymbol(_ phone: LinkedPhone) -> String {
@@ -125,7 +127,11 @@ struct LinkSection: View {
                 .foregroundStyle(.secondary)
             Text(t.name).font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
-            if t.state == .waiting {
+            if link.waitsForWifi(t) {
+                Text("Waits for Wi-Fi").font(.system(size: 11)).foregroundStyle(.secondary)
+                Button("Send Anyway") { link.sendAnyway(t) }.glassButton().controlSize(.mini)
+                    .help("Takes \(Bluetooth.time(for: t.size)) by Bluetooth")
+            } else if t.state == .waiting {
                 Text("Waiting").font(.system(size: 11)).foregroundStyle(.secondary)
             } else {
                 ProgressView(value: t.size > 0 ? min(1, Double(t.moved) / Double(t.size)) : 0).frame(width: 70)
@@ -240,6 +246,7 @@ struct LinkSettings: View {
         }
         AlarmSettings(alarms: link.alarms)
         CableSettings(cable: link.cable)
+        BluetoothSettings(bluetooth: link.bluetooth)
         AlarmSignalSettings(signals: link.alarms.signals)
         Section {
             Toggle(isOn: $storage.automatic) {
@@ -262,7 +269,7 @@ struct LinkSettings: View {
                 LabeledContent {
                     HStack(spacing: 8) {
                         if storage.isOpen(phone.id) { Button("Eject") { storage.eject(phone.id) } }
-                        else { Button("Open Storage") { storage.open(phone) }.disabled(!link.online.contains(phone.id)) }
+                        else { Button("Open Storage") { storage.open(phone) }.disabled(!link.isFast(phone)) }
                         Button("Send Files…") { link.showSendWindow(for: phone) }
                         Button("Disconnect") { link.disconnect(phone) }
                     }
@@ -359,6 +366,43 @@ private struct CableSettings: View {
     }
 }
 
+/// Bluetooth when there's nothing better.
+private struct BluetoothSettings: View {
+    @ObservedObject var bluetooth: Bluetooth
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $bluetooth.isOn) {
+                Text("Use Bluetooth when there's no other way")
+                Text("Without Wi-Fi, a hotspot or a cable: for notifications, copied text, the trackpad and small files.")
+            }
+            if let problem {
+                HStack {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Spacer()
+                    if bluetooth.state == .denied {
+                        Button("Open System Settings…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+                        }
+                    }
+                }
+            }
+        } footer: {
+            FooterText("Turn it on in the phone's Mac tab too. It's encrypted, but slow, so photos, the phone's storage and screens wait for something faster, and larger files ask first.")
+        }
+    }
+
+    private var problem: String? {
+        switch bluetooth.state {
+        case .off, .on, .ask: return nil
+        case .denied: return "macOS doesn't allow it yet"
+        case .unpowered: return "Bluetooth is off on this Mac"
+        case .none: return "This Mac's Bluetooth can't do this"
+        case .missing: return "Update MacMod's first"
+        }
+    }
+}
+
 /// This Mac's files on the phone.
 private struct FilesSettings: View {
     @ObservedObject var files: MacFiles
@@ -435,6 +479,7 @@ private struct ControlSettings: View {
 private extension LinkSettings {
     func status(_ phone: LinkedPhone) -> String {
         guard link.online.contains(phone.id) else { return "Not connected right now" }
+        if link.near.contains(phone.id) { return "Connected by Bluetooth" }
         switch storage.states[phone.id] {
         case .opening: return "Opening its storage…"
         case .open: return "Connected, storage open in Finder"
@@ -533,6 +578,14 @@ struct FilesQuestion: View {
     }
 }
 
+/// The files of one drop, which come in one by one on other threads.
+private final class Dropped: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [URL] = []
+    var urls: [URL] { lock.lock(); defer { lock.unlock() }; return all }
+    func add(_ url: URL) { lock.lock(); all.append(url); lock.unlock() }
+}
+
 struct DropView: View {
     @ObservedObject var link: LinkModel
     let phone: LinkedPhone
@@ -551,12 +604,19 @@ struct DropView: View {
             .strokeBorder(targeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
         .padding(14)
         .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in
+            // Together, so that a question about them comes once.
+            let all = DispatchGroup(), found = Dropped()
             for provider in providers {
+                all.enter()
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in
-                        message = link.send([url], to: phone) == 0 ? "Folders can't be sent. Compress it first." : nil
-                    }
+                    if let url { found.add(url) }
+                    all.leave()
+                }
+            }
+            all.notify(queue: .main) {
+                MainActor.assumeIsolated {
+                    guard !found.urls.isEmpty else { return }
+                    message = link.send(found.urls, to: phone) == 0 ? "Folders can't be sent. Compress it first." : nil
                 }
             }
             return true
@@ -570,6 +630,8 @@ struct DropView: View {
         if !link.online.contains(phone.id) {
             return active.isEmpty ? "The phone isn't connected. Files go as soon as it is." : "\(active.count) waiting for the phone"
         }
+        let waiting = active.filter(link.waitsForWifi).count
+        if waiting > 0 { return "\(waiting) waiting for Wi-Fi, a hotspot or a cable" }
         return "They go to the Download folder on the phone."
     }
 }

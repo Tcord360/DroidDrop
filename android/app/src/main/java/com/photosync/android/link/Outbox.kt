@@ -10,8 +10,11 @@ import java.util.UUID
 
 /** Files waiting to go to the Mac. Kept as copies on disk, so they survive a restart and a Mac that's away. */
 object Outbox {
-    /** With [auto] it goes by itself on the next connection, otherwise only when the person says so. */
-    class Item(val id: String, val name: String, val file: File, val created: Long, val auto: Boolean) { val size: Long = file.length() }
+    /**
+     * With [auto] it goes by itself on the next connection, otherwise only when the person says so. With [slow] it may go
+     * over Bluetooth; otherwise it waits for something faster.
+     */
+    class Item(val id: String, val name: String, val file: File, val created: Long, val auto: Boolean, val slow: Boolean = false) { val size: Long = file.length() }
 
     /** Goes up when something changed. */
     val version = MutableStateFlow(0)
@@ -51,12 +54,16 @@ object Outbox {
         runCatching { describe(context, id, JSONObject(File(dir(context), "$id.json").readText()).put("auto", auto)) }
     }
 
+    fun setSlow(context: Context, ids: Collection<String>) = ids.forEach { id ->
+        runCatching { describe(context, id, JSONObject(File(dir(context), "$id.json").readText()).put("slow", true)) }
+    }
+
     /** Oldest first. */
     fun items(context: Context): List<Item> = dir(context).listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
         runCatching {
             val j = JSONObject(f.readText())
             val id = f.name.removeSuffix(".json")
-            Item(id, j.getString("name"), File(f.parentFile, "$id.data"), j.getLong("created"), j.optBoolean("auto", true)).takeIf { it.file.exists() }
+            Item(id, j.getString("name"), File(f.parentFile, "$id.data"), j.getLong("created"), j.optBoolean("auto", true), j.optBoolean("slow")).takeIf { it.file.exists() }
         }.getOrNull()
     }.sortedBy { it.created }
 

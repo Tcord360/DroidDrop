@@ -36,6 +36,8 @@ final class ClipServer: @unchecked Sendable {
     static let maxFrame = 24 * 1024 * 1024
     /// Clips older than this aren't delivered to a phone that comes back.
     static let catchUpWindow: TimeInterval = 10 * 60
+    /// Takes some 25 seconds over Bluetooth. Larger pictures wait for something faster.
+    static let mostByBluetooth = 1_000_000
 
     // Set before start(); called on the main queue.
     var onStatus: ((_ text: String, _ port: UInt16?) -> Void)?
@@ -251,7 +253,9 @@ final class ClipServer: @unchecked Sendable {
 
         case .greeted(let phone):
             // Only the paired phone can make this first encrypted message.
-            guard try link.open(frame).type == "ready" else { throw LinkCryptoError.badFrame }
+            let ready = try link.open(frame)
+            guard ready.type == "ready" else { throw LinkCryptoError.badFrame }
+            link.isSlow = ready.header["way"] as? String == "bluetooth"
             // One connection per phone: a new one replaces what's left of the old one.
             for old in links.values where old.isLive && old.phoneID == phone.id { drop(old) }
             link.stage = .live(phone)
@@ -321,6 +325,7 @@ final class ClipServer: @unchecked Sendable {
     // MARK: Sending
 
     private func send(_ clip: Clip, to link: Link) {
+        if link.isSlow, clip.data.count > Self.mostByBluetooth { return }
         let age = max(0, Int(Date().timeIntervalSince(clip.copiedAt) * 1000))
         send(LinkMessage(["t": "clip", "id": clip.id, "kind": clip.kind.rawValue, "mime": clip.mime, "age": age],
                          payload: clip.data), to: link)
@@ -393,6 +398,8 @@ final class ClipServer: @unchecked Sendable {
         var channel: LinkChannel?
         var macAccepted = false
         var phoneAccepted = false
+        /// It goes over Bluetooth.
+        var isSlow = false
         var deadline = Date().addingTimeInterval(10)
 
         init(_ connection: NWConnection) { self.connection = connection }

@@ -825,6 +825,90 @@ try:
     tell("cable-usb"); time.sleep(0.5)
     print("ok  starts over, and goes on over Wi-Fi when it's pulled;", [l for l in output().splitlines() if l.startswith("USB")])
 
+    # ---- Bluetooth, with a socket for it too. ----
+    w.send({"t": "bluetooth", "on": True})
+    # This test program has no text for macOS's question, like an old MacMod's.
+    while expect(w, "mac")[0]["bluetooth"] != "missing": pass
+    door = socket.create_server(("127.0.0.1", 0))
+    tell(f"near {door.getsockname()[1]}")
+    b = cable_peer.Cable(door.accept()[0])
+    if not b.up.wait(10): fail("the Mac didn't answer by Bluetooth")
+    if set(b.hello) != {"v", "session"}: fail(f"everyone nearby can hear who this Mac is: {b.hello}")
+    s = b.open("photos"); s.settimeout(5)
+    if s.recv(1): fail("photos may go by Bluetooth")
+    air = Phone(port=b.forward("link"), name="Test Phone")
+    air.id, air.key = phone.id, phone.key
+    w = air.connect(way="bluetooth")
+    w.send({"t": "status", "battery": 21, "charging": False})
+    wait("the battery level by Bluetooth", lambda: state("online=1 battery=21,false"))
+    def menu():
+        tell("menu"); time.sleep(0.3)
+        return [l for l in output().splitlines() if l.startswith("MENU")][-1]
+    if "by Bluetooth" not in menu() or not re.search(r"Show Phone Screen \(off\)", menu()): fail(f"the menu: {menu()}")
+    print("ok  connects by Bluetooth, without photos, storage and screens")
+
+    def make(n, size):
+        path = os.path.join(folder, n)
+        with open(path, "wb") as f: f.write(os.urandom(size))
+        return path, open(path, "rb").read()
+    path, data = make("near.bin", 900_000)
+    tell(f"send {path}")
+    begin, _ = expect(w, "file-begin")
+    if not begin.get("ack"): fail("it doesn't want to hear how much arrived")
+    got = b""
+    w.sock.settimeout(2)
+    try:
+        while True:
+            h, p = w.recv()
+            if h["t"] == "file-data": got += p
+    except TimeoutError: pass
+    if not 32_000 <= len(got) <= 64 * 1024: fail(f"{len(got)} bytes underway, so the rest would have to wait for them")
+    w.sock.settimeout(15)
+    w.send({"t": "file-got", "id": begin["id"], "got": len(got)})
+    while True:
+        h, p = w.recv()
+        if h["t"] == "file-end": break
+        if h["t"] == "file-data": got += p; w.send({"t": "file-got", "id": begin["id"], "got": len(got)})
+    if got != data: fail("the file differs")
+    w.send({"t": "file-ok", "id": begin["id"]})
+    fid = str(uuid.uuid4())
+    w.send({"t": "file-begin", "id": fid, "name": name, "size": 20_000, "ack": True})
+    w.send({"t": "file-data", "id": fid}, data[:20_000])
+    if expect(w, "file-got")[0]["got"] != 20_000: fail("the Mac doesn't say how much arrived")
+    w.send({"t": "file-end", "id": fid}); expect(w, "file-ok")
+    print("ok  a small file goes in small pieces, with little underway")
+
+    def nothing(kind, seconds=3):
+        w.sock.settimeout(seconds)
+        try:
+            while True:
+                if w.recv()[0]["t"] == kind: fail(f"got a {kind}")
+        except TimeoutError: w.sock.settimeout(15)
+    path, data = make("large.bin", 5_000_000)
+    tell("slow cancel"); tell(f"send {path}"); nothing("file-begin")
+    if "ASKED 1 5000000 about 2 minutes" not in output(): fail("it didn't ask about a large file")
+    tell("slow wait"); tell(f"send {path}"); nothing("file-begin")
+    small, _ = make("small.txt", 10)
+    tell(f"send {small}")  # doesn't wait behind it
+    begin = expect(w, "file-begin")[0]; expect(w, "file-end"); w.send({"t": "file-ok", "id": begin["id"]})
+    if begin["name"] != "small.txt": fail(f"sent {begin}")
+    w = phone.connect()
+    begin, got = receive_file(w)
+    if begin["name"] != "large.bin" or got != data or begin.get("ack"): fail("what waited didn't come over Wi-Fi")
+    w.send({"t": "file-ok", "id": begin["id"]}); time.sleep(0.5)
+    w = air.connect(way="bluetooth"); time.sleep(1)
+    tell("slow send"); tell(f"send {path}")
+    begin = expect(w, "file-begin")[0]
+    w = phone.connect()  # halfway: it starts over there
+    if receive_file(w)[1] != data: fail("the file differs")
+    w.send({"t": "file-ok", "id": begin["id"]}); time.sleep(0.5)
+    w = air.connect(way="bluetooth"); time.sleep(1)
+    tell("slow wait"); tell(f"send {path}"); nothing("file-begin")
+    tell("anyway"); expect(w, "file-begin")
+    w = phone.connect(); begin = receive_file(w)[0]; w.send({"t": "file-ok", "id": begin["id"]})
+    b.pull()
+    print("ok  a large file asks first, and waits for Wi-Fi or goes anyway")
+
     tell("forget")
     try:
         while True: w.recv()

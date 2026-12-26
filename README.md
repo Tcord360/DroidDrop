@@ -59,6 +59,16 @@ Plug the phone into the Mac, and everything goes over the cable instead of Wi-Fi
 - While the cable is used, macOS apps that copy files over USB (MTP) can't see the phone. A phone that shares its internet connection over USB keeps doing that, and DroidDrop then stays on Wi-Fi. Turn the cable off in Settings › Phone on the Mac.
 - With USB debugging on and allowed for this Mac, it goes through adb, and nothing on the phone changes.
 
+## Without Wi-Fi: Bluetooth
+
+When there's no Wi-Fi, hotspot or cable, the phone and the Mac can connect straight to each other over Bluetooth. Turn on **Bluetooth as a backup** in the phone's Mac tab, and allow it on both. It needs Android 12 or newer.
+
+- **What works:** notifications and replies, alarms, ringing, battery, locking the Mac, media buttons, calendars, the trackpad and keyboard both ways, and copied text.
+- **What waits:** photos, screens, DeX, the phone's storage and the Mac's files, and copied pictures over 1 MB. Bluetooth carries some 40 KB a second.
+- **Files** up to 1 MB just go. For more, both the phone and the Mac ask first and say how long it takes: **Send anyway**, or wait for Wi-Fi, after which they go by themselves.
+- It's only used when nothing else leads to the Mac, and it moves back by itself. That can take a minute or two; turning on the phone's screen makes it look right away.
+- You don't pair anything in Bluetooth settings. Everything is encrypted with the key the phone and Mac already share.
+
 ## Clipboard sync
 
 Copy on your Mac and paste on your phone, and the other way around: text and pictures, encrypted, straight from one device to the other. In DroidDrop's settings on the Mac, open **Clipboard** and click **Pair a Phone**; on the phone, tap **Set up clipboard sync** and compare the code. A phone that was away gets the last thing you copied if it's back within 10 minutes. What a password manager marks as private stays on the Mac.
@@ -170,11 +180,13 @@ Both apps have an **Update** button: at the bottom of the Mac menu, and at the b
 | `alarm-stuck` | phone | `id`; it still rings after one of those. `access`: the phone has to allow DroidDrop to press the clock's buttons first. `details`: what the clock shows, without names |
 | `ring` | Mac | `on`; the phone answers with `ringing` and `on`, also when someone stops it there |
 | `file-begin`, `file-data`, `file-end` | both | `id`; `name` and `size` at the start, up to 512 KB per piece |
+| `file-got` | both | `id`, `got`: how many bytes arrived. Only when `file-begin` had `ack`, as over Bluetooth, where at most 64 KB is underway |
 | `file-ok`, `file-error` | both | the answer, once the file is saved or refused |
 | `storage` | phone | `on` (the person's choice), `allowed` (by Android), `camera` (the camera's folder) |
 | `mac-ask` | phone | asks for the Mac's details |
 | `mac-lock` | phone | locks the Mac |
-| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height`; `files`: `on`, `off`, or `ask` when nobody at the Mac chose yet; `dex` when the phone can send `dex-start`; `locked`; `inbox`, the name of the folder that files from the phone go to. Also sent when that changes |
+| `bluetooth` | phone | `on`: the person turned Bluetooth as a backup on or off there |
+| `mac` | Mac | `model`, `chip`, `system`, `memory`, `disk` and `free` in bytes, `screens` with `name`, `builtin`, `inches`, `width`, `height`; `files`: `on`, `off`, or `ask` when nobody at the Mac chose yet; `dex` when the phone can send `dex-start`; `locked`; `bluetooth`: `on`, `off`, or what's in the way (`ask`, `denied`, `unpowered`, `none`, `missing`); `inbox`, the name of the folder that files from the phone go to. Also sent when that changes |
 | `files-ask` | phone | shows the question about its files on the Mac |
 | `storage-ask` | Mac | shows the question about access to all files on the phone |
 | `storage-open` | Mac | `id`, `base`; the phone opens another connection for it, see below |
@@ -230,6 +242,8 @@ Each frame is a kind (1 byte), a connection (4 bytes), a length (2 bytes) and at
 | 9 `again` | Mac | asks for a new `hello` |
 
 `cable_peer.py` is either end of it for tests.
+
+**Bluetooth.** The Mac publishes an L2CAP channel (Bluetooth Low Energy) and announces a service whose UUID ends in that channel's number, so the phone doesn't have to ask for it (`Bluetooth.swift`, `Bluetooth.kt`). What goes over it is the cable's protocol, with only `link` and `clip`, and a `hello` without names, because everyone nearby can hear that. The phone says `"way": "bluetooth"` in its first encrypted message. The channel closes when nothing uses it any more. GitHub's machines have no Bluetooth, so `link_test.py` and `link_e2e.py` use a socket in its place.
 
 **Changing between the cable and Wi-Fi.** Photos and everything on port 8768 go through `Steady` on the phone and `SteadyServer` on the Mac, so a connection outlives the way it takes. The phone connects to port 8768, over the cable if it's there, and says which connection this one carries on with. Both sides keep what the other hasn't confirmed, and send it again over the next way. When the cable comes in, the phone moves everything to it; when a way breaks off, it takes the next at once, and gives up after 15 seconds. A Mac app from before this hangs up, and then the phone connects like it did.
 

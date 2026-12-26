@@ -25,6 +25,7 @@ import com.photosync.android.FoundMac
 import com.photosync.android.LocalScan
 import com.photosync.android.MainActivity
 import com.photosync.android.R
+import com.photosync.android.cable.Bluetooth
 import com.photosync.android.cable.Cable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -41,6 +42,8 @@ class ClipSyncService : Service() {
         const val SERVICE_TYPE = "_macclip._tcp."
         /** Clips older than this aren't delivered any more. */
         private const val CATCH_UP_MS = 10 * 60_000L
+        /** Takes some 25 seconds over Bluetooth. Larger pictures wait for something faster. */
+        const val MOST_BY_BLUETOOTH = 1_000_000
         private const val CHANNEL = "clipsync"
         private const val NOTIFICATION = 77
         private const val TAG = "ClipSync"
@@ -75,6 +78,9 @@ class ClipSyncService : Service() {
         /** The cable was plugged in or pulled: use it, or do without. */
         fun cableChanged(context: Context) { running?.cableChanged() ?: startIfOn(context) }
 
+        /** Phone and Mac found something better: it's there for this too. */
+        fun leaveBluetooth() { running?.run { if (near) link?.close() } }
+
         /** Every Mac with Clipboard Sync on this network, or the one at the other end of the cable. */
         suspend fun findMacs(context: Context): List<FoundMac> {
             val wired = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Cable.state.value?.takeIf { Cable.answers("clip") } }
@@ -95,6 +101,8 @@ class ClipSyncService : Service() {
     @Volatile private var link: ClipLink? = null
     /** Whether [link] goes over the cable. */
     @Volatile private var wired = false
+    /** [link] goes over Bluetooth, until there's something better. */
+    @Volatile private var near = false
     @Volatile private var lastHeard = 0L
     @Volatile private var stopped = false
     private var worker: Thread? = null
@@ -112,6 +120,7 @@ class ClipSyncService : Service() {
         ContextCompat.registerReceiver(this, screenOn, LocalScan.hotspotChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         timer.scheduleWithFixedDelay({ ping() }, 25, 25, TimeUnit.SECONDS)
+        timer.scheduleWithFixedDelay({ seekBetter() }, 120, 120, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -157,8 +166,16 @@ class ClipSyncService : Service() {
         runCatching {
             val asked = System.currentTimeMillis()
             timer.execute { ping() }
-            timer.schedule({ if (lastHeard < asked) link?.close() }, 4, TimeUnit.SECONDS)
+            if (near) timer.schedule({ seekBetter() }, 3, TimeUnit.SECONDS)
+            timer.schedule({ if (lastHeard < asked) link?.close() }, if (near) 20 else 4, TimeUnit.SECONDS)
         }
+    }
+
+    /** Hangs up Bluetooth when the Mac answers where it was before: the next connection goes there. */
+    private fun seekBetter() {
+        if (!near || stopped) return
+        val host = prefs.host?.takeIf { !LocalScan.isElsewhere(this, it) } ?: return
+        if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, prefs.port), 2_000) } }.isSuccess) link?.close()
     }
 
     private fun cableChanged() {
@@ -195,7 +212,7 @@ class ClipSyncService : Service() {
             }
             if (stopped) break
             try {
-                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else 180L // as in LinkService
+                val most = if (LocalScan.hotspotPrefixes(this).isNotEmpty()) 15L else if (Bluetooth.isReady(this)) 90L else 180L // as in LinkService
                 if (wake.poll(waits[attempt.coerceAtMost(waits.size - 1)].coerceAtMost(most), TimeUnit.SECONDS) != null) attempt = 0 else attempt++
             } catch (_: InterruptedException) { break }
         }
@@ -212,9 +229,11 @@ class ClipSyncService : Service() {
         } catch (e: Exception) { null }
 
         wired = false
+        near = false
         if (Cable.isUp) runCatching { ClipLink.connect(Cable.CLIP, 0, prefs.phoneId, prefs.phoneName, key) }.onSuccess { wired = true; return it }
         val known = prefs.host to prefs.port
         known.first?.takeIf { !LocalScan.isElsewhere(this, it) }?.let { host -> attempt(host, known.second)?.let { return it } }
+        if (!stopped) Bluetooth.connect(this) { ClipLink.connect(Bluetooth.CLIP, 0, prefs.phoneId, prefs.phoneName, key) }?.let { near = true; return it }
         val canReach = LocalScan.onWifi(this) || LocalScan.hotspotPrefixes(this).isNotEmpty()
         if (search && canReach && !stopped) {
             val macs = runCatching { runBlocking { findMacs(this@ClipSyncService) } }.getOrDefault(emptyList())
@@ -250,6 +269,7 @@ class ClipSyncService : Service() {
         val clip = outgoing ?: return
         if (System.currentTimeMillis() - clip.copiedAtMs > CATCH_UP_MS) { outgoing = null; return }
         val open = link ?: return kick()
+        if (near && clip.data.size > MOST_BY_BLUETOOTH) return update { it.copy(event = "This picture is too large for Bluetooth. It goes when there's something faster.") }
         sender.execute {
             runCatching { open.send(clip) }
                 .onSuccess { update { it.copy(event = if (clip.isText) "Text went to your Mac" else "Picture went to your Mac") } }

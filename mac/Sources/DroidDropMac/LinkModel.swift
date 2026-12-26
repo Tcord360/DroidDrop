@@ -20,6 +20,8 @@ struct MutedApp: Codable, Identifiable, Equatable {
 final class LinkModel: ObservableObject {
     @Published private(set) var phones: [LinkedPhone] = []
     @Published private(set) var online: Set<String> = []
+    /// The ones among them that are only reached over Bluetooth: too slow for storage and screens.
+    @Published private(set) var near: Set<String> = []
     @Published private(set) var battery: [String: PhoneBattery] = [:]
     @Published private(set) var ringing: Set<String> = []
     @Published private(set) var transfers: [LinkTransfer] = []
@@ -111,6 +113,8 @@ final class LinkModel: ObservableObject {
     let alarms: PhoneAlarms
     /// The cable between them, when there is one.
     let cable: Cable
+    /// Bluetooth, for when there's no other way.
+    let bluetooth: Bluetooth
     let calendars: CalendarSync
     private let isPreview: Bool
     let notifier: PhoneNotifier
@@ -127,6 +131,7 @@ final class LinkModel: ObservableObject {
         alarms = PhoneAlarms(preview: preview, folder: folder)
         dexScreen = DexScreen(preview: preview)
         cable = Cable(preview: preview, macName: macName)
+        bluetooth = Bluetooth(preview: preview)
         let calendarMessages = CalendarMessages()
         calendars = CalendarSync(preview: preview, folder: folder, mac: macCalendars ?? MacCalendars(),
                                  access: { macCalendars == nil ? MacCalendarAccess.state : .allowed }) { calendarMessages.server?.send($0, to: $1) }
@@ -178,7 +183,7 @@ final class LinkModel: ObservableObject {
         calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
-        server.onOnline = { [weak self] ids in MainActor.assumeIsolated { self?.onlineChanged(ids) } }
+        server.onOnline = { [weak self] ids, near in MainActor.assumeIsolated { self?.onlineChanged(ids, near) } }
         server.onPairRequest = { [weak self] r in MainActor.assumeIsolated { self?.pairRequestChanged(r) } }
         server.onPaired = { [weak self] p in MainActor.assumeIsolated { self?.paired(p) } }
         server.onMessage = { [weak self] m, p in MainActor.assumeIsolated { self?.handle(m, from: p) } }
@@ -225,13 +230,22 @@ final class LinkModel: ObservableObject {
         notifier.onMissedAlarm = { [weak self] in self?.alarms.again($0) }
         cable.pairedPhoneCharges = { [weak self] in self?.battery.values.contains { $0.charging } ?? false }
         cable.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
+        bluetooth.onState = { [weak self] in
+            guard let self else { return }
+            for id in self.online { self.tellAboutMac(id) }
+        }
         server.start()
         if !phones.isEmpty { askForNotifications() }
     }
 
     // MARK: Phones
 
-    private func onlineChanged(_ ids: Set<String>) {
+    /// Connected well enough for storage and screens.
+    func isFast(_ phone: LinkedPhone) -> Bool { online.contains(phone.id) && !near.contains(phone.id) }
+
+    private func onlineChanged(_ ids: Set<String>, _ slow: Set<String>) {
+        let fast = ids.subtracting(slow)
+        near = slow
         for id in ids.subtracting(online) { server?.send(["t": "apps-ask"], to: id) }
         // Kept up to date while it's off, too: a phone that is already here isn't news when it's turned on.
         let news = connectNotices.news(online: ids, at: Date())
@@ -240,12 +254,12 @@ final class LinkModel: ObservableObject {
         }
         online = ids
         ringing.formIntersection(ids)
-        storage.onlineChanged(ids, phones: phones)
+        storage.onlineChanged(fast, phones: phones)
         macControl.onlineChanged(ids)
         phoneControl.onlineChanged(ids)
-        phoneScreen.onlineChanged(ids)
-        dexScreen.onlineChanged(ids)
-        macScreen.onlineChanged(ids)
+        phoneScreen.onlineChanged(fast)
+        dexScreen.onlineChanged(fast)
+        macScreen.onlineChanged(fast)
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
         alarms.onlineChanged(ids)
@@ -302,13 +316,14 @@ final class LinkModel: ObservableObject {
     func mayHaveDex(_ phone: LinkedPhone) -> Bool { phone.name.lowercased().hasPrefix("samsung") }
 
     /// DeX goes over the connection, or over adb when a phone is on the cable. With the cable turned off here, only adb knows about one.
-    func canStartDex(_ phone: LinkedPhone) -> Bool { online.contains(phone.id) || !cable.plugged.isEmpty || !cable.isOn }
+    func canStartDex(_ phone: LinkedPhone) -> Bool { isFast(phone) || !cable.plugged.isEmpty || !cable.isOn }
 
     /// For the top of a menu, like "Samsung SM-S721B: not connected".
     func heading(_ phone: LinkedPhone) -> String {
         guard online.contains(phone.id) else { return "\(phone.name): not connected" }
-        guard let b = battery[phone.id] else { return "\(phone.name): connected" }
-        return "\(phone.name): \(b.percent)%\(b.charging ? ", charging" : "")"
+        let way = near.contains(phone.id) ? ", by Bluetooth" : ""
+        guard let b = battery[phone.id] else { return "\(phone.name): connected\(way)" }
+        return "\(phone.name): \(b.percent)%\(b.charging ? ", charging" : "")\(way)"
     }
 
     // MARK: Messages
@@ -332,6 +347,10 @@ final class LinkModel: ObservableObject {
         case "media": phoneMedia.handle(m, from: phone)
         case "media-ask", "media-do": macMedia.handle(m, from: phone)
         case "mac-lock": lockMac()
+        case "bluetooth":
+            // Turned on or off on the phone. Another phone may still need it.
+            if m.header["on"] as? Bool == true { bluetooth.isOn = true } else if phones.count == 1 { bluetooth.isOn = false }
+            tellAboutMac(phone.id)
         case "mac-ask":
             tellAboutMac(phone.id)
         case "alarm", "alarm-gone", "alarm-stuck": alarms.handle(m, from: phone)
@@ -357,7 +376,7 @@ final class LinkModel: ObservableObject {
     }
 
     private func tellAboutMac(_ phoneID: String) {
-        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked(), "inbox": Self.name(of: inbox)]) { a, _ in a }, to: phoneID)
+        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked(), "bluetooth": bluetooth.state.rawValue, "inbox": Self.name(of: inbox)]) { a, _ in a }, to: phoneID)
     }
 
     // MARK: Notifications
@@ -578,11 +597,49 @@ final class LinkModel: ObservableObject {
         if panel.runModal() == .OK { send(panel.urls, to: phone) }
     }
 
-    /// Folders are skipped. Returns how many files were queued.
+    enum SlowAnswer { case send, wait, cancel }
+    /// Asks what to do with files that take long over Bluetooth; the tests put something else here.
+    var askSlow: @MainActor (_ files: [URL], _ size: Int64, _ phone: LinkedPhone) -> SlowAnswer = { files, size, phone in
+        let alert = NSAlert()
+        alert.messageText = files.count == 1 ? "Send “\(files[0].lastPathComponent)” by Bluetooth?" : "Send \(files.count) files by Bluetooth?"
+        alert.informativeText = "\(phone.name) is only connected by Bluetooth now, which is slow: \(formatBytes(size)) takes \(Bluetooth.time(for: size)). "
+            + "If you wait, \(files.count == 1 ? "it goes" : "they go") by \(files.count == 1 ? "itself" : "themselves") as soon as there's Wi-Fi, a hotspot or a cable."
+        alert.addButton(withTitle: "Wait for Wi-Fi")
+        alert.addButton(withTitle: "Send Anyway")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .wait
+        case .alertSecondButtonReturn: return .send
+        default: return .cancel
+        }
+    }
+
+    /// The person doesn't want to wait for something faster after all.
+    func sendAnyway(_ transfer: LinkTransfer) { server?.sendAnyway(transfer.id, to: transfer.phoneID) }
+
+    /// Waits for something faster than Bluetooth.
+    func waitsForWifi(_ t: LinkTransfer) -> Bool { t.state == .waiting && !t.mayBeSlow && near.contains(t.phoneID) }
+
+    /// Folders are skipped. Returns how many files there are to send; over Bluetooth, large ones ask first.
     @discardableResult
     func send(_ urls: [URL], to phone: LinkedPhone) -> Int {
         let files = urls.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
-        for url in files { server?.sendFile(url, to: phone.id) }
+        let size = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        let isSmall = size <= Bluetooth.smallFile
+        func queue(mayBeSlow: Bool) { for url in files { server?.sendFile(url, to: phone.id, mayBeSlow: mayBeSlow) } }
+        guard near.contains(phone.id), !isSmall else { queue(mayBeSlow: isSmall); return files.count }
+        // Finder waits for what was dropped here, so the question comes after that.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch self.askSlow(files, size, phone) {
+                case .send: queue(mayBeSlow: true)
+                case .wait: queue(mayBeSlow: false)
+                case .cancel: break
+                }
+            }
+        }
         return files.count
     }
 
@@ -605,7 +662,7 @@ final class LinkModel: ObservableObject {
             // Many pieces arrive per second; redraw per percent.
             let step = max(1, t.size / 100)
             if transfers[i].state != t.state || t.moved == t.size || t.moved < transfers[i].moved
-                || t.moved - transfers[i].moved >= step { transfers[i] = t }
+                || t.moved - transfers[i].moved >= step || transfers[i].mayBeSlow != t.mayBeSlow { transfers[i] = t }
         }
     }
 
@@ -681,11 +738,17 @@ final class LinkModel: ObservableObject {
 
     // MARK: Sample data for screenshots
 
+    func loadPreviewDataByBluetooth() {
+        near = ["p"]
+        transfers = [LinkTransfer(id: "t", phoneID: "p", name: "Holiday video.mp4", size: 40_000_000, toPhone: true, mayBeSlow: false)]
+    }
+
     func loadPreviewData(busy: Bool) {
         let phone = LinkedPhone(id: "p", name: "Samsung SM-S721B", key: Data(), pairedAt: Date(), deviceID: "1")
         phones = [phone]
         online = ["p"]
         if busy { cable.loadPreviewData(phoneID: "p") }
+        bluetooth.loadPreviewData()
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
         storage.loadPreviewData(phoneID: "p", open: busy)
         calendars.loadPreviewData(ready: !busy)

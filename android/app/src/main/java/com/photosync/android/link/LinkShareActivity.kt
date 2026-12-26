@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.photosync.android.MainActivity
 import com.photosync.android.Prefs
 import com.photosync.android.SharedUploads
+import com.photosync.android.cable.Bluetooth
 import com.photosync.android.clip.ClipPrefs
 import com.photosync.android.clip.ClipSendActivity
 import com.photosync.android.ui.DroidDropTheme
@@ -63,7 +64,7 @@ class LinkShareActivity : ComponentActivity() {
         val app = applicationContext
         val total = maxOf(uris.size, 1)
         val sending = "Sending ${if (total == 1) "" else "$total files "}to ${link.inbox} on ${link.macName}"
-        val early = LinkService.state.value.connected
+        val early = LinkService.state.value.run { connected && !bluetooth } // over Bluetooth, a large file asks first
         if (early) say(app, sending) // before copying, because that takes a while for a long video
         else LinkService.startIfOn(app)
         lifecycleScope.launch {
@@ -74,38 +75,81 @@ class LinkShareActivity : ComponentActivity() {
             }
             if (ids.size < total) say(app, if (total == 1) "Couldn't read that" else "Couldn't read ${total - ids.size} of the $total files")
             if (ids.isEmpty()) return@launch finish()
-            withContext(Dispatchers.IO) { LinkService.sendFiles(app, ids) }
+            val size = withContext(Dispatchers.IO) {
+                val size = Outbox.items(app).filter { it.id in ids }.sumOf { it.size }
+                if (size <= Bluetooth.SMALL_FILE) Outbox.setSlow(app, ids)
+                LinkService.sendFiles(app, ids)
+                size
+            }
+            val large = size > Bluetooth.SMALL_FILE
             // The connection may only just be starting.
             val connected = withTimeoutOrNull(2_500) { LinkService.state.first { it.connected } } != null
-            if (connected) {
+            if (connected && !(large && LinkService.state.value.bluetooth)) {
                 if (!early) say(app, sending)
                 finish()
             } else {
                 LinkService.hold(ids) // until it's decided
-                setContent { DroidDropTheme { MacIsAway(link, ids, sending) } }
+                setContent { DroidDropTheme { Question(link, ids, size, sending) } }
             }
         }
     }
 
-    @Composable
-    private fun MacIsAway(link: LinkPrefs, ids: List<String>, sending: String) {
-        val app = applicationContext
-        val state by LinkService.state.collectAsState()
-        var later by remember { mutableStateOf(link.sendLater) }
-        var decided by remember { mutableStateOf(false) }
-        fun close(message: String, what: () -> Unit) {
-            if (decided) return
-            decided = true
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { what() }
-                done(message)
-            }
+    private var decided = false
+
+    private fun close(message: String, what: () -> Unit) {
+        if (decided) return
+        decided = true
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { what() }
+            done(message)
         }
+    }
+
+    /** What to ask: the Mac is away, or it's only reached by Bluetooth and this takes long there. Otherwise it goes. */
+    @Composable
+    private fun Question(link: LinkPrefs, ids: List<String>, size: Long, sending: String) {
+        val state by LinkService.state.collectAsState()
+        when {
+            !state.connected -> MacIsAway(link, ids)
+            state.bluetooth && size > Bluetooth.SMALL_FILE -> BySlow(link, ids, size, sending)
+            else -> LaunchedEffect(Unit) { close(sending) { LinkService.sendFiles(applicationContext, ids) } }
+        }
+    }
+
+    @Composable
+    private fun BySlow(link: LinkPrefs, ids: List<String>, size: Long, sending: String) {
+        val app = applicationContext
+        // Goes by itself once there's something faster.
+        fun waitForWifi() = close("Goes to ${link.macName} with Wi-Fi, a hotspot or a cable") {
+            LinkService.hold(ids)
+            Outbox.setAuto(app, ids, true)
+            LinkService.sendFiles(app)
+        }
+        AlertDialog(
+            onDismissRequest = ::waitForWifi,
+            title = { Text("Send by Bluetooth?") },
+            text = {
+                Text("${link.macName} is only connected by Bluetooth now, which is slow: ${SendTime.size(size)} takes about " +
+                    "${SendTime.left(size, Bluetooth.SPEED.toDouble())}.")
+            },
+            confirmButton = { TextButton(onClick = ::waitForWifi) { Text("Wait for Wi-Fi") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { close("Not sent") { LinkService.cancelFiles(app, ids) } }) { Text("Don't send") }
+                    TextButton(onClick = { close(sending) { Outbox.setSlow(app, ids); LinkService.sendFiles(app, ids) } }) { Text("Send anyway") }
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun MacIsAway(link: LinkPrefs, ids: List<String>) {
+        val app = applicationContext
+        var later by remember { mutableStateOf(link.sendLater) }
         fun keep() {
             val on = later
             close(if (on) "Goes to ${link.macName} when it's back" else "Not sent. It's on the Mac tab in DroidDrop.") { LinkService.sendLater(app, ids, on) }
         }
-        LaunchedEffect(state.connected) { if (state.connected) close(sending) { LinkService.sendFiles(app, ids) } }
         AlertDialog(
             onDismissRequest = ::keep,
             title = { Text("${link.macName} isn't connected") },

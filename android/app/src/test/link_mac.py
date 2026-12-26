@@ -21,7 +21,7 @@ from steady_peer import SteadyMac
 BASE = "/dropdroid-0123456789abcdef/Test Phone"
 
 
-ABOUT = {"t": "mac", "locked": False, "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple M3", "system": "macOS 27.3",
+ABOUT = {"t": "mac", "locked": False, "bluetooth": "on", "model": "MacBook Air (13-inch, M3, 2024)", "chip": "Apple M3", "system": "macOS 27.3",
          "memory": 16 << 30, "disk": 494_384_795_648, "free": 212_700_000_000,
          "screens": [{"name": "Built-in Retina Display", "builtin": True, "inches": 13.6, "width": 2560, "height": 1664},
                      {"name": "Studio Display", "builtin": False, "inches": 27, "width": 5120, "height": 2880}]}
@@ -36,7 +36,7 @@ class LinkMac(Mac):
         super().__init__(port, control)
         self.control.server_close()
         mac = self
-        self.waiting, self.seen, self.connects = {}, 0, 0
+        self.waiting, self.seen, self.connects, self.way = {}, 0, 0, None
         self.steady = SteadyMac({"link": port, "photos": 8765}, lambda phone: self.phones.get(phone), port)
         self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
         self.slow, self.away = 0, False
@@ -47,7 +47,7 @@ class LinkMac(Mac):
 
         class Control(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen, "seen": mac.seen, "connects": mac.connects, "ways": mac.steady.ways})
+                self._reply({"code": mac.code, "online": mac.live is not None, "messages": mac.messages, "files": mac.files, "screen": mac.screen, "seen": mac.seen, "connects": mac.connects, "ways": mac.steady.ways, "way": mac.way})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -71,7 +71,7 @@ class LinkMac(Mac):
                 elif path == "/picture": mac.live.send(json.loads(urllib.parse.unquote(query)), body)  # a message with something after it
                 elif path == "/file":
                     fid = str(uuid.uuid4())
-                    mac.live.send({"t": "file-begin", "id": fid, "name": urllib.parse.unquote(query), "size": len(body)})
+                    mac.live.send({"t": "file-begin", "id": fid, "name": urllib.parse.unquote(query), "size": len(body), "ack": mac.way == "bluetooth"})
                     for i in range(0, len(body), 512 * 1024):
                         mac.live.send({"t": "file-data", "id": fid}, body[i:i + 512 * 1024])
                     mac.live.send({"t": "file-end", "id": fid})
@@ -246,6 +246,7 @@ class LinkMac(Mac):
         if "tunnel" in ready: return self._tunnel(w, self.waiting.pop(ready["tunnel"]))
         self.live, incoming = w, {}
         self.connects += 1
+        self.way = ready.get("way")
         print("phone connected", flush=True)
         while True:
             h, p = w.recv()
@@ -254,7 +255,12 @@ class LinkMac(Mac):
             if t == "mac-lock": w.send(dict(ABOUT, files=self.may, locked=True))
             if t == "mac-ask": w.send(dict(ABOUT, files=self.may)); continue
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
-            elif t == "file-data": incoming[h["id"]][1].extend(p); time.sleep(self.slow); continue
+            elif t == "file-data":
+                begin, data = incoming[h["id"]]
+                data.extend(p)
+                if begin.get("ack"): w.send({"t": "file-got", "id": h["id"], "got": len(data)})
+                time.sleep(self.slow); continue
+            elif t == "file-got": continue
             elif t == "file-end":
                 begin, data = incoming.pop(h["id"])
                 if len(data) == begin["size"]:
