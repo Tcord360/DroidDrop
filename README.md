@@ -105,6 +105,10 @@ Once the phone is paired for photos, tap **Connect** under *Phone and Mac* in th
 - **A phone icon in the menu bar** with a quick menu; drop files on it to send them. Choose what's in the menu, and in what order, in Settings › Phone Icon, or turn it off there.
 - **A notification when the phone connects**, if you turn it on in the phone icon's menu (*Notify When Phone Connects*) or in Settings › Phone. A connection that drops and is back within a minute stays quiet.
 
+## Controls in Glass Center
+
+Glass Center (`com.glasscenter.app`, a control panel for the phone) can show DroidDrop's controls: the Mac connection, sending the clipboard, locking the Mac, the trackpad, the Mac's screen, the second display, the Mac's files, syncing photos and DeX. DroidDrop offers them through a `ContentProvider` (`controls/GlassProvider.kt`), which only answers an app with Glass Center's name and signing key, on Android 9 and newer. What they are and do is in `controls/Controls.kt`.
+
 ## Merging calendars
 
 - **Nothing is deleted for you.** An event you delete on one side stays on the other and doesn't come back. That's also so for one day of a repeating event, and for its last days. Only duplicates can be deleted, one at a time, after you choose in **Review**.
