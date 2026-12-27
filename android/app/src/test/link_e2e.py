@@ -106,7 +106,8 @@ def type_in(label, text):
     fail(f"'{label}' lost a letter")
 
 
-PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/debug/fakeplayer-debug.apk")
+PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fakeplayer/build/outputs/apk/music/debug/fakeplayer-music-debug.apk")
+KDE = PLAYER.replace("music", "kde")
 
 
 def open_app(): adb(f"am start -W -n {PKG}/.MainActivity")
@@ -314,8 +315,18 @@ def media():
     tell(**dict(song, playing=False))
     print("ok  the Mac's own playback doesn't come back when an app here shows it too")
 
-    # ---- Switches, and losing the Mac ----
+    # ---- A computer's music, which KDE Connect shows here, isn't this phone's ----
+    subprocess.run(["adb", "install", "-r", "-g", KDE], check=True, capture_output=True)
     player("stop"); wait("the song to end on the Mac", lambda: not last()["on"])
+    adb("am start-foreground-service -n org.kde.kdeconnect_tp/player.PlayerService -a start --es title 'Linux song' --ez remote true")
+    silent("a Linux computer's song")
+    player("start"); wait("the phone's own song beside it", lambda: last()["on"] and last()["title"] == "Phone song 1")
+    player("stop"); wait("nothing but the computer's song", lambda: not last()["on"])
+    if said("media", title="Linux song"): fail("a Linux computer's song went to the Mac")
+    adb("pm uninstall org.kde.kdeconnect_tp")
+    print("ok  what a Linux computer plays doesn't go to the Mac")
+
+    # ---- Switches, and losing the Mac ----
     open_app(); tap("Mac", exact=True)
     tap("What plays on your Mac", scroll=True)
     wait("the Mac to hear it's off", lambda: not said("media-ask")[-1]["on"])
