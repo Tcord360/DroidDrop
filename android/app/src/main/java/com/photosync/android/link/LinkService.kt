@@ -73,6 +73,8 @@ class LinkService : Service() {
         /** About the paired Mac, once it answered since the app started. */
         val mac = MutableStateFlow<MacInfo?>(null)
         val isConnected: Boolean get() = running?.link != null
+        /** Whether the service is there, connected or still looking. */
+        val isRunning: Boolean get() = running != null
 
         @Volatile private var running: LinkService? = null
 
