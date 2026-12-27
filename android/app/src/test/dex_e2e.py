@@ -260,6 +260,8 @@ def finger(way):
         print("    ", turn, got[0], got[-1])
         if got[0]["k"] != "down" or abs(got[0]["x"] - want[0]) > 0.03 or abs(got[0]["y"] - want[1]) > 0.03: fail(f"the finger should be at {want}")
     adb("settings put system user_rotation 0")
+    # close() alone sends nothing while listen() still waits on the socket, and no picture comes in to wake it.
+    mac.s.shutdown(socket.SHUT_RDWR)
     mac.s.close()
     wait("it to end", lambda: not adb("pgrep -f 'dex[.]TouchServer'"))
     print("ok  says where the fingers are" + way)
