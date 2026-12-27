@@ -740,7 +740,7 @@ try:
     quietly("90", "Woken", 84); tell("calendar wake")
     calendars("CALENDAR upToDate Dentist,Gym,Late dinner,Woken 0 .*", seconds=30)
     print("ok  calendars: merges again after the Mac wakes up")
-    quietly("91", "Yoga", 108); tell("calendar every 3")
+    quietly("91", "Yoga", 108); tell("calendar every 8")  # longer than the 5 seconds it waits for things to settle
     calendars("CALENDAR upToDate Dentist,Gym,Late dinner,Woken,Yoga 0 .*", seconds=30)
     tell("calendar every 1800")
     print("ok  calendars: merges again every so often")
