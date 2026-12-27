@@ -1,0 +1,17 @@
+name: Temporary menu screenshots
+on:
+  push:
+    branches: [claude/project-thread-ql85bi]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"
+          (cd mac && ./build_app.sh)
+          mac/DroidDrop.app/Contents/MacOS/DroidDrop --render-ui "$PWD/screens"
+          for f in screens/phone-menu*.png; do echo "SHOT $(basename $f) $(base64 -i $f | tr -d '\n')"; done
