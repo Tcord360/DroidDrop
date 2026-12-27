@@ -487,10 +487,11 @@ try:
     fingers.send({"t": "touch", "k": "up", "i": 0, "x": 0.5, "y": 0.5})
     for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
     def mirror(): tell("mirror-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("MIRROR")][-1]
-    wait("the mirrored pictures and the tap", lambda: mirror() == f"MIRROR showing true {len(pictures)} 400 1")
+    # The count goes on from the window before.
+    wait("the mirrored pictures and the tap", lambda: mirror() == f"MIRROR showing true {2 * len(pictures)} 400 1")
     s.send({"t": "format", "w": 640, "h": 400, "r": 1}, config)
     for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
-    wait("the turned picture", lambda: mirror() == f"MIRROR showing true {2 * len(pictures)} 640 1")
+    wait("the turned picture", lambda: mirror() == f"MIRROR showing true {3 * len(pictures)} 640 1")
     tell("screen-close"); expect(w, "touch-stop")
     w.send({"t": "dex-state", "ready": False}); s.sock.close(); fingers.sock.close()
     print("ok  the phone's screen is mirrored, turns, and shows the fingers")
