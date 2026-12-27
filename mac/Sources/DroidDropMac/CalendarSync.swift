@@ -1,6 +1,7 @@
 // Merging the calendars: when it happens, what the person chose, and the phone's calendars over the connection.
 // CalendarPlan has the rules.
 
+import AppKit
 import EventKit
 import Foundation
 
@@ -112,6 +113,15 @@ final class CalendarSync: ObservableObject {
         }
     }
 
+    /// How often to compare anyway, in seconds. Changes, waking up and the phone connecting are noticed without it.
+    @Published var every: TimeInterval {
+        didSet {
+            guard !isPreview, every != oldValue else { return }
+            AppDefaults.store.set(every, forKey: "mergeCalendarsEvery")
+            schedule()
+        }
+    }
+
     var onLog: ((_ text: String, _ symbol: String, _ isError: Bool) -> Void)?
 
     private let isPreview: Bool
@@ -128,6 +138,7 @@ final class CalendarSync: ObservableObject {
     private var wait: DispatchWorkItem?
     private var observer: NSObjectProtocol?
     private var timer: Timer?
+    private var woke: NSObjectProtocol?
 
     init(preview: Bool, folder: URL, mac: CalStore = MacCalendars(), access: @escaping () -> MacCalendarAccess.State = { MacCalendarAccess.state },
          send: @escaping ([String: Any], String) -> Void) {
@@ -137,12 +148,23 @@ final class CalendarSync: ObservableObject {
         self.access = access
         self.send = send
         isOn = !preview && AppDefaults.store.bool(forKey: "mergeCalendars")
+        let saved = preview ? 0 : AppDefaults.store.double(forKey: "mergeCalendarsEvery")
+        every = saved > 0 ? saved : 1800
         guard !preview else { return }
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.soon() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.soon() } }
+        // A moment later, so a connection that didn't survive the sleep is noticed first. A new one merges by itself.
+        woke = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.soon(after: 10) }
+        }
+        schedule()
         if isOn { state = access() == .allowed ? .noPhone : .needsMac(access()) }
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.soon() } }
     }
 
     // MARK: The phone

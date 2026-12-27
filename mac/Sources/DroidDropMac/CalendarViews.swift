@@ -15,7 +15,20 @@ struct CalendarSettings: View {
                 Text("Merge the Mac's and the phone's calendars")
                 Text("Events from one also show on the other, whether they're in iCloud, Google or another account.")
             }
-            if sync.isOn { status }
+            if sync.isOn {
+                status
+                Picker(selection: $sync.every) {
+                    Text("5 minutes").tag(TimeInterval(300))
+                    Text("15 minutes").tag(TimeInterval(900))
+                    Text("30 minutes").tag(TimeInterval(1800))
+                    Text("Hour").tag(TimeInterval(3600))
+                    Text("3 hours").tag(TimeInterval(10800))
+                    Text("6 hours").tag(TimeInterval(21600))
+                } label: {
+                    Text("Also sync every")
+                    Text("It already syncs when something changes, when the Mac wakes up and when the phone connects.")
+                }
+            }
         } footer: {
             FooterText("Nothing is ever deleted for you. If you delete an event on one side, it stays on the other. If you change one, it changes on both. Nobody gets an invitation or an update: events with other people in them are copied without those people, and the original is never changed.")
         }
