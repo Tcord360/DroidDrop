@@ -51,5 +51,8 @@ class TouchReaderTest {
                 INPUT_PROP_DIRECT
         """.trimIndent()
         assertEquals(listOf(TouchReader.Companion.Screen("/dev/input/event5", 4095, 8191)), TouchReader.screens(printed))
+        // An emulator's doesn't say it's on the screen.
+        assertEquals(1, TouchReader.screens(printed.replace("INPUT_PROP_DIRECT", "<none>")).size)
+        assertEquals(0, TouchReader.screens(printed.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER")).size)
     }
 }

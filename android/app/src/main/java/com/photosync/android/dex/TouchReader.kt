@@ -82,13 +82,20 @@ class TouchReader(private val maxX: Int, private val maxY: Int) {
 
         data class Screen(val path: String, val maxX: Int, val maxY: Int)
 
-        /** The touchscreens in what `getevent -lp` prints: devices with places for fingers that are on the screen itself. */
-        fun screens(getevent: String): List<Screen> = getevent.split("add device ").mapNotNull { block ->
+        /**
+         * The touchscreens in what `getevent -lp` prints: devices with places for fingers. Those that say they're on the
+         * screen itself, or when none does (an emulator), all that aren't touchpads.
+         */
+        fun screens(getevent: String): List<Screen> = getevent.split("add device ").let { all ->
+            found(all.filter { "INPUT_PROP_DIRECT" in it }).ifEmpty { found(all.filter { "INPUT_PROP_POINTER" !in it }) }
+        }
+
+        private fun found(blocks: List<String>): List<Screen> = blocks.mapNotNull { block ->
             val path = Regex("/dev/input/event\\d+").find(block)?.value ?: return@mapNotNull null
             fun max(name: String) = Regex("$name\\s*:.*?max (\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull()
             val x = max("ABS_MT_POSITION_X") ?: return@mapNotNull null
             val y = max("ABS_MT_POSITION_Y") ?: return@mapNotNull null
-            if ("INPUT_PROP_DIRECT" !in block || x <= 0 || y <= 0) null else Screen(path, x, y)
+            if (x <= 0 || y <= 0) null else Screen(path, x, y)
         }
     }
 }
