@@ -31,6 +31,8 @@ final class Cable: ObservableObject {
     /// Finds a paired phone's token by its hash, to prove to the phone that this is its Mac.
     var token: @Sendable (_ hash: String) -> String? = { _ in nil }
     var onLog: ((String, String, Bool) -> Void)?
+    /// A paired phone is now reached over the cable, by LinkedPhone.id and USB serial.
+    var onConnected: ((String, String) -> Void)?
 
     private static let log = Logger(subsystem: "com.photosync.mac", category: "cable")
     private let macName: String
@@ -266,6 +268,7 @@ final class Cable: ObservableObject {
         if waitingFor?.serial == serial { waitingFor = nil }
         if before == nil { onLog?("\(phone.name) is connected with a cable", "cable.connector", false) }
         serials[phone.id] = serial
+        onConnected?(phone.id, serial)
         known[serial] = phone.id
         AndroidUSB.known.insert(serial)
     }
