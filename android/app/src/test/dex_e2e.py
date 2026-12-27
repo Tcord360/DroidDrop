@@ -241,7 +241,7 @@ for way in ("", " overlay", " wifi"):
     if after != before: fail(f"settings were {before} and are {after}")
     print("ok  hanging up puts everything back")
 
-def finger(way):
+def finger(way, x, y):
     """Where the fingers are, which PhoneTouches.swift gets while the screen is mirrored."""
     global mac
     mac = Mac(way, touches=True)
@@ -249,12 +249,12 @@ def finger(way):
     if not screens: fail("no touchscreen found: " + adb("getevent -lp"))
     width, height = map(int, re.findall(r"\d+", adb("wm size"))[:2])
     adb("settings put system accelerometer_rotation 0")
-    # A quarter from the left and three quarters down the screen as it's built, then the same spot after it turned.
-    for turn, want in ((0, (0.25, 0.75)), (1, (0.75, 0.75))):
+    # x from the left and y down the screen as it's built, then the same spot after it turned.
+    for turn, want in ((0, (x, y)), (1, (y, 1 - x))):
         adb(f"settings put system user_rotation {turn}"); time.sleep(3)
         said = len(mac.said)
         for down in (1, 0):
-            subprocess.run(["adb", "emu", "event", "mouse", str(width // 4), str(height * 3 // 4), "0", str(down)], check=True, capture_output=True)
+            subprocess.run(["adb", "emu", "event", "mouse", str(round(width * x)), str(round(height * y)), "0", str(down)], check=True, capture_output=True)
             time.sleep(0.3)
         got = wait("the finger to go up", lambda: (t := [m for m in mac.said[said:] if m["t"] == "touch"]) and t[-1]["k"] == "up" and t)
         print("    ", turn, got[0], got[-1])
@@ -267,8 +267,9 @@ def finger(way):
     print("ok  says where the fingers are" + way)
 
 
-finger(" wifi")  # through the helper
-finger("")
+# Two spots, because Linux only says what changed: a place that's touched twice in a row comes without its numbers.
+finger(" wifi", 0.25, 0.75)  # through the helper
+finger("", 0.4, 0.6)
 
 helper = adb("pgrep -f 'dex[.]DexHelper'")
 said = len(heard())

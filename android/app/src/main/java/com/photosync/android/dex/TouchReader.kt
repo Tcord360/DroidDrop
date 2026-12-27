@@ -58,7 +58,8 @@ class TouchReader(private val maxX: Int, private val maxY: Int) {
     /** Events got lost, so nobody knows which fingers are still there. */
     private fun lift(): List<Touch> {
         val out = fingers.filterValues { it.told }.map { (n, f) -> Touch(Kind.UP, n, f.x.toFloat() / maxX, f.y.toFloat() / maxY) }
-        fingers.clear()
+        // Their places stay: the driver doesn't say again what didn't change.
+        for (f in fingers.values) { f.down = false; f.told = false; f.replaced = false; f.changed = false }
         return out
     }
 
