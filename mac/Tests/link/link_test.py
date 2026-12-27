@@ -472,6 +472,29 @@ try:
     tell("screen-close"); expect(w, "touch-stop")
     print("ok  the phone's screen plays in a window")
 
+    # ---- Mirrored on the whole screen, turning, with the fingers ----
+    w.send({"t": "dex-state", "ready": True})
+    time.sleep(0.5)
+    tell("mirror")
+    ask = expect(w, "screen-ask")[0]
+    if expect(w, "touch-start")[0].get("quiet") is not True: fail("mirroring shouldn't ask to control the phone")
+    s = phone.connect(tunnel=ask["id"])
+    s.send({"t": "format", "w": 400, "h": 640, "r": 0}, config)
+    fingers = phone.connect(tunnel=expect(w, "touches-open")[0]["id"])
+    fingers.send({"t": "touches", "screens": 1})
+    fingers.send({"t": "touch", "k": "down", "i": 0, "x": 0.5, "y": 0.25})
+    fingers.send({"t": "touch", "k": "move", "i": 0, "x": 0.5, "y": 0.5})
+    fingers.send({"t": "touch", "k": "up", "i": 0, "x": 0.5, "y": 0.5})
+    for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
+    def mirror(): tell("mirror-state"); time.sleep(0.3); return [l for l in output().splitlines() if l.startswith("MIRROR")][-1]
+    wait("the mirrored pictures and the tap", lambda: mirror() == f"MIRROR showing true {len(pictures)} 400 1")
+    s.send({"t": "format", "w": 640, "h": 400, "r": 1}, config)
+    for key, p in pictures: s.send({"t": "frame", "key": key}, p); time.sleep(0.01)
+    wait("the turned picture", lambda: mirror() == f"MIRROR showing true {2 * len(pictures)} 640 1")
+    tell("screen-close"); expect(w, "touch-stop")
+    w.send({"t": "dex-state", "ready": False}); s.sock.close(); fingers.sock.close()
+    print("ok  the phone's screen is mirrored, turns, and shows the fingers")
+
     # ---- This Mac's screen ----
     tell("may-capture"); wait("macOS's answer", lambda: "MAYCAPTURE" in output())
     w.send({"t": "mac-screen-start", "seen": True, "pointer": True})

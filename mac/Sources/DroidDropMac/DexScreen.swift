@@ -177,7 +177,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
 
     private func newLine(_ mine: UUID) -> Line {
         let feed = PhoneScreen.Feed()
-        feed.onFormat = { [weak self] size in MainActor.assumeIsolated { self?.formatChanged(size, mine) } }
+        feed.onFormat = { [weak self] size, _ in MainActor.assumeIsolated { self?.formatChanged(size, mine) } }
         feed.onPicture = { [weak self] sample in MainActor.assumeIsolated { self?.show(sample, mine) } }
         let line = Line(feed: feed, heard: { [weak self] m in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.heard(m, mine) } }
@@ -273,7 +273,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         c.send(content: out + body, completion: .contentProcessed { _ in })
     }
 
-    nonisolated private static func receive(_ c: NWConnection, _ line: Line) {
+    nonisolated static func receive(_ c: NWConnection, _ line: LinkStream) {
         c.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, _, _ in
             guard let data, data.count == 4 else { c.cancel(); return line.closed() }
             let n = data.reduce(0) { $0 << 8 | Int($1) }

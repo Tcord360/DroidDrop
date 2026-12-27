@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What can be in the phone icon's menu. The raw values are saved, so don't rename them.
 enum PhoneMenuItem: String, CaseIterable, Identifiable {
-    case battery, sendFiles, storage, camera, screen, dex, control, ring, notifications, connectNotice, downloads, settings
+    case battery, sendFiles, storage, camera, screen, mirror, dex, control, ring, notifications, connectNotice, downloads, settings
     var id: String { rawValue }
 
     var title: String {
@@ -14,6 +14,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "Phone Storage"
         case .camera: return "Camera Photos"
         case .screen: return "Show Phone Screen"
+        case .mirror: return "Mirror in Full Screen"
         case .dex: return "DeX on This Mac"
         case .control: return "Control Phone"
         case .ring: return "Ring Phone"
@@ -31,6 +32,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "Shows the phone's files in Finder, or ejects them"
         case .camera: return "Opens the phone's camera folder in Finder"
         case .screen: return "A window to see and use the phone"
+        case .mirror: return "The phone on the whole screen, with your touches"
         case .dex: return "Samsung DeX on this Mac's screen"
         case .control: return "Uses this Mac's trackpad and keyboard on the phone"
         case .ring: return "Finds a lost phone, even on silent"
@@ -48,6 +50,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
         case .storage: return "externaldrive"
         case .camera: return "photo.on.rectangle"
         case .screen: return "rectangle.on.rectangle"
+        case .mirror: return "arrow.up.left.and.arrow.down.right"
         case .dex: return "display"
         case .control: return "cursorarrow.rays"
         case .ring: return "bell.and.waves.left.and.right"
@@ -61,7 +64,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
     /// About one phone, as opposed to this Mac. With several phones these repeat for each.
     var isPerPhone: Bool {
         switch self {
-        case .battery, .sendFiles, .storage, .camera, .screen, .dex, .control, .ring: return true
+        case .battery, .sendFiles, .storage, .camera, .screen, .mirror, .dex, .control, .ring: return true
         case .notifications, .connectNotice, .downloads, .settings: return false
         }
     }
@@ -227,7 +230,10 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             menu.addItem(row("Open Camera Photos", symbol, enabled: fast) { [link] in link.storage.open(phone, camera: true) })
         case .screen:
             guard let phone else { return }
-            menu.addItem(row("Show Phone Screen", symbol, enabled: fast) { [link] in link.phoneScreen.start(phone) })
+            menu.addItem(row("Show Phone Screen", symbol, enabled: fast) { [link] in link.phoneScreen.start(phone, mirroring: false) })
+        case .mirror:
+            guard let phone else { return }
+            menu.addItem(row("Mirror in Full Screen", symbol, enabled: fast) { [link] in link.phoneScreen.start(phone, mirroring: true) })
         case .dex:
             guard let phone, link.mayHaveDex(phone) else { return }
             menu.addItem(row("DeX on This Mac", symbol, enabled: link.canStartDex(phone)) { [link] in link.dexScreen.start(phone) })

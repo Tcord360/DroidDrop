@@ -194,6 +194,8 @@ MainActor.assumeIsolated {
         case "screen": link.phoneScreen.start(link.phones[0])
         case "screen-state": print("SCREEN", link.phoneScreen.state, link.phoneScreen.canControl, link.phoneScreen.pictures, Int(link.phoneScreen.size.width))
         case "screen-close": link.phoneScreen.stop()
+        case "mirror": link.phoneScreen.start(link.phones[0], mirroring: true)
+        case "mirror-state": print("MIRROR", link.phoneScreen.state, link.phoneScreen.isMirroring, link.phoneScreen.pictures, Int(link.phoneScreen.size.width), link.phoneScreen.fingersSeen)
         case "dex":
             AppDefaults.store.set(false, forKey: "dexFullScreen")
             link.dexScreen.start(link.phones.first { $0.name == parts[1] } ?? LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
