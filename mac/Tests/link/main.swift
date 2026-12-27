@@ -198,6 +198,7 @@ MainActor.assumeIsolated {
             AppDefaults.store.set(false, forKey: "dexFullScreen")
             link.dexScreen.start(link.phones.first { $0.name == parts[1] } ?? LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
         case "dex-wireless": link.dexScreen.wireless = parts[1] == "on"
+        case "dex-cabled": link.dexScreen.cabled(link.phones[0], serial: parts[1])
         case "dex-state": print("DEX", link.dexScreen.state, link.dexScreen.pictures, Int(link.dexScreen.size.width), link.dexScreen.way,
                                 link.dexScreen.isLocked ? "locked" : "open", link.dexScreen.isControlling ? "controls" : "free")
         case "dex-close": link.dexScreen.stop()

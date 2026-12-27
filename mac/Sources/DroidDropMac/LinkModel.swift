@@ -194,6 +194,10 @@ final class LinkModel: ObservableObject {
         phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
         dexScreen.server = server
         dexScreen.serial = { [weak self] in self?.cable.serial(of: $0) }
+        cable.onConnected = { [weak self] id, serial in
+            guard let self, let phone = phones.first(where: { $0.id == id }), mayHaveDex(phone) else { return }
+            dexScreen.cabled(phone, serial: serial)
+        }
         phones = saved
         calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
