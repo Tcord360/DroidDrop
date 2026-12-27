@@ -1,5 +1,6 @@
 package com.photosync.android.controls
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -94,8 +95,11 @@ object GlassControls {
     }
 
     private fun opens(context: Context, request: Int, intent: Intent): Bundle = result(true).apply {
+        // Lends what DroidDrop itself may do from the background, on top of what Glass Center may.
+        val lend = if (Build.VERSION.SDK_INT >= 34) ActivityOptions.makeBasic()
+            .setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
         putParcelable("open", PendingIntent.getActivity(context, 7_000 + request, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE, lend))
     }
 
     fun result(ok: Boolean, message: String = ""): Bundle = Bundle().apply { putBoolean("ok", ok); putString("message", message) }
