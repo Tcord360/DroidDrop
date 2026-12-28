@@ -240,7 +240,7 @@ class LinkService : Service() {
         ContextCompat.registerReceiver(this, screenOn, LocalScan.hotspotChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-        timer.scheduleWithFixedDelay({ ping() }, 25, 25, TimeUnit.SECONDS)
+        timer.scheduleWithFixedDelay({ ping(); runCatching { sendStatus() } }, 25, 25, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -737,10 +737,12 @@ class LinkService : Service() {
     /** Only when something changed since the last time. */
     private fun sendStatus() {
         if (percent < 0 || link == null) return
-        val now = "$percent $charging"
+        val mobile = MobileSignal.read(this)
+        val now = "$percent $charging $mobile"
         if (now == lastStatus) return
         lastStatus = now
-        post(JSONObject().put("t", "status").put("battery", percent).put("charging", charging))
+        post(JSONObject().put("t", "status").put("battery", percent).put("charging", charging)
+            .putOpt("signal", mobile?.level).putOpt("network", mobile?.kind))
     }
 
     // ---- Ringing ----

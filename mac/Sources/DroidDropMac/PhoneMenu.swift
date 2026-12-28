@@ -26,7 +26,7 @@ enum PhoneMenuItem: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .battery: return "At the top it works as a heading"
+        case .battery: return "The top of the phone's card, with its signal"
         case .sendFiles: return "A window to drop files on"
         case .storage: return "Shows the phone's files in Finder, or ejects them"
         case .camera: return "Opens the phone's camera folder in Finder"
@@ -179,67 +179,85 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
     func fill(_ menu: NSMenu) {
         menu.removeAllItems()
         let items = entries.filter(\.on).compactMap(\.item)
-        if link.phones.count == 1 {
-            for item in items { add(item, link.phones[0], to: menu) }
-        } else {
-            for phone in link.phones {
-                let own = NSMenu()
-                own.autoenablesItems = false
-                for item in items where item.isPerPhone && item != .battery { add(item, phone, to: own) }
-                let row = NSMenuItem(title: link.heading(phone), action: nil, keyEquivalent: "")
-                if own.items.isEmpty { row.isEnabled = false } else { row.submenu = own }
-                menu.addItem(row)
-            }
-            if items.contains(where: { !$0.isPerPhone }) { menu.addItem(.separator()) }
-            for item in items where !item.isPerPhone { add(item, nil, to: menu) }
+        // Each phone gets a card with its name and battery, and a button for each thing to do with it.
+        for phone in link.phones {
+            let header = items.contains(.battery) || link.phones.count > 1
+            let buttons = items.flatMap { actions($0, phone) }
+            guard header || !buttons.isEmpty else { continue }
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(card(phone, header: header, buttons: buttons, in: menu))
         }
+        // What's about this Mac stays in ordinary rows below.
+        let rows = items.filter { !$0.isPerPhone }
+        if !menu.items.isEmpty && !rows.isEmpty { menu.addItem(.separator()) }
+        for item in rows { add(item, to: menu) }
         if menu.items.isEmpty { menu.addItem(row("Customize This Menu…", nil) { [weak self] in self?.openSettings?(true) }) }
     }
 
-    private func add(_ item: PhoneMenuItem, _ phone: LinkedPhone?, to menu: NSMenu) {
-        let online = phone.map { link.online.contains($0.id) } ?? true
-        let fast = phone.map(link.isFast) ?? true // more than Bluetooth
+    private func card(_ phone: LinkedPhone, header: Bool, buttons: [PhoneCard.Action], in menu: NSMenu) -> NSMenuItem {
+        let online = link.online.contains(phone.id)
+        let view = PhoneCard(
+            name: header ? phone.name : nil,
+            status: !online ? "Not connected" : link.near.contains(phone.id) ? "By Bluetooth" : nil,
+            battery: online ? link.battery[phone.id] : nil,
+            signal: online ? link.signal[phone.id] : nil,
+            actions: buttons,
+            // The menu has to be gone before a window or a question opens.
+            choose: { [weak menu] action in
+                menu?.cancelTracking()
+                DispatchQueue.main.async(execute: action)
+            })
+        let host = FirstClickHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.autoresizingMask = [.width]
+        // A menu item with a view doesn't draw its title. It's for VoiceOver and the tests.
+        let item = NSMenuItem(title: link.heading(phone), action: nil, keyEquivalent: "")
+        item.view = host
+        return item
+    }
+
+    /// The card's buttons for one of the chosen items: none, or one, or two while the storage is open.
+    private func actions(_ item: PhoneMenuItem, _ phone: LinkedPhone) -> [PhoneCard.Action] {
+        let online = link.online.contains(phone.id)
+        let fast = link.isFast(phone) // more than Bluetooth
+        func one(_ title: String, symbol: String? = nil, enabled: Bool, active: Bool = false, _ run: @escaping () -> Void) -> PhoneCard.Action {
+            PhoneCard.Action(id: symbol ?? item.id, title: title, symbol: symbol ?? item.symbol, enabled: enabled, active: active, run: run)
+        }
+        switch item {
+        case .sendFiles:
+            // Files wait until the phone is connected.
+            return [one(online ? "Send Files…" : "Send Files When Connected…", enabled: true) { [link] in link.showSendWindow(for: phone) }]
+        case .storage:
+            let opening = link.storage.states[phone.id] == .opening
+            var all = [one(opening ? "Opening Phone Storage…" : "Open Phone Storage", enabled: fast && !opening) { [link] in
+                link.storage.open(phone)
+            }]
+            if link.storage.isOpen(phone.id) {
+                all.append(one("Eject Phone Storage", symbol: "eject", enabled: true) { [link] in link.storage.eject(phone.id) })
+            }
+            return all
+        case .camera:
+            return [one("Open Camera Photos", enabled: fast) { [link] in link.storage.open(phone, camera: true) }]
+        case .screen:
+            return [one("Show Phone Screen", enabled: fast) { [link] in link.phoneScreen.start(phone) }]
+        case .dex:
+            guard link.mayHaveDex(phone) else { return [] }
+            return [one("DeX on This Mac", enabled: link.canStartDex(phone)) { [link] in link.dexScreen.start(phone) }]
+        case .control:
+            return [one("Control Phone", enabled: online) { [link] in link.phoneControl.start(phone) }]
+        case .ring:
+            let ringing = link.ringing.contains(phone.id)
+            return [one(ringing ? "Stop Ringing" : "Ring Phone", symbol: ringing ? "bell.slash" : nil, enabled: online, active: ringing) { [link] in
+                link.toggleRinging(phone)
+            }]
+        case .battery, .notifications, .connectNotice, .downloads, .settings:
+            return []
+        }
+    }
+
+    private func add(_ item: PhoneMenuItem, to menu: NSMenu) {
         let symbol = item.symbol
         switch item {
-        case .battery:
-            guard let phone else { return }
-            let first = menu.items.isEmpty
-            if !first { menu.addItem(.separator()) }
-            let row = NSMenuItem(title: link.heading(phone), action: nil, keyEquivalent: "")
-            row.isEnabled = false
-            menu.addItem(row)
-            menu.addItem(.separator())
-        case .sendFiles:
-            guard let phone else { return }
-            // Files wait until the phone is connected.
-            menu.addItem(row(online ? "Send Files…" : "Send Files When Connected…", symbol) { [link] in link.showSendWindow(for: phone) })
-        case .storage:
-            guard let phone else { return }
-            let opening = link.storage.states[phone.id] == .opening
-            menu.addItem(row(opening ? "Opening Phone Storage…" : "Open Phone Storage", symbol, enabled: fast && !opening) { [link] in
-                link.storage.open(phone)
-            })
-            if link.storage.isOpen(phone.id) {
-                menu.addItem(row("Eject Phone Storage", "eject") { [link] in link.storage.eject(phone.id) })
-            }
-        case .camera:
-            guard let phone else { return }
-            menu.addItem(row("Open Camera Photos", symbol, enabled: fast) { [link] in link.storage.open(phone, camera: true) })
-        case .screen:
-            guard let phone else { return }
-            menu.addItem(row("Show Phone Screen", symbol, enabled: fast) { [link] in link.phoneScreen.start(phone) })
-        case .dex:
-            guard let phone, link.mayHaveDex(phone) else { return }
-            menu.addItem(row("DeX on This Mac", symbol, enabled: link.canStartDex(phone)) { [link] in link.dexScreen.start(phone) })
-        case .control:
-            guard let phone else { return }
-            menu.addItem(row("Control Phone", symbol, enabled: online) { [link] in link.phoneControl.start(phone) })
-        case .ring:
-            guard let phone else { return }
-            let ringing = link.ringing.contains(phone.id)
-            menu.addItem(row(ringing ? "Stop Ringing" : "Ring Phone", ringing ? "bell.slash" : symbol, enabled: online) { [link] in
-                link.toggleRinging(phone)
-            })
         case .notifications:
             let row = row("Show Phone Notifications", symbol) { [link] in link.showNotifications.toggle() }
             row.state = link.showNotifications ? .on : .off
@@ -254,12 +272,13 @@ final class PhoneMenu: NSObject, ObservableObject, NSMenuDelegate, NSWindowDeleg
             })
         case .settings:
             menu.addItem(row("DroidDrop Settings…", symbol) { [weak self] in self?.openSettings?(false) })
+        case .battery, .sendFiles, .storage, .camera, .screen, .dex, .control, .ring:
+            break // in the phone's card
         }
     }
 
-    private func row(_ title: String, _ symbol: String?, enabled: Bool = true, _ action: @escaping () -> Void) -> NSMenuItem {
+    private func row(_ title: String, _ symbol: String?, _ action: @escaping () -> Void) -> NSMenuItem {
         let item = ActionItem(title: title, run: action)
-        item.isEnabled = enabled
         if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         return item
     }
@@ -349,6 +368,8 @@ struct PhoneMenuSettings: View {
                 Spacer()
                 Button("Reset") { menu.reset() }.controlSize(.small)
             }
+        } footer: {
+            Text("What's about the phone is a button in its card, in this order. The rest are rows below it.")
         }
         .disabled(!menu.isShown)
     }
