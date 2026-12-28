@@ -39,6 +39,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         private const val CHANNEL = "sync"
         /** Only one sync at a time, whether manual, automatic or for a Mac wake-up. */
         private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+        /** Whether something is syncing right now. */
+        val isRunning: Boolean get() = running.get()
         private const val NOTIF_ID = 42
 
         private fun constraints(prefs: Prefs) = Constraints.Builder()

@@ -70,6 +70,8 @@
 
     <!-- The names and icons of the apps whose notifications go to the Mac -->
     <queries>
+        <!-- Its signing certificate is checked before it gets an answer (controls/GlassProvider.kt) -->
+        <package android:name="com.glasscenter.app" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -322,6 +324,27 @@
             android:authorities="${applicationId}.dex"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- DroidDrop's controls in Glass Center (com.photosync.android.controls). Exported, but it only answers Glass Center. -->
+        <provider
+            android:name=".controls.GlassProvider"
+            android:authorities="${applicationId}.controls"
+            android:exported="true">
+            <meta-data
+                android:name="com.glasscenter.controls"
+                android:value="1" />
+            <intent-filter>
+                <action android:name="com.glasscenter.controls.PROVIDER" />
+            </intent-filter>
+        </provider>
+
+        <activity
+            android:name=".controls.GlassStartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

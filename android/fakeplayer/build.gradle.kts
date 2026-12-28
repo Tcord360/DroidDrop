@@ -12,6 +12,12 @@ android {
         minSdk = 26
         targetSdk = 35
     }
+    flavorDimensions += "kind"
+    productFlavors {
+        create("music") { dimension = "kind" }
+        // Stands in for KDE Connect showing what a Linux computer plays.
+        create("kde") { dimension = "kind"; applicationId = "org.kde.kdeconnect_tp" }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

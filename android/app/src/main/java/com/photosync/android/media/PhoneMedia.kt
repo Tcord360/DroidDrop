@@ -26,6 +26,8 @@ import java.util.concurrent.Executors
  */
 object PhoneMedia {
     private const val TAG = "Link"
+    /** Apps that show here what a computer plays: KDE Connect, which GSConnect and Valent use too, and Zorin Connect. */
+    private val computers = setOf("org.kde.kdeconnect_tp", "com.zorinos.zorin_connect")
     private val main = Handler(Looper.getMainLooper())
     private val pictures = Executors.newSingleThreadExecutor()
 
@@ -85,9 +87,9 @@ object PhoneMedia {
         follow(emptyList())
     }
 
-    /** Never our own session: that's the Mac's media, and would go round and round. */
+    /** Never our own session: that's the Mac's media, and would go round and round. Nor another computer's. */
     private fun follow(all: List<MediaController>) {
-        val now = all.filter { it.packageName != context?.packageName }
+        val now = all.filter { it.packageName != context?.packageName && it.packageName !in computers }
         val tokens = now.map { it.sessionToken }.toSet()
         players.entries.removeAll { (player, callback) ->
             (player.sessionToken !in tokens).also { if (it) runCatching { player.unregisterCallback(callback) } }

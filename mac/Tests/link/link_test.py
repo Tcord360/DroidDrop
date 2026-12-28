@@ -736,6 +736,14 @@ try:
     if {"cal-add", "cal-change", "cal-remove"} & set(calls): fail(f"what was deleted on the phone came back: {calls}")
     if stat.S_IMODE(os.stat(glob.glob(os.path.join(folder, "calendars-*.json"))[0]).st_mode) != 0o600: fail("others can read the calendar file")
     print("ok  a change on the phone reaches the Mac, and what's deleted on the phone stays on the Mac")
+    def quietly(id, title, hours): put(title, hours); events[id] = dict(events.pop(str(len(events))), id=id)  # no "cal-changed"
+    quietly("90", "Woken", 84); tell("calendar wake")
+    calendars("CALENDAR upToDate Dentist,Gym,Late dinner,Woken 0 .*", seconds=30)
+    print("ok  calendars: merges again after the Mac wakes up")
+    quietly("91", "Yoga", 108); tell("calendar every 8")  # longer than the 5 seconds it waits for things to settle
+    calendars("CALENDAR upToDate Dentist,Gym,Late dinner,Woken,Yoga 0 .*", seconds=30)
+    tell("calendar every 1800")
+    print("ok  calendars: merges again every so often")
     w.send({"t": "cal-state", "on": False}); calendars("CALENDAR needsPhone .*")
 
     # ---- The cable. A socket stands in for it: GitHub's Macs have no phone plugged in. ----

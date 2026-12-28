@@ -6,7 +6,7 @@
 // "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "clock system|twelve|twentyFour", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
 // "displays", "paint <width>",
-// "calendar put <hours> <title>|on|merge|state" (calendars that only exist here),
+// "calendar put <hours> <title>|on|merge|check|every <seconds>|wake|state" (calendars that only exist here),
 // "control yes|no" (whether macOS would allow it), "control-real", "touch", "event <name>", "capture",
 // "near <port>" (like "cable", for Bluetooth), "slow send|wait|cancel" (the answer about files that take long by Bluetooth), "anyway",
 // "unlock", "lock-real" (locks this Mac, not just for the phone).
@@ -205,6 +205,7 @@ MainActor.assumeIsolated {
             AppDefaults.store.set(false, forKey: "dexFullScreen")
             link.dexScreen.start(link.phones.first { $0.name == parts[1] } ?? LinkedPhone(id: "dex", name: parts[1], key: Data(), pairedAt: Date(), deviceID: ""))
         case "dex-wireless": link.dexScreen.wireless = parts[1] == "on"
+        case "dex-cabled": link.dexScreen.cabled(link.phones[0], serial: parts[1])
         case "dex-state": print("DEX", link.dexScreen.state, link.dexScreen.pictures, Int(link.dexScreen.size.width), link.dexScreen.way,
                                 link.dexScreen.isLocked ? "locked" : "open", link.dexScreen.isControlling ? "controls" : "free")
         case "dex-close": link.dexScreen.stop()
@@ -275,6 +276,8 @@ MainActor.assumeIsolated {
             case "on": link.calendars.isOn = true
             case "merge": link.calendars.merge()
             case "check": link.calendars.check()
+            case "every": link.calendars.every = TimeInterval(words[1])!
+            case "wake": NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
             default: print("CALENDAR", "\(link.calendars.state)".prefix(while: { $0 != "(" }), calendars.titles.joined(separator: ","), link.calendars.plan.reviews.count,
                            calendars.list.map(\.name).joined(separator: ","))
             }
