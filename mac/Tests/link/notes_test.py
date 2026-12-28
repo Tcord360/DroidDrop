@@ -72,7 +72,9 @@ try:
     time.sleep(3)
     text = f"Hello {uuid.uuid4().hex[:8]}"
     notify("From this Mac", text)
+    posted = time.time()
     h, icon = expect(w, "mac-note")
+    print(f"    after {time.time() - posted:.1f} s")
     if (h["title"], h["text"]) != ("From this Mac", text) or abs(h["when"] / 1000 - time.time()) > 60: fail(f"wrong notification: {h}")
     print(f"ok  macOS {os.popen('sw_vers -productVersion').read().strip()}: a real notification of {h['app']} ({h['id']}) reaches the phone, icon of {len(icon)} bytes")
     w.send({"t": "mac-apps-ask"})

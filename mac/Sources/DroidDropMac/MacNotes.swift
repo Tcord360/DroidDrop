@@ -140,6 +140,8 @@ final class MacNotes: ObservableObject {
     private var stamp = ""
     /// What was there already, so only news is sent. Nil until the first look.
     private var seen: Set<String>?
+    /// When that first look was. macOS can write one down seconds after showing it, so it wasn't there then.
+    private var since = Date.distantPast
     /// What a phone got and this Mac still has, to clear it there when it's cleared here.
     private var sent: Set<String> = []
     private var known: [String] = []
@@ -241,8 +243,8 @@ final class MacNotes: ObservableObject {
         known = contents.apps
         let before = seen
         seen = Set(contents.notes.map(\.version))
-        guard let before else { return }
-        for note in contents.notes where !before.contains(note.version) && -note.date.timeIntervalSinceNow < Self.patience
+        guard let before else { return since = Date() }
+        for note in contents.notes where !before.contains(note.version) && -note.date.timeIntervalSinceNow < Self.patience && note.date > since
             && !Self.isOurs(note.app) && choice.sends(note.app) {
             sent.insert(note.id)
             let message = LinkMessage(["t": "mac-note", "key": note.id, "id": note.app, "app": Self.name(of: note.app), "title": note.title,

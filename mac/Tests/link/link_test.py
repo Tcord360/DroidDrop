@@ -227,6 +227,7 @@ try:
     add(3, b"b", "Own", "would go back and forth")
     add(4, b"c", "Own", "came from the phone")
     add(1, b"d", "Yesterday", "too old to be news", ago=86_400)
+    add(1, b"h", "Late", "shown before it was turned on, written down after", ago=8)
     add(1, b"e", "Anna", "Lunch?")
     h, icon = expect(w, "mac-note")
     if (h["title"], h["text"], h["id"], h["key"]) != ("Anna", "Lunch?", "com.apple.mobilesms", "65" * 16): fail(f"wrong notification: {h}")
