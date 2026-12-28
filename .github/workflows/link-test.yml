@@ -45,6 +45,15 @@ jobs:
       - name: macOS's own calendars, with made-up events
         if: always()
         run: mac/Tests/calendar/calendar_test.sh
+      - name: Read a real notification of this Mac's
+        if: always()
+        run: |
+          # GitHub's Macs don't show notifications unless this runs.
+          launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
+          launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.apple.notificationcenterui.plist || true
+          launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
+          sleep 3
+          "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/notes_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/notes"
       - name: Unit tests
         if: always()
         working-directory: mac
@@ -95,6 +104,9 @@ jobs:
           launchctl kickstart -k gui/$UID/com.apple.notificationcenterui.agent || true
           sleep 3
           "$RUNNER_TEMP/venv/bin/python" mac/Tests/link/icon_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/icons" screens-icons
+      - name: Read a real notification of this Mac's
+        if: always()
+        run: '"$RUNNER_TEMP/venv/bin/python" mac/Tests/link/notes_test.py mac/.build/linktest/linktest "$RUNNER_TEMP/notes"'
       # Also here, because the Apple silicon Macs above often have no place.
       - name: Media both ways
         if: always()
@@ -124,7 +136,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests '*LinkTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' --tests '*CableMuxTest' --tests '*SteadyTest' --tests '*TouchReaderTest' :app:assembleDebug :fakeclock:assembleDebug :fakeplayer:assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*LinkTest' --tests '*MacNoteTest' --tests '*MacFilesTest' --tests '*ControlTest' --tests '*DavServerTest' --tests '*CableMuxTest' --tests '*SteadyTest' --tests '*TouchReaderTest' :app:assembleDebug :fakeclock:assembleDebug :fakeplayer:assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography

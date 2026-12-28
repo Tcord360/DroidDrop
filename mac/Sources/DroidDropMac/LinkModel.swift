@@ -131,6 +131,8 @@ final class LinkModel: ObservableObject {
     /// What plays here, on the phone; and the other way around.
     let macMedia: MacMedia
     let phoneMedia: PhoneMedia
+    /// This Mac's notifications, on the phone.
+    let macNotes: MacNotes
     let alarms: PhoneAlarms
     /// The cable between them, when there is one.
     let cable: Cable
@@ -150,6 +152,7 @@ final class LinkModel: ObservableObject {
         let macFiles = MacFiles(preview: preview)
         self.macFiles = macFiles
         alarms = PhoneAlarms(preview: preview, folder: folder)
+        macNotes = MacNotes(preview: preview)
         dexScreen = DexScreen(preview: preview)
         cable = Cable(preview: preview, macName: macName)
         bluetooth = Bluetooth(preview: preview)
@@ -211,6 +214,11 @@ final class LinkModel: ObservableObject {
         calendars.onLog = { [weak self] in self?.onLog?($0, $1, $2) }
         storage.onProblem = { [weak self] text in self?.onLog?(text, "externaldrive.badge.exclamationmark", true) }
 
+        macNotes.send = { [weak server] m, id in server?.send(m, to: id) }
+        macNotes.onChange = { [weak self] in
+            guard let self else { return }
+            for id in self.online { self.tellAboutMac(id) }
+        }
         server.onOnline = { [weak self] ids, near in MainActor.assumeIsolated { self?.onlineChanged(ids, near) } }
         server.onPairRequest = { [weak self] r in MainActor.assumeIsolated { self?.pairRequestChanged(r) } }
         server.onPaired = { [weak self] p in MainActor.assumeIsolated { self?.paired(p) } }
@@ -296,6 +304,7 @@ final class LinkModel: ObservableObject {
         macMedia.onlineChanged(ids)
         phoneMedia.onlineChanged(ids)
         alarms.onlineChanged(ids)
+        macNotes.onlineChanged(ids)
         calendars.onlineChanged(ids, phones: phones)
     }
 
@@ -419,6 +428,7 @@ final class LinkModel: ObservableObject {
         case "media": phoneMedia.handle(m, from: phone)
         case "media-ask", "media-do": macMedia.handle(m, from: phone)
         case "mac-lock": lockMac()
+        case "mac-notes-set", "mac-apps-ask", "mac-apps-set": macNotes.handle(m, from: phone.id)
         case "bluetooth":
             // Turned on or off on the phone. Another phone may still need it.
             if m.header["on"] as? Bool == true { bluetooth.isOn = true } else if phones.count == 1 { bluetooth.isOn = false }
@@ -448,7 +458,7 @@ final class LinkModel: ObservableObject {
     }
 
     private func tellAboutMac(_ phoneID: String) {
-        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked(), "bluetooth": bluetooth.state.rawValue, "inbox": Self.name(of: inbox)]) { a, _ in a }, to: phoneID)
+        server?.send(MacInfo.message().merging(["files": macFiles.state, "locked": isLocked(), "bluetooth": bluetooth.state.rawValue, "inbox": Self.name(of: inbox), "notes": macNotes.state]) { a, _ in a }, to: phoneID)
     }
 
     // MARK: Notifications

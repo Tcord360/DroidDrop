@@ -26,6 +26,8 @@ class MacInfo(json: JSONObject) {
     val locked: Boolean? = if (json.has("locked")) json.optBoolean("locked") else null
     /** The folder there that shared files go to. An older DroidDrop always uses Downloads. */
     val inbox: String = json.text("inbox") ?: "Downloads"
+    /** Whether its notifications show here: "on", "off", or "denied" when macOS has to allow it. Null for an older DroidDrop. */
+    val notes: String? = json.text("notes")
     val isLaptop: Boolean = model?.startsWith("MacBook") == true
     val screens: List<Screen> = json.optJSONArray("screens")?.let { list ->
         (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { s ->

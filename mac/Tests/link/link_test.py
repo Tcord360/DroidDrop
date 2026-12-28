@@ -3,7 +3,7 @@
 
     link_test.py <test program> <empty folder>
 """
-import faulthandler, glob, hashlib, json, os, re, shutil, socket, socketserver, stat, subprocess, sys, threading, time, uuid
+import faulthandler, glob, hashlib, json, os, plistlib, re, shutil, socket, socketserver, sqlite3, stat, subprocess, sys, threading, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "android/app/src/test"))
@@ -15,7 +15,10 @@ faulthandler.dump_traceback_later(600, exit=True)  # says where it hangs, instea
 binary, folder = sys.argv[1], os.path.abspath(sys.argv[2])
 os.makedirs(folder, exist_ok=True)
 log = open(os.path.join(folder, "mac.log"), "w+")
-mac = subprocess.Popen([binary, folder], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
+# Notification Center's database, made up (notes_test.py reads the real one).
+NOTES_DB = os.path.join(folder, "notifications.db")
+mac = subprocess.Popen([binary, folder], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True,
+                       env=dict(os.environ, DROIDDROP_NOTIFICATIONS_DB=NOTES_DB))
 DOWNLOADS = os.path.expanduser("~/Downloads")
 name = f"Test {uuid.uuid4().hex[:8]}.bin"
 
@@ -204,6 +207,49 @@ try:
     tell("unlock")
     if expect(w, "mac")[0]["locked"]: fail("the phone doesn't hear that the Mac is unlocked")
     print("ok  the phone locks this Mac")
+
+    # ---- This Mac's notifications on the phone ----
+    if about["notes"] != "off": fail("this Mac's notifications should be off at first")
+    db = sqlite3.connect(NOTES_DB, isolation_level=None)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE app (app_id INTEGER PRIMARY KEY, identifier VARCHAR, badge INTEGER)")
+    db.execute("CREATE TABLE record (rec_id INTEGER PRIMARY KEY, app_id INTEGER, uuid BLOB, data BLOB, delivered_date REAL)")
+    for i, app in enumerate(("com.apple.mobilesms", "com.apple.mail", "com.tcord360.macmods", "com.photosync.note.org.example",
+                             "_system_center_:com.apple.tmhelperagent"), 1):
+        db.execute("INSERT INTO app VALUES (?, ?, NULL)", (i, app))
+    def add(app, key, title, text, ago=0):
+        now = time.time() - 978307200 - ago  # macOS counts from 2001
+        data = plistlib.dumps({"date": now, "req": {"titl": title, "body": text}}, fmt=plistlib.FMT_BINARY)
+        db.execute("INSERT INTO record (app_id, uuid, data, delivered_date) VALUES (?, ?, ?, ?)", (app, key * 16, data, now))
+    add(1, b"a", "Old", "was there already")
+    w.send({"t": "mac-notes-set", "on": True})
+    if expect(w, "mac")[0]["notes"] != "on": fail("the phone should hear that they're on")
+    time.sleep(3)
+    add(3, b"b", "Own", "would go back and forth")
+    add(4, b"c", "Own", "came from the phone")
+    add(1, b"d", "Yesterday", "too old to be news", ago=86_400)
+    add(1, b"h", "Late", "shown before it was turned on, written down after", ago=8)
+    add(1, b"e", "Anna", "Lunch?")
+    h, icon = expect(w, "mac-note")
+    if (h["title"], h["text"], h["id"], h["key"]) != ("Anna", "Lunch?", "com.apple.mobilesms", "65" * 16): fail(f"wrong notification: {h}")
+    if abs(h["when"] / 1000 - time.time()) > 60: fail(f"wrong time: {h}")
+    print(f"ok  a new notification reaches the phone, from {h['app']}, with an icon of {len(icon)} bytes")
+    db.execute("DELETE FROM record WHERE uuid = ?", (b"e" * 16,))
+    if expect(w, "mac-note-gone")[0]["key"] != "65" * 16: fail("cleared on the Mac")
+    print("ok  clearing it on the Mac clears it on the phone")
+    w.send({"t": "mac-apps-ask"})
+    listed = {a["id"]: a["on"] for a in expect(w, "mac-apps")[0]["apps"]}
+    if listed != {"com.apple.mobilesms": True, "com.apple.mail": True}: fail(f"wrong apps: {listed}")
+    w.send({"t": "mac-apps-set", "id": "com.apple.mobilesms", "on": False})
+    if [a["on"] for a in expect(w, "mac-apps")[0]["apps"] if a["id"] == "com.apple.mobilesms"] != [False]: fail("one app off")
+    add(1, b"f", "Anna", "muted")
+    add(2, b"g", "Mail", "from another app")
+    h = expect(w, "mac-note")[0]
+    if h["text"] != "from another app": fail(f"an app that's off sent: {h}")
+    print("ok  apps can be chosen from the phone")
+    w.send({"t": "mac-notes-set", "on": False})
+    if expect(w, "mac")[0]["notes"] != "off": fail("off again")
+    db.close()
     print("ok  battery, and unknown messages do no harm")
 
     # ---- Which apps send notifications, and what a click opens ----

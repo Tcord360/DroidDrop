@@ -1,7 +1,7 @@
 // Runs the Mac's end of Phone and Mac by itself, for link_test.py. Commands come in on standard
 // input: "send <path>", "inbox [<folder>]", "ring", "invite <phone id>", "forget", "open", "eject", "automatic on", "menu",
 // "opens webApp|browser|phone", "click <note as JSON>", "app <package> on|off", "apps on|off", "apps-state",
-// "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
+// "mac-notes on|off", "mac-notes-state", "files [on|off]", "versions <path>", "busy on|off" (something that moves all over the screen),
 // "media", "media-tell <command>", "media-mac|media-phone|media-system on|off",
 // "alarms on|off", "snooze-for <minutes>", "stay <seconds>", "clock system|twelve|twentyFour", "glass regular|clear", "sound again|once|none", "signals", "alarm dismiss|snooze|swipe" (the first that rings), "alarms-state",
 // "dex <phone's name>", "dex-state", "dex-event <name>", "dex-close", "dex-wireless on|off",
@@ -147,6 +147,8 @@ MainActor.assumeIsolated {
             let p = parts[1].split(separator: " ")
             link.setApp(String(p[0]), p[1] == "on", on: link.phones[0])
         case "apps": link.setAllApps(parts[1] == "on", on: link.phones[0])
+        case "mac-notes": link.macNotes.isOn = parts[1] == "on"
+        case "mac-notes-state": print("MACNOTES", link.macNotes.state)
         case "apps-state":
             print("APPS", (link.apps[link.phones[0].id] ?? []).map { "\($0.id)=\($0.on)" }.joined(separator: ","), link.mutedApps.count)
         case "alarms": link.alarms.isOn = parts[1] == "on"

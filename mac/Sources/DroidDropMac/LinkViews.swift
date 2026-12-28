@@ -263,6 +263,7 @@ struct LinkSettings: View {
         } footer: {
             FooterText(link.noteOpening.explanation)
         }
+        MacNotesSettings(notes: link.macNotes)
         AlarmSettings(alarms: link.alarms)
         CableSettings(cable: link.cable)
         BluetoothSettings(bluetooth: link.bluetooth)
