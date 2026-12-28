@@ -185,4 +185,18 @@ tell("dex Samsung SM-S721B")
 wait("the steps when it's turned off", lambda: dex().startswith("DEX plugIn"))
 tell("dex-close"); tell("dex-wireless on"); time.sleep(0.5)
 print("ok  says what to do without the helper, and can be turned off")
+
+# After a restart of the phone, plugging it in is enough.
+def cabled():
+    count = len(helpers)
+    tell("dex-cabled USB1"); time.sleep(2)
+    return len(helpers) - count
+w.send({"t": "dex-state", "ready": False}); time.sleep(0.5)
+if cabled() != 1: fail("the cable didn't start the helper again")
+w.send({"t": "dex-state", "ready": True}); time.sleep(0.5)
+if cabled() != 0: fail("it started a second helper")
+w.send({"t": "dex-state", "ready": False}); tell("dex-wireless off"); time.sleep(0.5)
+if cabled() != 0: fail("it started the helper while DeX without the cable is off")
+tell("dex-wireless on")
+print("ok  plugging the cable in puts the helper back")
 mac.stdin.close(); mac.wait(10)

@@ -100,6 +100,7 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         }
         self.phone = phone
         direct = false
+        if !isPreview { AppDefaults.store.set(true, forKey: "dexUsed") }
         show()
         start()
     }
@@ -222,6 +223,13 @@ final class DexScreen: NSObject, ObservableObject, NSWindowDelegate {
         // Without a helper, the window explains what to do.
         if ready.contains(phone.id), !direct, serial(phone.id) != nil { direct = true; start() }
         else if ready.contains(phone.id) { hangUp(); state = .failed("The phone couldn't start it. Try again, or connect it with the cable.") } else { start() }
+    }
+
+    /// A restart of the phone ends the helper. For someone who uses DeX, plugging the cable in is enough to have it again.
+    func cabled(_ phone: LinkedPhone, serial: String) {
+        guard wireless, server != nil, !ready.contains(phone.id), AppDefaults.store.bool(forKey: "dexUsed") else { return }
+        // Without USB debugging this just fails.
+        Task { _ = try? await Adb.shell(Self.helperCommand, on: serial) }
     }
 
     func onlineChanged(_ ids: Set<String>) { ready.formIntersection(ids) }
@@ -616,7 +624,7 @@ struct DexNote: View {
         switch dex.state {
         case .noTool: return "It's called adb, and it lets this Mac start DeX on the phone. By getting it you agree to Google's terms for the Android SDK Platform Tools."
         case .allow: return "Unlock it and allow USB debugging for this Mac. Choose “Always allow” to be asked only once."
-        case .plugIn: return dex.wireless ? "This goes on by itself. Afterwards DeX also works without the cable, until the phone restarts." : "This goes on by itself."
+        case .plugIn: return dex.wireless ? "This goes on by itself. Afterwards DeX also works without the cable. After the phone restarts, plug the cable in once." : "This goes on by itself."
         case .ended: return "The connection with your phone was lost."
         case .failed(let why): return why
         default: return ""

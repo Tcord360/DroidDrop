@@ -459,7 +459,7 @@ private struct DexSettings: View {
             }
             Toggle(isOn: $dex.wireless) {
                 Text("DeX without the cable")
-                Text("After you started DeX once with the cable, it also works over Wi-Fi, until the phone restarts.")
+                Text("After you started DeX once with the cable, it also works over Wi-Fi. After the phone restarts, plug the cable in once; you don't need to open DeX.")
             }
         } footer: {
             FooterText("It needs USB debugging on the phone, and shows how to turn that on. ⌘ works as Control in DeX.")
