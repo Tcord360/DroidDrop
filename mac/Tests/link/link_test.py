@@ -214,7 +214,8 @@ try:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("CREATE TABLE app (app_id INTEGER PRIMARY KEY, identifier VARCHAR, badge INTEGER)")
     db.execute("CREATE TABLE record (rec_id INTEGER PRIMARY KEY, app_id INTEGER, uuid BLOB, data BLOB, delivered_date REAL)")
-    for i, app in enumerate(("com.apple.mobilesms", "com.apple.mail", "com.tcord360.macmods", "com.photosync.note.org.example"), 1):
+    for i, app in enumerate(("com.apple.mobilesms", "com.apple.mail", "com.tcord360.macmods", "com.photosync.note.org.example",
+                             "_system_center_:com.apple.tmhelperagent"), 1):
         db.execute("INSERT INTO app VALUES (?, ?, NULL)", (i, app))
     def add(app, key, title, text, ago=0):
         now = time.time() - 978307200 - ago  # macOS counts from 2001

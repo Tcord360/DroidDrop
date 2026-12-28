@@ -145,6 +145,7 @@ final class MacNotes: ObservableObject {
     /// What a phone got and this Mac still has, to clear it there when it's cleared here.
     private var sent: Set<String> = []
     private var known: [String] = []
+    private var senders: Set<String> = []
     private var icons: [String: Data] = [:]
     /// One that waited longer than this for a phone isn't news anymore.
     private static let patience: TimeInterval = 600
@@ -157,6 +158,7 @@ final class MacNotes: ObservableObject {
                 .map { MacNoteApp(id: $0.0, name: $0.0, on: $0.1) }
             return
         }
+        senders = Set(AppDefaults.store.stringArray(forKey: "macNoteSenders") ?? [])
         if let data = AppDefaults.store.data(forKey: "macNoteChoice"), let saved = try? JSONDecoder().decode(MacNoteChoice.self, from: data) { choice = saved }
     }
 
@@ -197,13 +199,31 @@ final class MacNotes: ObservableObject {
         if !isPreview { AppDefaults.store.set(try? JSONEncoder().encode(choice), forKey: "macNoteChoice") }
     }
 
-    /// The apps that have sent a notification on this Mac.
+    /// The apps to choose from. macOS also lists dozens of its own parts, so only real apps, and any that sent something.
     func refreshApps() {
         guard !isPreview else { return }
-        if let contents = MacNoteStore.read(MacNoteStore.file) { known = contents.apps }
-        apps = Set(known).filter { !Self.isOurs($0) }
+        if let contents = MacNoteStore.read(MacNoteStore.file) {
+            known = contents.apps
+            sentSomething(contents.notes)
+        }
+        apps = Set(known).union(senders).filter { !Self.isOurs($0) && (senders.contains($0) || Self.isApp($0)) }
             .map { MacNoteApp(id: $0, name: Self.name(of: $0), on: choice.sends($0)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Remembered, because clearing a notification removes it from Notification Center.
+    private func sentSomething(_ notes: [MacNote]) {
+        let now = senders.union(notes.map(\.app))
+        guard now != senders else { return }
+        senders = now
+        AppDefaults.store.set(Array(now), forKey: "macNoteSenders")
+    }
+
+    /// An app a person knows: not a part of macOS that works in the background.
+    private static func isApp(_ app: String) -> Bool {
+        guard !app.hasPrefix("_"), let url = url(of: app), url.pathExtension == "app", !url.path.hasPrefix("/System/Library/"),
+              let info = Bundle(url: url)?.infoDictionary else { return false }
+        return !["LSUIElement", "LSBackgroundOnly"].contains { (info[$0] as? NSNumber)?.boolValue ?? (info[$0] as? NSString)?.boolValue ?? false }
     }
 
     private func tellApps(_ phoneID: String) {
@@ -241,6 +261,7 @@ final class MacNotes: ObservableObject {
         stamp = now
         if denied { denied = false; onChange?() }
         known = contents.apps
+        sentSomething(contents.notes)
         let before = seen
         seen = Set(contents.notes.map(\.version))
         guard let before else { return since = Date() }
@@ -275,7 +296,9 @@ final class MacNotes: ObservableObject {
             let name = FileManager.default.displayName(atPath: url.path)
             return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
         }
-        let last = app.split(separator: ":").last?.split(separator: ".").last.map(String.init) ?? app
+        // "com.example.thing.notifications" is Thing.
+        let parts = app.split(separator: ":").last?.split(separator: ".").map(String.init) ?? []
+        let last = parts.last { !["notifications", "usernotifications", "usernotification"].contains($0.lowercased()) } ?? app
         return last.prefix(1).uppercased() + last.dropFirst()
     }
 

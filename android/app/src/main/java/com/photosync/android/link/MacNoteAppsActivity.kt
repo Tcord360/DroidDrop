@@ -63,7 +63,7 @@ private fun MacNoteAppsScreen(onClose: () -> Unit) {
         ) {
             item {
                 Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Detail("Choose which of your Mac's apps show their notifications here. Apps are listed once they've sent one. New ones follow the last Select all or Deselect all.")
+                    Detail("Choose which of your Mac's apps show their notifications here. An app that's missing shows up once it has sent one. New ones follow the last Select all or Deselect all.")
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("Search apps") }, singleLine = true,
                         shape = RoundedCornerShape(16.dp))
                     if (!state.connected) Detail("Your Mac isn't connected right now.")

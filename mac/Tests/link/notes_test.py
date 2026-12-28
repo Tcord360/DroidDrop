@@ -80,6 +80,7 @@ try:
     w.send({"t": "mac-apps-ask"})
     apps = expect(w, "mac-apps")[0]["apps"]
     if h["id"] not in [a["id"] for a in apps]: fail(f"the app isn't listed: {apps}")
+    if any(a["id"].startswith("_") for a in apps): fail(f"parts of macOS are listed: {apps}")
     print(f"ok  {len(apps)} apps to choose from: {', '.join(a['name'] for a in apps)}")
 finally:
     mac.kill()

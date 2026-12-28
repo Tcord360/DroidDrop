@@ -65,7 +65,7 @@ struct MacNoteAppsView: View {
                     .toggleStyle(.checkbox)
             }
             .listStyle(.bordered)
-            FooterText("Apps show up here once they've sent a notification. New ones follow the last Select All or Deselect All.")
+            FooterText("An app that's missing shows up once it has sent a notification. New ones follow the last Select All or Deselect All.")
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
