@@ -37,6 +37,7 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     private(set) var pressed = false
     private var screenChanged: ((Bool) -> Void)?
     private var scrolling = false
+    private var quiet = false
     private var endScroll: DispatchWorkItem?
 
     init(preview: Bool, send: @escaping ([String: Any], String) -> Void) {
@@ -51,10 +52,12 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     // MARK: Start and stop
 
     /// For the window with the phone's screen: control without catching the pointer. `changed` hears whether it works.
-    func attach(_ phone: LinkedPhone, changed: @escaping (Bool) -> Void) {
+    /// `quiet`: the phone doesn't ask to be allowed, if it isn't yet.
+    func attach(_ phone: LinkedPhone, quiet: Bool = false, changed: @escaping (Bool) -> Void) {
         if state != .off { stop() }
         self.phone = phone
         screenChanged = changed
+        self.quiet = quiet
         ask()
     }
 
@@ -68,7 +71,9 @@ final class PhoneControl: NSObject, ObservableObject, NSWindowDelegate {
     private func ask() {
         guard let phone else { return }
         state = .asking
-        send(["t": "touch-start", "screen": screenChanged != nil], phone.id)
+        var question: [String: Any] = ["t": "touch-start", "screen": screenChanged != nil]
+        if quiet && screenChanged != nil { question["quiet"] = true }
+        send(question, phone.id)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if self?.state == .asking { self?.state = .tooOld }
         }

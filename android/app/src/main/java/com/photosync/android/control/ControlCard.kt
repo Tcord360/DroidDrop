@@ -18,14 +18,15 @@ import com.photosync.android.link.LinkService
 import com.photosync.android.link.TOO_SLOW
 import com.photosync.android.ui.*
 
-/** The Mac tab's part about controlling one with the other. [dex]: the Mac's DroidDrop can start DeX when this phone asks. With [bluetooth], screens don't work. */
+/** The Mac tab's part about controlling one with the other. [dex]: the Mac's DroidDrop can start DeX when this phone asks, [mirror]: mirror this screen. With [bluetooth], screens don't work. */
 @Composable
-fun ControlCard(connected: Boolean, bluetooth: Boolean, dex: Boolean) {
+fun ControlCard(connected: Boolean, bluetooth: Boolean, dex: Boolean, mirror: Boolean) {
     val context = LocalContext.current
     val fast = connected && !bluetooth
     val missing = if (connected) TOO_SLOW else "Works once your Mac is connected"
     val allowed = PhoneControlService.isOn(context)
     var dexAsked by remember { mutableStateOf(false) }
+    var mirrorAsked by remember { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
 
     Group("Remote control") {
@@ -38,6 +39,12 @@ fun ControlCard(connected: Boolean, bluetooth: Boolean, dex: Boolean) {
         Item(R.drawable.sym_add_to_queue, "Second display for your Mac",
             if (fast) "Put this phone next to your Mac and drag windows onto it" else missing,
             onClick = if (fast) ({ context.startActivity(Intent(context, MacScreenActivity::class.java).putExtra(MacScreenActivity.EXTRA_DISPLAY, true)) }) else null)
+        Item(R.drawable.sym_fullscreen, "Mirror this screen to your Mac", when {
+            !fast -> missing
+            !mirror -> "Update DroidDrop on your Mac first"
+            mirrorAsked -> "Look at your Mac, and allow it here if Android asks."
+            else -> "Fills your Mac's screen and shows where you touch"
+        }, onClick = if (fast && mirror) ({ LinkService.startMirror(); mirrorAsked = true }) else null)
         if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) Item(R.drawable.sym_open_in_new, "Start DeX on your Mac", when {
             !fast -> missing
             !dex -> "Update DroidDrop on your Mac first"

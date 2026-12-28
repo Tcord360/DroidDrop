@@ -80,7 +80,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         }
         if (Bluetooth.isSupported) BluetoothOption(prefs, info, connected = on && state.connected)
     }
-    ControlCard(connected = on && state.connected, bluetooth = state.bluetooth, dex = info?.dex == true)
+    ControlCard(connected = on && state.connected, bluetooth = state.bluetooth, dex = info?.dex == true, mirror = info?.mirror == true)
     Group("Phone and Mac") {
         SwitchItem(R.drawable.sym_notifications, "Notifications on your Mac",
             if (allowed) "Close them or reply from the Mac" else "Allow access to see and answer them there",

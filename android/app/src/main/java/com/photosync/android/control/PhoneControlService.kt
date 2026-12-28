@@ -70,7 +70,8 @@ class PhoneControlService : AccessibilityService(), Finger.Screen {
                         wanted = true
                         wantedScreen = m.header.optBoolean("screen")
                         report(on = false, allowed = false)
-                        ask(context)
+                        // Mirroring works without it, so no question then.
+                        if (!m.header.optBoolean("quiet")) ask(context)
                     }
                     "touch-stop" -> { wanted = false; answered(context); service?.end() }
                     "touch" -> service?.touch(m.header)

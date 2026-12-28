@@ -19,17 +19,18 @@ def adb(command): return subprocess.run(["adb", "shell", command], capture_outpu
 
 class Mac:
     """What DexScreen.swift does."""
-    def __init__(self, more=""):
+    def __init__(self, more="", touches=False):
         self.lock = threading.Lock()
         self.said, self.config, self.video, self.pictures, self.over = [], b"", b"", 0, False
         if more == " wifi":
             self.s = socket.create_connection(("127.0.0.1", 8771))
-            self.tell(size=f"{W}x{H}/160")
+            self.tell(size="touches" if touches else f"{W}x{H}/160")
         else:
             self.s = socket.create_connection(("127.0.0.1", 5037))
             self.ask("host:transport-any")
             self.ask("exec:CLASSPATH=$(pm path com.photosync.android | head -n 1 | cut -d: -f2) exec app_process / "
-                     f"com.photosync.android.dex.DexServer {W}x{H}/160{more} 2>/data/local/tmp/dex.log")
+                     + ("com.photosync.android.dex.TouchServer" if touches else f"com.photosync.android.dex.DexServer {W}x{H}/160{more}")
+                     + " 2>/data/local/tmp/dex.log")
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.stay, daemon=True).start()
 
@@ -239,6 +240,36 @@ for way in ("", " overlay", " wifi"):
     if "droiddrop:" in adb("dumpsys input"): fail("the mouse is still tied to the display")
     if after != before: fail(f"settings were {before} and are {after}")
     print("ok  hanging up puts everything back")
+
+def finger(way, x, y):
+    """Where the fingers are, which PhoneTouches.swift gets while the screen is mirrored."""
+    global mac
+    mac = Mac(way, touches=True)
+    screens = wait("the touchscreen", lambda: mac.get("touches"))["screens"]
+    if not screens: fail("no touchscreen found: " + adb("getevent -lp"))
+    width, height = map(int, re.findall(r"\d+", adb("wm size"))[:2])
+    adb("settings put system accelerometer_rotation 0")
+    # x from the left and y down the screen as it's built, then the same spot after it turned.
+    for turn, want in ((0, (x, y)), (1, (y, 1 - x))):
+        adb(f"settings put system user_rotation {turn}"); time.sleep(3)
+        said = len(mac.said)
+        for down in (1, 0):
+            subprocess.run(["adb", "emu", "event", "mouse", str(round(width * x)), str(round(height * y)), "0", str(down)], check=True, capture_output=True)
+            time.sleep(0.3)
+        got = wait("the finger to go up", lambda: (t := [m for m in mac.said[said:] if m["t"] == "touch"]) and t[-1]["k"] == "up" and t)
+        print("    ", turn, got[0], got[-1])
+        if got[0]["k"] != "down" or abs(got[0]["x"] - want[0]) > 0.03 or abs(got[0]["y"] - want[1]) > 0.03: fail(f"the finger should be at {want}")
+    adb("settings put system user_rotation 0")
+    # close() alone sends nothing while listen() still waits on the socket, and no picture comes in to wake it.
+    mac.s.shutdown(socket.SHUT_RDWR)
+    mac.s.close()
+    wait("it to end", lambda: not adb("pgrep -f 'dex[.]TouchServer'"))
+    print("ok  says where the fingers are" + way)
+
+
+# Two spots, because Linux only says what changed: a place that's touched twice in a row comes without its numbers.
+finger(" wifi", 0.25, 0.75)  # through the helper
+finger("", 0.4, 0.6)
 
 helper = adb("pgrep -f 'dex[.]DexHelper'")
 said = len(heard())

@@ -96,6 +96,9 @@ class Shell {
         return runCatching { info.javaClass.getField(field).get(info) }.getOrNull()
     }
 
+    /** How Android turned that display's picture (Surface.ROTATION_…). */
+    fun rotation(id: Int) = info(id, "rotation") as? Int ?: 0
+
     fun isOverlay(id: Int) = info(id, "type") == 4 // Display.TYPE_OVERLAY
 
     /** Android's name for a display that stays the same, for tying a mouse to it. */
