@@ -25,6 +25,10 @@ enum UIRenderer {
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,
                    to: outputDir.appendingPathComponent("note-apps-\(name).png"))
+            render(MacNoteAppsView(notes: model.link.macNotes)
+                    .background(Color(nsColor: .windowBackgroundColor)),
+                   appearance: appearance,
+                   to: outputDir.appendingPathComponent("mac-note-apps-\(name).png"))
             render(ScreenPermissionView(phone: model.link.phones[0], serial: nil, state: .ready(serial: "1", asks: true))
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance,

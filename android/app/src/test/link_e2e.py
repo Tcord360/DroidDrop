@@ -167,6 +167,41 @@ def battery():
     print("ok  notifications about the Mac's battery")
 
 
+def mac_notes():
+    """The Mac's notifications on this phone, and choosing its apps here."""
+    shown = lambda text: text in adb("dumpsys notification --noredact")
+    def note(key, title, text):
+        post("/picture?" + urllib.parse.quote(json.dumps({"t": "mac-note", "key": key, "id": "com.apple.MobileSMS", "app": "Messages",
+             "title": title, "sub": "", "text": text, "when": int(time.time() * 1000)})))
+    note("n1", "Anna", "Lunch-at-noon")
+    wait("the Mac's notification", lambda: shown("Lunch-at-noon"))
+    note("n2", "Ben", "Second-one")
+    wait("another one", lambda: shown("Second-one"))
+    tell(t="mac-note-gone", key="n1")
+    wait("the one cleared on the Mac to go", lambda: not shown("Lunch-at-noon"))
+    if not shown("Second-one"): fail("the wrong one went")
+    print("ok  the Mac's notifications show here, and go when cleared there")
+
+    open_app()
+    tap("Mac", exact=True)
+    tap("Your Mac's notifications here", scroll=True)
+    wait("the Mac to hear that they're wanted", lambda: said("mac-notes-set", on=True))
+    find_scrolling("Mac apps that send notifications")
+    shot("4-mac-notes")
+    tap("Mac apps that send notifications")
+    wait("the Mac's apps", lambda: find("Messages", exact=True) is not None and find("Mail", exact=True) is not None)
+    shot("4-mac-apps")
+    tap("Mail", exact=True)
+    wait("one app off", lambda: said("mac-apps-set", id="com.apple.mail", on=False))
+    tap("Deselect all", exact=True) if find("Deselect all", exact=True) is not None else tap("Select all", exact=True)
+    wait("all apps at once", lambda: [m for m in said("mac-apps-set") if "id" not in m])
+    adb("input keyevent KEYCODE_BACK")
+    tap("Your Mac's notifications here", scroll=True)
+    wait("the Mac to hear that they're not wanted", lambda: said("mac-notes-set", on=False))
+    wait("none left here", lambda: not shown("Second-one"))
+    print("ok  and are turned on and chosen from here")
+
+
 def notifications():
     adb("cmd notification post -t Early early 'before it was allowed'")
     time.sleep(5)  # posting takes a moment
@@ -1422,7 +1457,7 @@ def update():
 
 # Every part runs, so one failure doesn't hide the next.
 failed = []
-for part in (battery, notifications, apps, media, alarms, ringing, lock, files, sending, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, bluetooth, hotspot, update):
+for part in (battery, mac_notes, notifications, apps, media, alarms, ringing, lock, files, sending, storage, mac_files, trackpad, controlled, mac_screen, second_display, phone_screen, phone_screen_allowed, calendars, cable, bluetooth, hotspot, update):
     try: part()
     except (SystemExit, Exception) as e:
         failed.append(part.__name__)

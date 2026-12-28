@@ -89,6 +89,7 @@ private fun Connected(prefs: LinkPrefs, onForget: () -> Unit) {
         }
         if (allowed && notes) Item(R.drawable.sym_apps, "Apps that send notifications", prefs.noteChoice.summary(),
             onClick = { context.startActivity(Intent(context, NoteAppsActivity::class.java)) })
+        MacNotesOption(info, connected = on && state.connected)
         MediaOptions(prefs, allowed) { explain = true }
         SwitchItem(R.drawable.sym_alarm, "Alarms on your Mac",
             if (allowed) "When one rings here, stop or snooze it there" else "Allow access to notifications to stop or snooze them there",
@@ -250,6 +251,27 @@ private fun AlarmButtonsOption() {
             }) { Text("App info") }
         },
     )
+}
+
+/** The Mac's notifications on this phone. The Mac keeps the choice, so this needs it. */
+@Composable
+private fun MacNotesOption(info: MacInfo?, connected: Boolean) {
+    val context = LocalContext.current
+    val notes = info?.notes
+    // Shown at once; the Mac answers with how it is then.
+    var chosen by remember(notes) { mutableStateOf<Boolean?>(null) }
+    val on = chosen ?: (notes != null && notes != "off")
+    SwitchItem(R.drawable.sym_notifications, "Your Mac's notifications here", when {
+        info != null && notes == null -> "Update DroidDrop on your Mac first"
+        !connected -> "Change this while your Mac is connected"
+        notes == "denied" -> "On your Mac, open DroidDrop's settings, under Phone: macOS has to allow it"
+        on -> "They show on this phone, also while your Mac is locked"
+        else -> "See what comes in on your Mac"
+    }, on) {
+        if (connected && notes != null) { chosen = it; LinkService.showMacNotes(context, it) }
+    }
+    if (on && notes == "on") Item(R.drawable.sym_apps, "Mac apps that send notifications", "Choose which ones show here",
+        onClick = { context.startActivity(Intent(context, MacNoteAppsActivity::class.java)) })
 }
 
 /** Notifications here about the Mac's battery. The ones about this phone's are chosen on the Mac. */

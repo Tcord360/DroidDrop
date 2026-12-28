@@ -72,6 +72,8 @@ class LinkService : Service() {
         val state = MutableStateFlow(State())
         /** About the paired Mac, once it answered since the app started. */
         val mac = MutableStateFlow<MacInfo?>(null)
+        /** The Mac's apps that sent notifications. Null until it said. */
+        val macApps = MutableStateFlow<List<MacApp>?>(null)
         val isConnected: Boolean get() = running?.link != null
         /** Whether the service is there, connected or still looking. */
         val isRunning: Boolean get() = running != null
@@ -97,6 +99,8 @@ class LinkService : Service() {
             stop(context)
             MacEdits.giveUpAll(context)
             MacBatteryNotice(context).clear()
+            MacNoteNotice(context).clear()
+            macApps.value = null
             LinkPrefs(context).forgetMac()
             MacDocuments.rootsChanged(context)
             mac.value = null
@@ -117,6 +121,20 @@ class LinkService : Service() {
 
         /** Asks the Mac about itself; how much storage is free changes. Older Macs don't answer. */
         fun askAboutMac() = send(JSONObject().put("t", "mac-ask"))
+
+        /** Turns showing the Mac's notifications here on or off. The Mac keeps that, and answers with its details. */
+        fun showMacNotes(context: Context, on: Boolean) {
+            if (!on) MacNoteNotice(context).clear()
+            send(JSONObject().put("t", "mac-notes-set").put("on", on))
+        }
+
+        fun askForMacApps() = send(JSONObject().put("t", "mac-apps-ask"))
+
+        /** For one of the Mac's apps, or without [id] for all of them. */
+        fun setMacApp(id: String?, on: Boolean) {
+            macApps.value = macApps.value?.map { if (id == null || it.id == id) it.copy(on = on) else it }
+            send(JSONObject().put("t", "mac-apps-set").put("on", on).apply { if (id != null) put("id", id) })
+        }
 
         /** Locks the Mac's screen. It answers with its details once that's done. */
         fun lockMac() = send(JSONObject().put("t", "mac-lock"))
@@ -529,6 +547,11 @@ class LinkService : Service() {
                     if (info.files == "on") MacEdits.send(this)
                 }
             }
+            "mac-note" -> MacNoteNotice(this).heard(m)
+            "mac-note-gone" -> MacNoteNotice(this).gone(m.header.optString("key"))
+            "mac-apps" -> macApps.value = m.header.optJSONArray("apps")?.let { list ->
+                (0 until list.length()).mapNotNull { list.optJSONObject(it) }.map { MacApp(it.optString("id"), it.optString("name"), it.optBoolean("on")) }
+            }.orEmpty()
             "media", "media-ask", "media-do" -> MediaLink.handle(applicationContext, m)
             "mac-battery" -> MacBatteryNotice(this).heard(m.header.optInt("battery", -1), m.header.optBoolean("charging"))
             "ping" -> post(JSONObject().put("t", "pong"))

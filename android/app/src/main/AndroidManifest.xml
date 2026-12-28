@@ -196,6 +196,9 @@
         <activity
             android:name=".link.NoteAppsActivity"
             android:exported="false" />
+        <activity
+            android:name=".link.MacNoteAppsActivity"
+            android:exported="false" />
 
         <!-- Android's question about the calendars, after the Mac asked to merge them -->
         <activity

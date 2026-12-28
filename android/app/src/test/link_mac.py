@@ -39,6 +39,7 @@ class LinkMac(Mac):
         self.waiting, self.seen, self.connects, self.way = {}, 0, 0, None
         self.steady = SteadyMac({"link": port, "photos": 8765}, lambda phone: self.phones.get(phone), port)
         self.home, self.may, self.cut = folder.rstrip("/") + "-home", "ask", False
+        self.notes, self.apps = "off", {"com.apple.MobileSMS": True, "com.apple.mail": True}
         self.slow, self.away = 0, False
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/Documents")
@@ -253,7 +254,15 @@ class LinkMac(Mac):
             t = h["t"]
             if t == "ping": w.send({"t": "pong"}); continue
             if t == "mac-lock": w.send(dict(ABOUT, files=self.may, locked=True))
-            if t == "mac-ask": w.send(dict(ABOUT, files=self.may)); continue
+            if t == "mac-ask": w.send(dict(ABOUT, files=self.may, notes=self.notes)); continue
+            if t == "mac-notes-set":
+                self.notes = "on" if h["on"] else "off"
+                w.send(dict(ABOUT, files=self.may, notes=self.notes))
+            if t in ("mac-apps-ask", "mac-apps-set"):
+                for app in self.apps:
+                    if t == "mac-apps-set" and h.get("id", app) == app: self.apps[app] = h["on"]
+                names = {"com.apple.MobileSMS": "Messages", "com.apple.mail": "Mail"}
+                w.send({"t": "mac-apps", "apps": [{"id": a, "name": names[a], "on": on} for a, on in self.apps.items()]})
             if t == "file-begin": incoming[h["id"]] = (h, bytearray())
             elif t == "file-data":
                 begin, data = incoming[h["id"]]
