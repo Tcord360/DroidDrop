@@ -29,6 +29,8 @@ object DexHelper {
     private const val PACKAGE = BuildConfig.APPLICATION_ID
     private lateinit var shell: Shell
     private var current: Process? = null
+    /** [TouchServer], which runs beside DeX. */
+    private var touches: Process? = null
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -88,25 +90,31 @@ object DexHelper {
         .apply { environment()["CLASSPATH"] = app().sourceDir }
 
     private fun leave() {
-        hangUp()
+        hangUp(current)
+        hangUp(touches)
         exitProcess(0)
     }
 
     @Synchronized
-    private fun hangUp() {
-        val p = current ?: return
-        current = null
+    private fun hangUp(p: Process?) {
+        if (p == null) return
+        if (p === current) current = null
+        if (p === touches) touches = null
         runCatching { p.outputStream.close() } // then it puts everything back
         if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroy()
     }
 
-    /** Starts DeX. Returns where its messages come from and where the Mac's go. */
+    /** Starts DeX, or for [TouchServer.ASK] the touches. Returns where its messages come from and where the Mac's go. */
     @Synchronized
     private fun open(size: String): Pair<ParcelFileDescriptor, ParcelFileDescriptor> {
-        DexServer.parse(size)
-        hangUp()
-        val p = quietly("app_process", "/", DexServer::class.java.name, size, "auto", "12").start()
-        current = p
+        val p = if (size == TouchServer.ASK) {
+            hangUp(touches)
+            quietly("app_process", "/", TouchServer::class.java.name).start().also { touches = it }
+        } else {
+            DexServer.parse(size)
+            hangUp(current)
+            quietly("app_process", "/", DexServer::class.java.name, size, "auto", "12").start().also { current = it }
+        }
         val (fromDex, dexSays) = ParcelFileDescriptor.createPipe()
         val (macSays, toDex) = ParcelFileDescriptor.createPipe()
         Thread({ pass(p.inputStream, ParcelFileDescriptor.AutoCloseOutputStream(dexSays)) }, "dex-out").start()

@@ -71,7 +71,8 @@ struct LinkSection: View {
                 .help(ringing ? "Stop ringing" : "Ring \(phone.name)")
                 .accessibilityLabel(ringing ? "Stop ringing" : "Ring phone")
                 Menu {
-                    Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone) }.disabled(!fast)
+                    Button("Show Phone Screen", systemImage: "rectangle.on.rectangle") { link.phoneScreen.start(phone, mirroring: false) }.disabled(!fast)
+                    Button("Mirror in Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") { link.phoneScreen.start(phone, mirroring: true) }.disabled(!fast)
                     if link.mayHaveDex(phone) { Button("DeX on This Mac", systemImage: "display") { link.dexScreen.start(phone) }.disabled(!link.canStartDex(phone)) }
                     Button("Control Phone", systemImage: "cursorarrow.rays") { link.phoneControl.start(phone) }
                 } label: {
@@ -82,6 +83,12 @@ struct LinkSection: View {
                 .disabled(!online)
                 .help("See \(phone.name)'s screen, or control it with this Mac's trackpad and keyboard")
                 .accessibilityLabel("Control phone")
+                Button { link.phoneScreen.start(phone, mirroring: true) } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 18, height: 16)
+                }
+                .disabled(!fast)
+                .help("Mirror \(phone.name)'s screen on this whole screen")
+                .accessibilityLabel("Mirror phone screen")
                 Button { storage.open(phone) } label: {
                     Image(systemName: storage.isOpen(phone.id) ? "externaldrive.fill" : "externaldrive").frame(width: 18, height: 16)
                 }

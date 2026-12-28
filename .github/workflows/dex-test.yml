@@ -31,7 +31,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep 'system-images;android-3[67].*x86_64' | cut -c1-90 || true
       - name: Unit tests and app
         working-directory: android
-        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --tests '*DexTest' :app:assembleDebug --no-daemon --console=plain
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --tests '*DexTest' --tests '*TouchReaderTest' :app:assembleDebug --no-daemon --console=plain
       - name: Start the stand-in Mac
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography

@@ -2,7 +2,8 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// The phone's screen in a window. Clicks are taps, and what's typed goes to the phone.
+/// The phone's screen in a window, or mirrored on the whole screen with a circle where each finger is.
+/// Clicks are taps, and what's typed goes to the phone.
 /// The phone's side is control/PhoneScreen.kt.
 @MainActor
 final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
@@ -12,6 +13,22 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     /// Whether clicks and keys work; without it the window only shows.
     @Published private(set) var canControl = false
     @Published private(set) var phone: LinkedPhone?
+    /// On the whole screen, turning with the phone, with circles where it's touched.
+    @Published private(set) var isMirroring = false
+    /// The circles need USB debugging, and it isn't there.
+    @Published private(set) var cannotSeeFingers = false
+    /// Set once the app runs; without it there are no circles.
+    var touches: PhoneTouches? {
+        didSet {
+            touches?.onTouch = { [weak self] in self?.view?.circles.show($0) }
+            touches?.onLost = { [weak self] in self?.view?.circles.lift() }
+            touches?.onUnavailable = { [weak self] in self?.cannotSeeFingers = $0 }
+        }
+    }
+    /// How Android turned the picture, in quarters.
+    private var rotation = 0
+    /// For the tests.
+    var fingersSeen: Int { view?.circles.taps ?? 0 }
     /// How many pictures came in, for the tests.
     private(set) var pictures = 0
     private(set) var size = CGSize(width: 1080, height: 2340)
@@ -31,7 +48,11 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
         self.control = control
     }
 
-    func start(_ phone: LinkedPhone, opening note: NoteLink? = nil) {
+    /// `mirroring`: nil keeps it the way it is.
+    func start(_ phone: LinkedPhone, mirroring: Bool? = nil, opening note: NoteLink? = nil) {
+        let mirror = mirroring ?? isMirroring
+        if mirror != isMirroring, window != nil { stop() }
+        isMirroring = mirror
         if self.phone?.id == phone.id, state == .showing {
             if let note { server?.send(["t": "note-open", "key": note.key, "pkg": note.package], to: phone.id) }
             NSApp.activate(ignoringOtherApps: true)
@@ -54,17 +75,19 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
         let feed = Feed()
         self.feed = feed
         let mine = id
-        feed.onFormat = { [weak self] size in MainActor.assumeIsolated { self?.formatChanged(size, mine) } }
+        feed.onFormat = { [weak self] size, turn in MainActor.assumeIsolated { self?.formatChanged(size, turn, mine) } }
         feed.onPicture = { [weak self] sample in MainActor.assumeIsolated { self?.show(sample, mine) } }
         feed.onEnd = { [weak self] in MainActor.assumeIsolated { self?.ended(mine) } }
         server.expect(feed, id: id, from: phone.id)
         var question: [String: Any] = ["t": "screen-ask", "id": id]
         if let note { question["note"] = note.key; question["pkg"] = note.package }
         server.send(question, to: phone.id)
-        control.attach(phone) { [weak self] works in self?.canControl = works }
+        control.attach(phone, quiet: isMirroring) { [weak self] works in self?.canControl = works }
     }
 
     private func hangUp() {
+        touches?.stop()
+        cannotSeeFingers = false
         guard !id.isEmpty else { return }
         server?.stopAwaiting(id)
         if let phone { server?.send(["t": "screen-stop"], to: phone.id) }
@@ -79,6 +102,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
         canControl = false
         state = .off
         phone = nil
+        isMirroring = false
         note = nil
         let w = window
         window = nil
@@ -103,16 +127,25 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     private func ended(_ which: String) {
         guard which == id, state == .showing else { return }
         state = .ended
+        touches?.stop()
         view?.clear()
     }
 
-    private func formatChanged(_ size: CGSize, _ which: String) {
+    private func formatChanged(_ size: CGSize, _ turn: Int, _ which: String) {
         guard which == id else { return }
+        let started = state != .showing
         state = .showing
         note = nil
-        guard size != self.size || pictures == 0 else { return }
+        // Which way round to go, to where the phone is now.
+        let quarters = started ? 0 : (turn - rotation + 4) % 4
+        rotation = turn
+        if started, isMirroring {
+            if let phone { touches?.start(phone) }
+            if let window, !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+        }
+        guard size != self.size || pictures == 0 || quarters != 0 else { return }
         self.size = size
-        fit()
+        if isMirroring { view?.turn(to: size, quarters: quarters) } else { view?.turn(to: size, quarters: 0); fit() }
     }
 
     private func show(_ sample: CMSampleBuffer, _ which: String) {
@@ -135,10 +168,18 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
             w.minSize = NSSize(width: 200, height: 200)
             window = w
             view = content
-            fit()
+            if isMirroring {
+                w.collectionBehavior = [.fullScreenPrimary]
+                content.turn(to: size, quarters: 0)
+                let room = (NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 800))
+                w.setContentSize(NSSize(width: room.width * 0.8, height: room.height * 0.8))
+            } else {
+                content.turn(to: size, quarters: 0)
+                fit()
+            }
             w.center()
         }
-        window?.title = phone?.name ?? "Phone"
+        window?.title = isMirroring ? "Mirroring \(phone?.name ?? "Phone")" : phone?.name ?? "Phone"
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(view)
@@ -146,7 +187,7 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The window gets the phone's shape, also after it turned.
     private func fit() {
-        guard let window else { return }
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
         let room = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
         let scale = min(room.height * 0.82 / size.height, room.width * 0.82 / size.width, 1)
         window.contentAspectRatio = size
@@ -164,7 +205,8 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
     /// The phone's end of the video.
     final class Feed: LinkStream {
         // Called on the main queue.
-        var onFormat: ((CGSize) -> Void)?
+        /// The size, and how Android turned the picture, in quarters.
+        var onFormat: ((CGSize, Int) -> Void)?
         var onPicture: ((CMSampleBuffer) -> Void)?
         var onEnd: (() -> Void)?
         private let lock = NSLock()
@@ -189,7 +231,8 @@ final class PhoneScreen: NSObject, ObservableObject, NSWindowDelegate {
                 guard let w = m.header["w"] as? Int, let h = m.header["h"] as? Int, (16...8192).contains(w), (16...8192).contains(h) else { return }
                 format = VideoPacking.format(m.payload)
                 waiting = true
-                DispatchQueue.main.async { self.onFormat?(CGSize(width: w, height: h)) }
+                let turn = (m.header["r"] as? Int ?? 0) & 3
+                DispatchQueue.main.async { self.onFormat?(CGSize(width: w, height: h), turn) }
             case "frame":
                 let key = m.header["key"] as? Bool ?? false
                 guard let format, key || !waiting, let sample = VideoPacking.sample(m.payload, format: format) else { return }
@@ -224,6 +267,10 @@ final class PhoneScreenView: NSView {
     private let control: PhoneControl
     private let screen: PhoneScreen
     private let typist = Typist()
+    let circles = TouchCircles()
+    /// The shape of what's in the layer, and what it becomes with the next picture.
+    private var shape = CGSize(width: 1080, height: 2340)
+    private var turning: (size: CGSize, quarters: Int)?
 
     init(control: PhoneControl, screen: PhoneScreen) {
         self.control = control
@@ -233,6 +280,7 @@ final class PhoneScreenView: NSView {
         layer?.backgroundColor = NSColor.black.cgColor
         picture.videoGravity = .resizeAspect
         layer?.addSublayer(picture)
+        layer?.addSublayer(circles)
         typist.onText = { [weak control] in control?.touch(["k": "text", "s": $0]) }
         typist.frame = .zero
         addSubview(typist)
@@ -246,20 +294,62 @@ final class PhoneScreenView: NSView {
 
     override func layout() {
         super.layout()
+        place()
+    }
+
+    private func place() {
+        let fitted = AVMakeRect(aspectRatio: shape, insideRect: bounds)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        picture.frame = bounds
+        for l in [picture, circles] as [CALayer] {
+            l.bounds = CGRect(origin: .zero, size: fitted.size)
+            l.position = CGPoint(x: fitted.midX, y: fitted.midY)
+        }
         CATransaction.commit()
+    }
+
+    /// From the next picture on it has this shape. After the phone turned by some quarters, the picture turns with it.
+    func turn(to size: CGSize, quarters: Int) { turning = (size, quarters) }
+
+    private func turnNow() {
+        guard let next = turning else { return }
+        turning = nil
+        let before = picture.bounds.size
+        shape = next.size
+        circles.lift()
+        place()
+        let after = picture.bounds.size
+        guard next.quarters != 0, before.width > 0, after.width > 0 else { return }
+        // It starts where the old picture was, lying the old way, and turns upright from there.
+        let angle: CGFloat = next.quarters == 1 ? -.pi / 2 : next.quarters == 3 ? .pi / 2 : .pi
+        let scale = next.quarters == 2 ? 1 : before.height / after.width
+        for l in [picture, circles] as [CALayer] {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = angle
+            spin.toValue = 0
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = scale
+            grow.toValue = 1
+            let both = CAAnimationGroup()
+            both.animations = [spin, grow]
+            both.duration = 0.4
+            both.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            l.add(both, forKey: "turn")
+        }
     }
 
     /// Returns false when it needs a picture that stands on its own.
     func show(_ sample: CMSampleBuffer) -> Bool {
         if picture.status == .failed { picture.flush(); return false }
+        turnNow()
         picture.enqueue(sample)
         return true
     }
 
-    func clear() { picture.flushAndRemoveImage() }
+    func clear() {
+        picture.flushAndRemoveImage()
+        circles.lift()
+    }
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -299,6 +389,13 @@ final class PhoneScreenView: NSView {
     override func keyDown(with e: NSEvent) { if works { control.key(e, typist: typist) } }
 
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        // While mirroring there may be no menu that closes it or leaves the whole screen.
+        if screen.isMirroring, window?.isKeyWindow == true {
+            let keys = e.modifierFlags.intersection([.command, .control, .option, .shift])
+            let letter = e.charactersIgnoringModifiers?.lowercased()
+            if keys == .command, letter == "w" { screen.stop(); return true }
+            if keys == [.command, .control], letter == "f" { window?.toggleFullScreen(nil); return true }
+        }
         // ⌘W and ⌘Q stay the Mac's; ⌘H and copying go to the phone.
         guard works, window?.isKeyWindow == true, e.modifierFlags.contains(.command),
               PhoneControl.shortcuts[e.charactersIgnoringModifiers?.lowercased() ?? ""] != nil else { return super.performKeyEquivalent(with: e) }
@@ -314,12 +411,20 @@ private final class NoteHost: NSHostingView<PhoneScreenNote> {
 
 private struct PhoneScreenNote: View {
     @ObservedObject var screen: PhoneScreen
+    @State private var showsHint = true
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.clear
             if screen.state == .showing {
-                if !screen.canControl {
+                if screen.isMirroring {
+                    if screen.cannotSeeFingers {
+                        bubble("To see your finger here, turn on USB debugging in the phone's Developer options and plug the phone into this Mac once.")
+                    } else if showsHint {
+                        bubble("⌘W closes. ⌃⌘F leaves full screen.")
+                            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { showsHint = false } }
+                    }
+                } else if !screen.canControl {
                     Text("To click and type here, turn on “DroidDrop: control from your Mac” in the phone's Accessibility settings.")
                         .font(.callout).multilineTextAlignment(.center).padding(10)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10)).padding(12)
@@ -337,6 +442,11 @@ private struct PhoneScreenNote: View {
             }
         }
         .environment(\.colorScheme, .dark)
+    }
+
+    private func bubble(_ text: String) -> some View {
+        Text(text).font(.callout.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 9)
+            .background(.ultraThinMaterial, in: Capsule()).padding(14)
     }
 
     private var title: String {

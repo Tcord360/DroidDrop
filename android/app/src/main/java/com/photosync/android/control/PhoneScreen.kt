@@ -57,12 +57,17 @@ object PhoneScreen {
     /** The notification that was clicked on the Mac, and its app. It opens once the Mac may see it. */
     private var note: Pair<String, String>? = null
 
+    private var askedAt = -PATIENCE
+
+    /** The person tapped Mirror here, so the app is in front and the question may come up by itself. */
+    fun askedHere() { askedAt = SystemClock.elapsedRealtime() }
+
     /** The Mac wants to see the screen. [id] is how it recognizes the connection; [key] and [pkg] are the notification to open, if any. */
     fun ask(context: Context, id: String, key: String = "", pkg: String = "") {
         note = if (key.isEmpty()) null else key to pkg
         val open = Intent(context, ScreenAskActivity::class.java).putExtra(ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         // Android only lets the question come up by itself while Control from your Mac is on.
-        if (PhoneControlService.isOn(context) && runCatching { context.startActivity(open) }.isSuccess) return
+        if ((PhoneControlService.isOn(context) || SystemClock.elapsedRealtime() - askedAt < 15_000) && runCatching { context.startActivity(open) }.isSuccess) return
         waiting = id to SystemClock.elapsedRealtime()
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Questions from your Mac", NotificationManager.IMPORTANCE_HIGH))
@@ -196,6 +201,9 @@ class ScreenService : Service() {
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(it)
     }
 
+    /** How Android turned the picture (Surface.ROTATION_…), so the Mac can turn with it. */
+    private fun quarters() = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation
+
     // ---- Video ----
 
     private fun run(projection: MediaProjection) {
@@ -212,6 +220,7 @@ class ScreenService : Service() {
 
             while (!stopped) {
                 val screen = screenSize()
+                val turn = quarters()
                 val size = VideoSize.fit(screen.x, screen.y, LONGEST)
                 Log.i(PhoneScreen.TAG, "Sending ${size.width}x${size.height}")
                 val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -224,7 +233,7 @@ class ScreenService : Service() {
                     picture?.run { resize(size.width, size.height, density); this.surface = surface }
                         ?: run { picture = projection.createVirtualDisplay("DroidDrop", size.width, size.height, density,
                             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main) }
-                    send(codec, open, size, screen)
+                    send(codec, open, size, screen, turn)
                     picture?.surface = null
                     surface.release()
                 } finally {
@@ -255,13 +264,13 @@ class ScreenService : Service() {
     }
 
     /** Until the screen turns. When the network is slow, sending waits and Android skips pictures. */
-    private fun send(codec: MediaCodec, open: ClipLink, size: VideoSize, screen: Point) {
+    private fun send(codec: MediaCodec, open: ClipLink, size: VideoSize, screen: Point, turn: Int) {
         val info = MediaCodec.BufferInfo()
         var looked = SystemClock.elapsedRealtime()
         while (!stopped) {
             // Looking beats waiting for Android to tell: that can come before the new size is there, and only once.
             if (SystemClock.elapsedRealtime() - looked > 200) {
-                if (screenSize() != screen) return
+                if (screenSize() != screen || quarters() != turn) return
                 looked = SystemClock.elapsedRealtime()
             }
             if (wantsKeyFrame) {
@@ -275,7 +284,7 @@ class ScreenService : Service() {
             codec.releaseOutputBuffer(i, false)
             if (bytes.isEmpty()) continue
             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0)
-                open.send(JSONObject().put("t", "format").put("w", size.width).put("h", size.height), bytes)
+                open.send(JSONObject().put("t", "format").put("w", size.width).put("h", size.height).put("r", turn), bytes)
             else open.send(JSONObject().put("t", "frame").put("key", info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0), bytes)
         }
     }

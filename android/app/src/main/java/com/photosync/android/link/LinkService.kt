@@ -40,6 +40,7 @@ import com.photosync.android.control.PhoneControlService
 import com.photosync.android.control.PhoneScreen
 import com.photosync.android.control.awakeWifi
 import com.photosync.android.dex.DexLine
+import com.photosync.android.dex.TouchServer
 import com.photosync.android.media.MediaLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -141,6 +142,10 @@ class LinkService : Service() {
 
         /** Opens DeX on the Mac, which shows there what it still needs. */
         fun startDex() = send(JSONObject().put("t", "dex-start"))
+        fun startMirror() {
+            PhoneScreen.askedHere()
+            send(JSONObject().put("t", "mirror-start"))
+        }
 
         /** The person wants to see the Mac's files, but nobody at the Mac allowed it yet. */
         fun askForFiles() = send(JSONObject().put("t", "files-ask"))
@@ -296,8 +301,9 @@ class LinkService : Service() {
         calendars.close()
         val open = link
         val dex = dexTunnel
+        val touches = touchTunnel
         filesChanged()
-        Thread { open?.close(); successor?.link?.close(); dex?.close(); closeTunnels() }.start() // closing touches the network
+        Thread { open?.close(); successor?.link?.close(); dex?.close(); touches?.close(); closeTunnels() }.start() // closing touches the network
         super.onDestroy()
     }
 
@@ -560,6 +566,7 @@ class LinkService : Service() {
             "cal-ask", "cal-list", "cal-read", "cal-add", "cal-change", "cal-remove", "cal-new" -> calendars.handle(m.header)
             "dex-open" -> openDex(m.header.optString("id"), m.header.optString("size"))
             "dex-quit" -> DexLine.quit()
+            "touches-open" -> openTouches(m.header.optString("id"))
             "ring" -> main.post { if (m.header.optBoolean("on")) ringer.start() else ringer.stop() }
             "touch-start", "touch-stop", "touch" -> PhoneControlService.handle(applicationContext, m)
             "control" -> MacControl.heard(m)
@@ -737,6 +744,21 @@ class LinkService : Service() {
                     Log.i(TAG, "DeX ended: $e")
                     if (!stopped) sendDex(id)
                 } finally { wifi?.release() }
+            }
+        }
+    }
+
+    // ---- Where the fingers are, while the Mac mirrors this screen ----
+
+    @Volatile private var touchTunnel: ClipLink? = null
+
+    private fun openTouches(id: String) {
+        runCatching {
+            tunnelThreads.execute {
+                touchTunnel?.close()
+                try {
+                    DexLine.carry(TouchServer.ASK) { LinkTunnels.open(this, id)?.also { touchTunnel = it } ?: throw IOException("No Mac") }
+                } catch (e: Exception) { Log.i(TAG, "Touches ended: $e") }
             }
         }
     }

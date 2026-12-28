@@ -204,6 +204,7 @@ final class LinkModel: ObservableObject {
         macMedia = MacMedia(preview: false) { [weak server] m, id in server?.send(m, to: id) }
         phoneMedia = PhoneMedia(preview: false, folder: folder) { [weak server] m, id in server?.send(m, to: id) }
         dexScreen.server = server
+        phoneScreen.touches = PhoneTouches(server: server, dex: dexScreen)
         dexScreen.serial = { [weak self] in self?.cable.serial(of: $0) }
         cable.onConnected = { [weak self] id, serial in
             guard let self, let phone = phones.first(where: { $0.id == id }), mayHaveDex(phone) else { return }
@@ -415,6 +416,7 @@ final class LinkModel: ObservableObject {
             cable.phoneCharges()
         case "dex-state": dexScreen.phoneSaid(m, from: phone)
         case "dex-start": if mayHaveDex(phone) { dexScreen.start(phone) }
+        case "mirror-start": if isFast(phone) { phoneScreen.start(phone, mirroring: true) }
         case "ringing":
             if m.header["on"] as? Bool == true { ringing.insert(phone.id) } else { ringing.remove(phone.id) }
         case "storage":
