@@ -114,7 +114,14 @@ MainActor.assumeIsolated {
         case "menu":
             let m = NSMenu()
             menu.fill(m)
-            print("MENU", m.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "|"))
+            // A phone's card reads as its heading and then its buttons.
+            print("MENU", m.items.flatMap { item -> [String] in
+                if item.isSeparatorItem { return ["-"] }
+                if let card = item.view as? FirstClickHostingView<PhoneCard> {
+                    return ["\(item.title) (off)"] + card.rootView.actions.map { $0.title + ($0.enabled ? "" : " (off)") }
+                }
+                return [item.title + (item.isEnabled ? "" : " (off)")]
+            }.joined(separator: "|"))
         case "menu-off": menu.set(parts[1], on: false)
         case "menu-up": menu.move(parts[1], by: -1)
         case "gmail": link.gmailOpening = GmailOpening(rawValue: parts[1])!
