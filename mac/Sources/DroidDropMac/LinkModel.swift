@@ -9,6 +9,12 @@ struct PhoneBattery: Equatable {
     var charging: Bool
 }
 
+/// A phone's mobile network: its bars, 0 to 4, and what kind it is, like "4G", if the phone can tell.
+struct PhoneSignal: Equatable {
+    var level: Int
+    var kind: String?
+}
+
 struct MutedApp: Codable, Identifiable, Equatable {
     var id: String      // Android package name
     var name: String
@@ -23,6 +29,8 @@ final class LinkModel: ObservableObject {
     /// The ones among them that are only reached over Bluetooth: too slow for storage and screens.
     @Published private(set) var near: Set<String> = []
     @Published private(set) var battery: [String: PhoneBattery] = [:]
+    /// The mobile signal of phones with a SIM.
+    @Published private(set) var signal: [String: PhoneSignal] = [:]
     @Published private(set) var ringing: Set<String> = []
     @Published private(set) var transfers: [LinkTransfer] = []
     @Published private(set) var notificationsDenied = false
@@ -320,6 +328,7 @@ final class LinkModel: ObservableObject {
         calendars.forget(phone.id)
         phones.removeAll { $0.id == phone.id }
         battery[phone.id] = nil
+        signal[phone.id] = nil
         batteryAlerts[phone.id] = nil
         notifier.removeBattery(.low, [phone.id])
         notifier.removeBattery(.high, [phone.id])
@@ -392,6 +401,9 @@ final class LinkModel: ObservableObject {
             let charging = m.header["charging"] as? Bool ?? false
             battery[phone.id] = PhoneBattery(percent: percent, charging: charging)
             checkBattery(phone, percent: percent, charging: charging)
+            signal[phone.id] = (m.header["signal"] as? Int).map {
+                PhoneSignal(level: min(max($0, 0), 4), kind: (m.header["network"] as? String).map { String($0.prefix(4)) })
+            }
             cable.phoneCharges()
         case "dex-state": dexScreen.phoneSaid(m, from: phone)
         case "dex-start": if mayHaveDex(phone) { dexScreen.start(phone) }
@@ -812,6 +824,7 @@ final class LinkModel: ObservableObject {
         if busy { cable.loadPreviewData(phoneID: "p") }
         bluetooth.loadPreviewData()
         battery = ["p": PhoneBattery(percent: 82, charging: busy)]
+        signal = ["p": PhoneSignal(level: 3, kind: "5G")]
         storage.loadPreviewData(phoneID: "p", open: busy)
         calendars.loadPreviewData(ready: !busy)
         apps = ["p": [("Calendar", true), ("Candy Game", false), ("Gmail", true), ("Instagram", false), ("Messages", true),

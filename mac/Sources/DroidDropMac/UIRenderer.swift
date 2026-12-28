@@ -19,6 +19,12 @@ enum UIRenderer {
                        appearance: appearance,
                        to: outputDir.appendingPathComponent("menu-\(scenario.rawValue)-\(name).png"))
             }
+            for scenario in [Scenario.idle, .busy, .bluetooth] {
+                let model = AppModel(preview: true)
+                model.loadPreviewData(scenario)
+                photograph(model.phoneMenu, appearance: appearance,
+                           to: outputDir.appendingPathComponent("phone-menu-\(scenario.rawValue)-\(name).png"))
+            }
             let model = AppModel(preview: true)
             model.loadPreviewData(.busy)
             render(NoteAppsView(link: model.link, phone: model.link.phones[0])
@@ -62,6 +68,32 @@ enum UIRenderer {
 
     enum Scenario: String, CaseIterable {
         case idle, busy, fresh, bluetooth
+    }
+
+    /// The phone icon's menu as macOS shows it: opened for real, and a picture taken of that part of the screen.
+    private static func photograph(_ phoneMenu: PhoneMenu, appearance: NSAppearance.Name, to url: URL) {
+        guard let screen = NSScreen.screens.first else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.appearance = NSAppearance(named: appearance)
+        phoneMenu.fill(menu)
+        let corner = NSPoint(x: 120, y: screen.frame.height - 120)
+        NSApp.activate(ignoringOtherApps: true)
+        // The menu keeps the run loop to itself until it closes, so this has to run in its mode too.
+        let timer = Timer(timeInterval: 1, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let size = menu.size
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                task.arguments = ["-x", "-R\(Int(corner.x) - 8),\(120 - 8),\(Int(size.width) + 16),\(Int(size.height) + 16)", url.path]
+                try? task.run()
+                task.waitUntilExit()
+                print("photographed \(url.lastPathComponent) \(Int(size.width))x\(Int(size.height))")
+                menu.cancelTracking()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menu.popUp(positioning: nil, at: corner, in: nil)
     }
 
     private static func render<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {
