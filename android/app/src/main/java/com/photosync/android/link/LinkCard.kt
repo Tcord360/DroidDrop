@@ -159,6 +159,7 @@ private fun BluetoothOption(prefs: LinkPrefs, info: MacInfo?, connected: Boolean
         info.bluetooth == "unpowered" -> "Turn on Bluetooth on your Mac"
         info.bluetooth == "missing" -> "Update MacMod's on your Mac first"
         info.bluetooth == "none" -> "Your Mac can't do this"
+        info.bluetooth == "failed" -> "Your Mac couldn't open Bluetooth. Restart your Mac"
         else -> "Look at your Mac: it asks whether DroidDrop may use Bluetooth"
     }, allowed && on) { if (allowed || !it) turn(it) else ask.launch(Bluetooth.PERMISSIONS) }
 }

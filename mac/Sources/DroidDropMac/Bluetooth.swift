@@ -17,6 +17,8 @@ final class Bluetooth: ObservableObject {
         case denied, unpowered
         /// This Mac has no Bluetooth that can do it.
         case none
+        /// macOS didn't open the channel or didn't announce it, which it may well do another time.
+        case failed
         /// An older MacMod's, which macOS doesn't let use Bluetooth.
         case missing
     }
@@ -130,10 +132,11 @@ final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate, @unchecked Se
 
     func peripheralManagerDidUpdateState(_ manager: CBPeripheralManager) {
         Self.log.notice("state \(manager.state.rawValue)")
-        if manager.state != .poweredOn { channel = nil }
         switch manager.state {
         case .poweredOn:
             onState?(.ask)
+            // The one from before Bluetooth went off may still be open, and macOS only has so many.
+            if let old = channel { manager.unpublishL2CAPChannel(old); channel = nil; manager.stopAdvertising() }
             // Encryption here would mean pairing in System Settings. What goes over it is encrypted already.
             manager.publishL2CAPChannel(withEncryption: false)
         case .poweredOff: onState?(.unpowered)
@@ -146,7 +149,7 @@ final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate, @unchecked Se
     func peripheralManager(_ manager: CBPeripheralManager, didPublishL2CAPChannel channel: CBL2CAPPSM, error: Error?) {
         if let error {
             Self.log.error("no channel: \(error.localizedDescription, privacy: .public)")
-            onState?(.none)
+            onState?(.failed)
             return
         }
         self.channel = channel
@@ -155,7 +158,7 @@ final class BluetoothRadio: NSObject, CBPeripheralManagerDelegate, @unchecked Se
 
     func peripheralManagerDidStartAdvertising(_ manager: CBPeripheralManager, error: Error?) {
         if let error { Self.log.error("can't announce: \(error.localizedDescription, privacy: .public)") }
-        onState?(error == nil ? .on : .none)
+        onState?(error == nil ? .on : .failed)
     }
 
     func peripheralManager(_ manager: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {

@@ -418,6 +418,7 @@ private struct BluetoothSettings: View {
         case .denied: return "macOS doesn't allow it yet"
         case .unpowered: return "Bluetooth is off on this Mac"
         case .none: return "This Mac's Bluetooth can't do this"
+        case .failed: return "macOS couldn't open the Bluetooth connection. Restart this Mac"
         case .missing: return "Update MacMod's first"
         }
     }
