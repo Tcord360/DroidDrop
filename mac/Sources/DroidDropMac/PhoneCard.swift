@@ -21,22 +21,51 @@ struct PhoneCard: View {
     let choose: (_ run: @escaping () -> Void) -> Void
 
     private static let size: CGFloat = 32
+    private static let spacing: CGFloat = 6
+
+    /// The button the pointer has rested on, whose name shows under it.
+    @State private var named: String?
 
     var body: some View {
         VStack(spacing: 10) {
             if let name { header(name) }
             if !actions.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(actions) { action in
-                        CardButton(action: action, size: Self.size) { choose(action.run) }
+                VStack(spacing: 3) {
+                    HStack(spacing: Self.spacing) {
+                        ForEach(actions) { action in
+                            CardButton(action: action, size: Self.size, press: { choose(action.run) }) { rested in
+                                if rested { named = action.id } else if named == action.id { named = nil }
+                            }
+                        }
                     }
+                    caption
                 }
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.top, 6)
+        .padding(.bottom, actions.isEmpty ? 6 : 1)
         .frame(minWidth: 260, maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Its line is always there, so the menu doesn't change height under the pointer.
+    private var caption: some View {
+        GeometryReader { line in
+            if let index = actions.firstIndex(where: { $0.id == named }) {
+                let text = actions[index].title.replacingOccurrences(of: "…", with: "")
+                let font = NSFont.systemFont(ofSize: 11)
+                let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+                let row = CGFloat(actions.count) * (Self.size + Self.spacing) - Self.spacing
+                let button = (line.size.width - row) / 2 + CGFloat(index) * (Self.size + Self.spacing) + Self.size / 2
+                // Centred under its button, but never past the card's edge.
+                let middle = max(width / 2, min(button, line.size.width - width / 2))
+                Text(text).font(Font(font)).foregroundStyle(.secondary).fixedSize()
+                    .position(x: middle, y: line.size.height / 2)
+            }
+        }
+        .frame(height: 14)
+        .accessibilityHidden(true) // each button already says it
     }
 
     private func header(_ name: String) -> some View {
@@ -100,7 +129,10 @@ private struct CardButton: View {
     let action: PhoneCard.Action
     let size: CGFloat
     let press: () -> Void
+    /// Whether the pointer has been on the button for a second.
+    let rested: (Bool) -> Void
     @State private var hovered = false
+    @State private var wait: Timer?
 
     var body: some View {
         Button(action: press) {
@@ -114,8 +146,16 @@ private struct CardButton: View {
         .buttonStyle(.plain)
         .disabled(!action.enabled)
         .opacity(action.enabled ? 1 : 0.35)
-        .onHover { hovered = $0 }
-        .help(action.title)
+        .onHover { inside in
+            hovered = inside
+            wait?.invalidate()
+            guard inside else { return rested(false) }
+            let timer = Timer(timeInterval: 1, repeats: false) { _ in rested(true) }
+            // An open menu runs the run loop in its own mode.
+            RunLoop.main.add(timer, forMode: .common)
+            wait = timer
+        }
+        .onDisappear { wait?.invalidate(); rested(false) }
         .accessibilityLabel(action.title)
     }
 }
