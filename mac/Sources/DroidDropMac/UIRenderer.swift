@@ -84,31 +84,7 @@ enum UIRenderer {
         let corner = NSPoint(x: 120, y: screen.frame.height - 120)
         NSApp.activate(ignoringOtherApps: true)
         // The menu keeps the run loop to itself until it closes, so this has to run in its mode too.
-        // Temporary: move the real pointer onto the card's buttons, first briefly, then long enough.
-        func move(_ x: CGFloat, _ y: CGFloat) {
-            let p = CGPoint(x: x, y: y)
-            CGWarpMouseCursorPosition(p)
-            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
-        }
-        func shot(_ name: String) {
-            let size = menu.size
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            task.arguments = ["-x", "-C", "-R\(Int(corner.x) - 8),\(120 - 8),\(Int(size.width) + 16),\(Int(size.height) + 16)",
-                              url.deletingPathExtension().path + "-\(name).png"]
-            try? task.run()
-            task.waitUntilExit()
-        }
-        let row: CGFloat = 120 + 47
-        let steps: [(Double, () -> Void)] = [
-            (0.5, { move(corner.x + 40, row) }), (0.9, { move(corner.x + 40, row + 1) }), (1.1, { shot("early") }),
-            (2.4, { shot("first") }), (2.6, { move(corner.x + menu.size.width - 36, row) }), (2.8, { move(corner.x + menu.size.width - 36, row + 1) }),
-            (4.6, { shot("last") }),
-        ]
-        for (at, step) in steps {
-            RunLoop.main.add(Timer(timeInterval: at, repeats: false) { _ in MainActor.assumeIsolated { step() } }, forMode: .common)
-        }
-        let timer = Timer(timeInterval: 5, repeats: false) { _ in
+        let timer = Timer(timeInterval: 1, repeats: false) { _ in
             MainActor.assumeIsolated {
                 let size = menu.size
                 let task = Process()
